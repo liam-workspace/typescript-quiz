@@ -101,14 +101,22 @@ export function tokenRefusals(input: {
   return refusals
 }
 
-function rolesFor(claims: JwtClaims, appId: string): readonly string[] {
-  // Typed non-optional upstream, but a token may omit `roles` at runtime and
-  // that must fail closed (403), not throw.
-  const rolesByApp = claims.rolesByApp as
-    | Partial<Record<string, string[]>>
+/**
+ * The roles a token holds under one app. Fails closed on any shape but an
+ * array: a string would substring-match ("student-x" contains "student") and
+ * a number or object would throw. Non-string members are dropped.
+ */
+export function rolesFor(claims: JwtClaims, appId: string): readonly string[] {
+  // Typed string[] upstream, but a signed token may carry anything at runtime.
+  const rolesByApp = claims.rolesByApp as unknown as
+    | Partial<Record<string, unknown>>
+    | null
     | undefined
+  const value = rolesByApp?.[appId]
 
-  return rolesByApp?.[appId] ?? []
+  return Array.isArray(value)
+    ? value.filter((role): role is string => typeof role === "string")
+    : []
 }
 
 /**

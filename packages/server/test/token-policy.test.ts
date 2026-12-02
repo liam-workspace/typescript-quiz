@@ -38,9 +38,11 @@ function claims(overrides: Partial<JwtClaims> = {}): JwtClaims {
 
 describe("readTokenFacts", () => {
   it("reads iss, exp and a string aud", () => {
-    expect(
-      readTokenFacts(token({ iss: "i", aud: "a", exp: 5 })),
-    ).toEqual({ iss: "i", aud: ["a"], exp: 5 })
+    expect(readTokenFacts(token({ iss: "i", aud: "a", exp: 5 }))).toEqual({
+      iss: "i",
+      aud: ["a"],
+      exp: 5,
+    })
   })
 
   it("reads an array aud and drops non-strings", () => {
@@ -64,7 +66,11 @@ describe("readTokenFacts", () => {
 })
 
 describe("tokenRefusals", () => {
-  const good = { iss: "https://auth.test", aud: ["https://auth.test"], exp: NOW + 60 }
+  const good = {
+    iss: "https://auth.test",
+    aud: ["https://auth.test"],
+    exp: NOW + 60,
+  }
   const run = (
     facts: Partial<typeof good> & { aud?: string[] },
     clientId: string | null,
@@ -122,22 +128,40 @@ describe("tokenRefusals", () => {
 
 describe("roles", () => {
   it("isQuizAdmin: quiz-web admin role or the global admin, nothing else", () => {
-    expect(isQuizAdmin(claims({ rolesByApp: { "quiz-web": ["admin"] } }), policy)).toBe(true)
+    expect(
+      isQuizAdmin(claims({ rolesByApp: { "quiz-web": ["admin"] } }), policy),
+    ).toBe(true)
     expect(isQuizAdmin(claims({ isAdmin: true }), policy)).toBe(true)
-    expect(isQuizAdmin(claims({ rolesByApp: { "quiz-web": ["student"] } }), policy)).toBe(false)
-    expect(isQuizAdmin(claims({ rolesByApp: { other: ["admin"] } }), policy)).toBe(false)
+    expect(
+      isQuizAdmin(claims({ rolesByApp: { "quiz-web": ["student"] } }), policy),
+    ).toBe(false)
+    expect(
+      isQuizAdmin(claims({ rolesByApp: { other: ["admin"] } }), policy),
+    ).toBe(false)
   })
 
   it("fails closed when rolesByApp is missing at runtime", () => {
-    const broken = { ...claims(), rolesByApp: undefined } as unknown as JwtClaims
+    const broken = {
+      ...claims(),
+      rolesByApp: undefined,
+    } as unknown as JwtClaims
     expect(isQuizAdmin(broken, policy)).toBe(false)
     expect(hasStudentRole(broken, policy)).toBe(false)
   })
 
   it("hasStudentRole needs student under quiz-web, not under another app", () => {
-    expect(hasStudentRole(claims({ rolesByApp: { "quiz-web": ["student"] } }), policy)).toBe(true)
-    expect(hasStudentRole(claims({ rolesByApp: { other: ["student"] } }), policy)).toBe(false)
-    expect(hasStudentRole(claims({ rolesByApp: { "quiz-web": ["admin"] } }), policy)).toBe(false)
+    expect(
+      hasStudentRole(
+        claims({ rolesByApp: { "quiz-web": ["student"] } }),
+        policy,
+      ),
+    ).toBe(true)
+    expect(
+      hasStudentRole(claims({ rolesByApp: { other: ["student"] } }), policy),
+    ).toBe(false)
+    expect(
+      hasStudentRole(claims({ rolesByApp: { "quiz-web": ["admin"] } }), policy),
+    ).toBe(false)
   })
 })
 
@@ -150,34 +174,76 @@ describe("applyTokenChecks", () => {
   })
 
   it("enforce: a bad issuer is a 401 and a wrong client alone is a 403", () => {
-    expect(() => applyTokenChecks(request("quiz-web"), "student", policy, NOW)).toThrowError(
-      expect.objectContaining({ status: 401 }),
-    )
+    expect(() =>
+      applyTokenChecks(request("quiz-web"), "student", policy, NOW),
+    ).toThrowError(expect.objectContaining({ status: 401 }))
     const clientOnly = {
-      headers: { authorization: token({ iss: "https://auth.test", aud: "https://auth.test", exp: NOW + 60 }) },
+      headers: {
+        authorization: token({
+          iss: "https://auth.test",
+          aud: "https://auth.test",
+          exp: NOW + 60,
+        }),
+      },
       claims: claims({ clientId: "quiz-admin-mcp" }),
     }
-    expect(() => applyTokenChecks(clientOnly, "student", policy, NOW)).toThrowError(
-      expect.objectContaining({ status: 403 }),
-    )
+    expect(() =>
+      applyTokenChecks(clientOnly, "student", policy, NOW),
+    ).toThrowError(expect.objectContaining({ status: 403 }))
   })
 
   it("fails closed when no claims were attached (JwksGuard did not run)", () => {
     expect(() =>
-      applyTokenChecks({ headers: { authorization: bearer } }, "student", policy, NOW),
+      applyTokenChecks(
+        { headers: { authorization: bearer } },
+        "student",
+        policy,
+        NOW,
+      ),
     ).toThrowError(expect.objectContaining({ status: 401 }))
   })
 
   it("report: admits, and logs client id and audience but never the token", () => {
-    const warn = vi.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined)
+    const warn = vi
+      .spyOn(Logger.prototype, "warn")
+      .mockImplementation(() => undefined)
     const reportPolicy = { ...policy, tokenChecks: "report" as const }
 
-    expect(applyTokenChecks(request("quiz-admin-mcp"), "student", reportPolicy, NOW)).toBeDefined()
+    expect(
+      applyTokenChecks(request("quiz-admin-mcp"), "student", reportPolicy, NOW),
+    ).toBeDefined()
 
     const line = String(warn.mock.calls[0]?.[0])
     expect(line).toContain("client_id=quiz-admin-mcp")
     expect(line).toContain("aud=x")
     expect(line).not.toContain(bearer.slice(7))
     expect(line).not.toContain("Bearer")
+  })
+})
+
+describe("malformed roles values", () => {
+  const bad: Array<[string, unknown]> = [
+    ["a string containing the role", "student-x"],
+    ["the bare role string", "student"],
+    ["a number", 7],
+    ["an object", { student: true }],
+    ["an array with non-strings", [1, null, { a: 1 }]],
+  ]
+
+  it.each(bad)("grants no role for %s and does not throw", (_n, value) => {
+    const c = claims({
+      rolesByApp: { "quiz-web": value as unknown as string[] },
+    })
+
+    expect(hasStudentRole(c, policy)).toBe(false)
+    expect(isQuizAdmin(c, policy)).toBe(false)
+  })
+
+  it("still honours string members next to non-strings", () => {
+    const c = claims({
+      rolesByApp: { "quiz-web": [1, "student"] as unknown as string[] },
+    })
+
+    expect(hasStudentRole(c, policy)).toBe(true)
   })
 })

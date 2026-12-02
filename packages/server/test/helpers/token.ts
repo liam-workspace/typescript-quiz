@@ -1,31 +1,47 @@
 import { exportJWK, generateKeyPair, SignJWT } from "jose"
 
+/** The `iss` and default `aud` every harness token carries; `app.ts` sets AUTH_ISSUER to it. */
+export const TEST_ISSUER = "https://auth.test"
+
 /**
- * Mirrors config.ts's `loadServerConfig()` defaults (`accessAppId:
- * "quiz-web"`, `accessRole: "student"`) so a `mint()` call with no
- * `rolesByApp` override carries the grant every e2e test needs to get past
- * sign-in, exactly as the live issuer grants it today.
+ * Mirrors config.ts's defaults (`accessAppId: "quiz-web"`, `studentRole:
+ * "student"`) so a `mint()` call with no `rolesByApp` override already carries
+ * the grant every learner route requires.
  */
 const DEFAULT_ROLES_BY_APP: Record<string, string[]> = {
   "quiz-web": ["student"],
 }
 
+export interface MintOptions {
+  sub: string
+  email: string
+  /** The global admin claim (`payload.isAdmin`). */
+  isAdmin?: boolean
+  /**
+   * Issuer `roles` claim as the app receives it: a map keyed by client_id
+   * (parsed into `claims.rolesByApp`). Override with `{}` to exercise the
+   * "no role" path.
+   */
+  rolesByApp?: Record<string, string[]>
+  /**
+   * The signing client (`client_id`). Defaults to `quiz-admin-web` for an
+   * `isAdmin` token (the common use is calling /api/admin/*) and `quiz-web`
+   * otherwise. A test that sends an admin token to a STUDENT route passes
+   * `clientId: "quiz-web"`. `null` omits the claim.
+   */
+  clientId?: string | null
+  issuer?: string
+  /** `null` omits `aud`. */
+  audience?: string | string[] | null
+  /** A jose time spec ("5m"), epoch seconds, or `null` to omit `exp`. */
+  expiresAt?: string | number | null
+  /** Adds `type: "service_account"`. */
+  serviceAccount?: boolean
+}
+
 export interface TokenFactory {
   readonly fetchFn: typeof fetch
-  mint(claims: {
-    sub: string
-    email: string
-    isAdmin?: boolean
-    /**
-     * Issuer `roles` claim as the app actually receives it: a map keyed by
-     * client_id (parsed into `claims.rolesByApp`, never the flat
-     * `claims.roles` array -- see session.service.ts's `authorizedEmail`).
-     * Defaults to the grant every e2e test needs to get past sign-in;
-     * override with `{}` (or an app id / role that isn't `quiz-web:
-     * ["student"]`) to exercise the refusal path.
-     */
-    rolesByApp?: Record<string, string[]>
-  }): Promise<string>
+  mint(options: MintOptions): Promise<string>
 }
 
 export async function createTokenFactory(): Promise<TokenFactory> {
@@ -43,19 +59,41 @@ export async function createTokenFactory(): Promise<TokenFactory> {
 
   return {
     fetchFn,
-    mint({ sub, email, isAdmin = false, rolesByApp = DEFAULT_ROLES_BY_APP }) {
+    mint({
+      sub,
+      email,
+      isAdmin = false,
+      rolesByApp = DEFAULT_ROLES_BY_APP,
+      clientId = isAdmin ? "quiz-admin-web" : "quiz-web",
+      issuer = TEST_ISSUER,
+      audience = TEST_ISSUER,
+      expiresAt = "5m",
+      serviceAccount = false,
+    }) {
       // `roles` carries the app-scoped map (-> `claims.rolesByApp`), so
       // `isAdmin` is signalled through the separate top-level `isAdmin`
-      // claim node-auth-server's parser also honours
-      // (`payload.isAdmin === true`) -- the same claim can't be both an
-      // array (-> `claims.roles`) and a map (-> `claims.rolesByApp`) at
-      // once.
-      return new SignJWT({ email, roles: rolesByApp, isAdmin })
+      // claim node-auth-server's parser also honours.
+      const jwt = new SignJWT({
+        email,
+        roles: rolesByApp,
+        isAdmin,
+        ...(clientId === null ? {} : { client_id: clientId }),
+        ...(serviceAccount ? { type: "service_account" } : {}),
+      })
         .setProtectedHeader({ alg: "RS256", kid: "test-key" })
         .setSubject(sub)
         .setIssuedAt()
-        .setExpirationTime("5m")
-        .sign(privateKey)
+        .setIssuer(issuer)
+
+      if (audience !== null) {
+        jwt.setAudience(audience)
+      }
+
+      if (expiresAt !== null) {
+        jwt.setExpirationTime(expiresAt)
+      }
+
+      return jwt.sign(privateKey)
     },
   }
 }

@@ -485,7 +485,7 @@ export class AdminService {
 
   async importApprovedMathCandidates(
     body: unknown,
-    adminSubject: string,
+    actor: AuditActor,
   ): Promise<ImportResult> {
     const parsed = mathImportSchema.safeParse(body)
 
@@ -501,7 +501,7 @@ export class AdminService {
     try {
       return await importApprovedMathCandidates(this.pool, {
         ...parsed.data,
-        adminSubject,
+        actor,
       })
     } catch (error) {
       if (error instanceof InvalidMathCandidateImportError) {

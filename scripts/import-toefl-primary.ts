@@ -28,6 +28,7 @@ import {
   publishDraftVersion,
   recordMediaAsset,
 } from "@pp/db/admin"
+// operator script: no admin actor, therefore no audit row -- deliberate
 import { createJobPool, loadDbConfig, migrateToLatest } from "@pp/db"
 import type pg from "pg"
 import { parseSourceTest, type SourceTest } from "./toefl-primary-transform.ts"

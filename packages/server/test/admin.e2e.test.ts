@@ -298,7 +298,7 @@ describe("admin routes", () => {
       expect.objectContaining({
         admin_subject: SUB,
         action: "math_candidates_imported",
-        metadata: { candidateIds: ids },
+        metadata: { candidateIds: ids, clientId: "quiz-admin-web" },
       }),
     ])
     const exported = await request(ready().http.getHttpServer() as App)

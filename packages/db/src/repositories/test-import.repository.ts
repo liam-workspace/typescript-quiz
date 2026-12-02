@@ -208,7 +208,7 @@ async function insertTestDocument(tx: PgQueryable, doc: TestDocument) {
 
 type MathImportInput = Omit<TestDocument, "sections"> & {
   candidateIds: string[]
-  adminSubject: string
+  actor: AuditActor
 }
 
 interface ApprovedCandidate {
@@ -519,15 +519,12 @@ export function importApprovedMathCandidates(
       `UPDATE ai_generation_candidate SET test_version_id=$1, updated_at=now() WHERE id=ANY($2::uuid[])`,
       [result.versionId, input.candidateIds],
     )
-    await tx.query(
-      `INSERT INTO admin_audit_log (admin_subject,action,resource_type,resource_id,metadata)
-       VALUES ($1,'math_candidates_imported','test_version',$2,$3::jsonb)`,
-      [
-        input.adminSubject,
-        result.versionId,
-        JSON.stringify({ candidateIds: input.candidateIds }),
-      ],
-    )
+    await insertAdminAudit(tx, input.actor, {
+      action: "math_candidates_imported",
+      resourceType: "test_version",
+      resourceId: result.versionId,
+      metadata: { candidateIds: input.candidateIds },
+    })
 
     return result
   })

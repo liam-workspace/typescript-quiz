@@ -152,9 +152,9 @@ export class AdminController {
   @Post("math/imports")
   importApprovedMathCandidates(
     @Body() body: unknown,
-    @Req() request: { claims: JwtClaims & { sub: string } },
+    @Req() request: AdminRequest,
   ): Promise<ImportResult> {
-    return this.admin.importApprovedMathCandidates(body, request.claims.sub)
+    return this.admin.importApprovedMathCandidates(body, actorOf(request))
   }
 
   @Post("tests/:testId/publish")

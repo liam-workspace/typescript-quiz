@@ -95,7 +95,7 @@ async function approvedImport(
     submit: () =>
       importApprovedMathCandidates(pool, {
         candidateIds: [candidate.id],
-        adminSubject: "admin",
+        actor: { subject: "admin", clientId: "quiz-admin-web" },
         title: "Ratios",
         slug: "ratios",
         durationSeconds: 60,

@@ -64,13 +64,9 @@ describe("admin audit rows over HTTP", () => {
 
   const http = () => app!.http.getHttpServer() as App
   const pool = () => app!.get<PgPool>(REQUEST_POOL)
-  const token = () =>
-    app!.mint({
-      sub: SUB,
-      email: "a@example.com",
-      isAdmin: true,
-      clientId: "quiz-admin-mcp",
-    })
+  const tokenFor = (sub: string, clientId: string) =>
+    app!.mint({ sub, email: "a@example.com", isAdmin: true, clientId })
+  const token = () => tokenFor(SUB, "quiz-admin-mcp")
 
   async function rows(action: string) {
     const { rows: found } = await pool().query<{
@@ -86,7 +82,7 @@ describe("admin audit rows over HTTP", () => {
   }
 
   it("import, then publish, each leave one row naming the admin and the client", async () => {
-    const bearer = `Bearer ${await token()}`
+    const bearer = `Bearer ${await tokenFor("admin-A", "quiz-admin-mcp")}`
     const imported = await request(http())
       .post("/api/admin/tests/import")
       .set("Authorization", bearer)
@@ -101,24 +97,90 @@ describe("admin audit rows over HTTP", () => {
       (r) => r.resource_id === versionId,
     )
     expect(importAudits).toHaveLength(1)
-    expect(importAudits[0].admin_subject).toBe(SUB)
+    expect(importAudits[0].admin_subject).toBe("admin-A")
     expect(importAudits[0].metadata).toMatchObject({
       testId,
       clientId: "quiz-admin-mcp",
     })
 
+    // A different admin on a different client publishes: nothing is hard-coded.
+    const bearerB = `Bearer ${await tokenFor("admin-B", "quiz-admin-web")}`
     await request(http())
       .post(`/api/admin/tests/${testId}/publish`)
-      .set("Authorization", bearer)
+      .set("Authorization", bearerB)
       .expect(200)
     const publishAudits = (await rows("test_published")).filter(
       (r) => r.resource_id === versionId,
     )
     expect(publishAudits).toHaveLength(1)
+    expect(publishAudits[0].admin_subject).toBe("admin-B")
     expect(publishAudits[0].metadata).toMatchObject({
       testId,
-      clientId: "quiz-admin-mcp",
+      clientId: "quiz-admin-web",
     })
+  })
+
+  const spoof = {
+    adminSubject: "evil",
+    admin_subject: "evil",
+    actor: { subject: "evil", clientId: "evil-client" },
+    clientId: "evil-client",
+  }
+
+  it("spoofed body, query and header values never reach the audit row", async () => {
+    const bearer = `Bearer ${await tokenFor("admin-C", "quiz-admin-mcp")}`
+    const headers = {
+      "x-client-id": "evil-client",
+      "x-admin-subject": "evil",
+      "x-actor": "evil",
+    }
+    const imported = await request(http())
+      .post("/api/admin/tests/import")
+      .query({ adminSubject: "evil", clientId: "evil-client" })
+      .set(headers)
+      .set("Authorization", bearer)
+      .send({ ...doc(`audit-spoof-${Date.now()}`), ...spoof })
+    expect(imported.status).toBe(201)
+    const { testId, versionId } = imported.body as {
+      testId: string
+      versionId: string
+    }
+
+    await request(http())
+      .post(`/api/admin/tests/${testId}/publish`)
+      .query({ adminSubject: "evil", clientId: "evil-client" })
+      .set(headers)
+      .set("Authorization", bearer)
+      .send(spoof)
+      .expect(200)
+
+    const media = await request(http())
+      .post("/api/admin/media")
+      .query({ adminSubject: "evil", clientId: "evil-client" })
+      .set(headers)
+      .set("Authorization", bearer)
+      .field("kind", "audio")
+      .field("adminSubject", "evil")
+      .field("clientId", "evil-client")
+      .field("actor", "evil")
+      .attach("file", Buffer.from(`audit-spoof-bytes-${Date.now()}`), {
+        filename: "s.mp3",
+        contentType: "audio/mpeg",
+      })
+      .expect(201)
+    const mediaId = (media.body as { id: string }).id
+
+    for (const [action, id] of [
+      ["test_imported", versionId],
+      ["test_published", versionId],
+      ["media_uploaded", mediaId],
+    ] as const) {
+      const found = (await rows(action)).filter((r) => r.resource_id === id)
+      expect(found).toHaveLength(1)
+      expect(found[0].admin_subject).toBe("admin-C")
+      expect(found[0].metadata.clientId).toBe("quiz-admin-mcp")
+      expect(JSON.stringify(found[0])).not.toContain("evil")
+    }
   })
 
   it("a refused publish (no draft) leaves no audit row", async () => {
@@ -133,7 +195,7 @@ describe("admin audit rows over HTTP", () => {
   })
 
   it("a media upload leaves one row; the duplicate 409 leaves none", async () => {
-    const bearer = `Bearer ${await token()}`
+    const bearer = `Bearer ${await tokenFor("admin-D", "quiz-admin-web")}`
     const bytes = Buffer.from(`audit-bytes-${Date.now()}`)
     const send = () =>
       request(http())
@@ -150,9 +212,10 @@ describe("admin audit rows over HTTP", () => {
       (r) => r.resource_id === id,
     )
     expect(uploads).toHaveLength(1)
+    expect(uploads[0].admin_subject).toBe("admin-D")
     expect(uploads[0].metadata).toMatchObject({
       kind: "audio",
-      clientId: "quiz-admin-mcp",
+      clientId: "quiz-admin-web",
     })
     expect(
       (await rows("media_uploaded")).filter(

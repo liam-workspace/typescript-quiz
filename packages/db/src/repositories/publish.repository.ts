@@ -3,6 +3,7 @@ import {
   type PgQueryable,
 } from "@liam-workspace/node-postgres"
 import type pg from "pg"
+import { insertAdminAudit, type AuditActor } from "./admin-audit.repository.js"
 
 export interface PublishViolation {
   code: string
@@ -113,7 +114,7 @@ async function checkViewRules(
 
 async function publishInTransaction(
   tx: PgQueryable,
-  input: { testId: string; now: Date },
+  input: { testId: string; now: Date; actor?: AuditActor },
 ): Promise<
   | { ok: true; versionId: string; version: number; publishedAt: Date }
   | { ok: false; violations: PublishViolation[] }
@@ -149,6 +150,15 @@ async function publishInTransaction(
     [draft.id, input.now, draft.test_id],
   )
 
+  if (input.actor) {
+    await insertAdminAudit(tx, input.actor, {
+      action: "test_published",
+      resourceType: "test_version",
+      resourceId: draft.id,
+      metadata: { testId: draft.test_id, version: draft.version },
+    })
+  }
+
   return {
     ok: true,
     versionId: draft.id,
@@ -170,7 +180,7 @@ async function publishInTransaction(
  */
 export function publishDraftVersion(
   db: PgQueryable,
-  input: { testId: string; now: Date },
+  input: { testId: string; now: Date; actor?: AuditActor },
 ): Promise<
   | { ok: true; versionId: string; version: number; publishedAt: Date }
   | { ok: false; violations: PublishViolation[] }

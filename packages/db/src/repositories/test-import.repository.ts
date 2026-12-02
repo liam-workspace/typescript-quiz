@@ -14,6 +14,7 @@ import {
 } from "@pp/common"
 import katex from "katex"
 import type pg from "pg"
+import { insertAdminAudit, type AuditActor } from "./admin-audit.repository.js"
 
 type Section = TestDocument["sections"][number]
 type Playback = Section["playback"]
@@ -29,8 +30,26 @@ type Question = Group["questions"][number]
 export function importTestDocument(
   pool: pg.Pool,
   doc: TestDocument,
+  actor?: AuditActor,
 ): Promise<{ testId: string; versionId: string; version: number }> {
-  return withTransaction(pool, (tx) => insertTestDocument(tx, doc))
+  return withTransaction(pool, async (tx) => {
+    const result = await insertTestDocument(tx, doc)
+
+    if (actor) {
+      await insertAdminAudit(tx, actor, {
+        action: "test_imported",
+        resourceType: "test_version",
+        resourceId: result.versionId,
+        metadata: {
+          testId: result.testId,
+          slug: doc.slug,
+          version: result.version,
+        },
+      })
+    }
+
+    return result
+  })
 }
 
 async function insertTestDocument(tx: PgQueryable, doc: TestDocument) {

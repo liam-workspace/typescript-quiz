@@ -17,6 +17,10 @@
  * `POST /admin/media` is admin-only and has no other caller either.
  */
 import {
+  insertAdminAudit,
+  type AuditActor,
+} from "./repositories/admin-audit.repository.js"
+import {
   exportTestDocument,
   importTestDocument,
   importApprovedMathCandidates,
@@ -72,6 +76,7 @@ import {
 } from "./repositories/math-generation.repository.js"
 
 export type {
+  AuditActor,
   PublishViolation,
   MediaAssetRow,
   MediaKind,
@@ -85,6 +90,7 @@ export type {
 }
 
 export {
+  insertAdminAudit,
   CandidateReviewError,
   claimQueuedGenerationRequest,
   completeGenerationRequest,

@@ -1,4 +1,5 @@
 import type { PgQueryable } from "@liam-workspace/node-postgres"
+import { insertAdminAudit, type AuditActor } from "./admin-audit.repository.js"
 
 export type MediaKind = "audio" | "image"
 
@@ -57,6 +58,7 @@ export async function recordMediaAsset(
     byteSize: number
     checksum: string
   },
+  actor?: AuditActor,
 ): Promise<MediaAssetRow> {
   const { rows } = await db.query<MediaAssetDbRow>(
     `INSERT INTO media_asset (kind, filename, mime_type, byte_size, checksum)
@@ -71,6 +73,19 @@ export async function recordMediaAsset(
     ],
   )
   const [row] = rows
+
+  if (actor) {
+    await insertAdminAudit(db, actor, {
+      action: "media_uploaded",
+      resourceType: "media_asset",
+      resourceId: row.id,
+      metadata: {
+        filename: row.filename,
+        kind: row.kind,
+        byteSize: Number(row.byte_size),
+      },
+    })
+  }
 
   return toMediaAsset(row)
 }

@@ -1,23 +1,33 @@
-import type { JwtClaims } from "@liam-workspace/node-auth-server"
 import {
   type CanActivate,
   type ExecutionContext,
-  HttpStatus,
+  Inject,
   Injectable,
 } from "@nestjs/common"
-import { ProblemException } from "../attempts/problem.exception.js"
+import type { AuthPolicy } from "./auth-policy.js"
+import { adminRequiredError } from "./problems.js"
+import {
+  applyTokenChecks,
+  isQuizAdmin,
+  type AuthedRequest,
+} from "./token-policy.js"
+import { AUTH_POLICY } from "./tokens.js"
 
+/**
+ * Admin routes: the token must be for an admin client (`quiz-admin-web` or
+ * `quiz-admin-mcp`) and hold the quiz admin role (`isQuizAdmin`). Must run
+ * after `JwksGuard`.
+ */
 @Injectable()
 export class AdminGuard implements CanActivate {
-  canActivate(context: ExecutionContext): boolean {
-    const req = context.switchToHttp().getRequest<{ claims?: JwtClaims }>()
+  constructor(@Inject(AUTH_POLICY) private readonly policy: AuthPolicy) {}
 
-    if (!req.claims?.isAdmin) {
-      throw new ProblemException({
-        type: "admin_required",
-        title: "The token carries no admin role claim.",
-        status: HttpStatus.FORBIDDEN,
-      })
+  canActivate(context: ExecutionContext): boolean {
+    const request = context.switchToHttp().getRequest<AuthedRequest>()
+    const claims = applyTokenChecks(request, "admin", this.policy)
+
+    if (!isQuizAdmin(claims, this.policy)) {
+      throw adminRequiredError()
     }
 
     return true

@@ -83,12 +83,12 @@ export function createGatewayApp(config: GatewayConfig): Express {
           : undefined
 
       // `initialize` otherwise has no reason to touch the API. Probe the same
-      // authenticated student endpoint that tools/list uses, so a JWT-shaped
+      // authenticated admin endpoint that tools/list uses, so a JWT-shaped
       // but invalid/expired token gets the OAuth challenge before the client
       // considers the MCP session established.
       if (method === "initialize") {
         try {
-          await api.get("/api/me")
+          await api.get("/api/admin/me")
         } catch (error) {
           if (error instanceof ApiError && error.status === 401) {
             sendChallenge(res, config)

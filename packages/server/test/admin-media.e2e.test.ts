@@ -278,13 +278,17 @@ describe("POST /admin/media", () => {
     // defense holds whether or not anything stripped it earlier. If busboy's
     // default ever changes, this is the test that still fails.
     const service = a.get(AdminService)
-    const result = await service.uploadMedia("audio", {
-      originalname: "../../../escaped.mp3",
-      mimetype: "audio/mpeg",
-      // Distinct from the e2e case above: names no longer decide identity,
-      // content does, so reusing those bytes here is a genuine duplicate.
-      buffer: Buffer.from("evil-bytes-direct"),
-    })
+    const result = await service.uploadMedia(
+      "audio",
+      {
+        originalname: "../../../escaped.mp3",
+        mimetype: "audio/mpeg",
+        // Distinct from the e2e case above: names no longer decide identity,
+        // content does, so reusing those bytes here is a genuine duplicate.
+        buffer: Buffer.from("evil-bytes-direct"),
+      },
+      { subject: "oidc|direct", clientId: "quiz-admin-web" },
+    )
 
     const files = await readdir(mediaRoot)
 

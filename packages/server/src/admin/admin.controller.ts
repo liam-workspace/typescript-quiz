@@ -28,6 +28,7 @@ import type {
   AdminTestPage,
   TestDocument,
 } from "@pp/common"
+import type { AuditActor } from "@pp/db/admin"
 import { AdminGuard } from "../auth/admin.guard.js"
 import { JwksGuard } from "../auth/jwks.guard.js"
 import { ProblemExceptionFilter } from "../attempts/problem.filter.js"
@@ -39,6 +40,12 @@ import {
   type UploadMediaResult,
 } from "./admin.service.js"
 import { MulterPayloadTooLargeFilter } from "./multer-payload-too-large.filter.js"
+
+type AdminRequest = { claims: JwtClaims & { sub: string } }
+
+function actorOf(request: AdminRequest): AuditActor {
+  return { subject: request.claims.sub, clientId: request.claims.clientId }
+}
 
 export interface AdminMe {
   subject: string
@@ -135,8 +142,11 @@ export class AdminController {
 
   @Post("tests/import")
   @HttpCode(201)
-  import(@Body() body: unknown): Promise<ImportResult> {
-    return this.admin.import(body)
+  import(
+    @Body() body: unknown,
+    @Req() request: AdminRequest,
+  ): Promise<ImportResult> {
+    return this.admin.import(body, actorOf(request))
   }
 
   @Post("math/imports")
@@ -149,8 +159,11 @@ export class AdminController {
 
   @Post("tests/:testId/publish")
   @HttpCode(200)
-  publish(@Param("testId") testId: string): Promise<PublishResult> {
-    return this.admin.publish(testId)
+  publish(
+    @Param("testId") testId: string,
+    @Req() request: AdminRequest,
+  ): Promise<PublishResult> {
+    return this.admin.publish(testId, actorOf(request))
   }
 
   @Get("tests/:testId/export")
@@ -179,7 +192,8 @@ export class AdminMediaController {
   upload(
     @Body("kind") kind: unknown,
     @UploadedFile() file: MulterFile | undefined,
+    @Req() request: AdminRequest,
   ): Promise<UploadMediaResult> {
-    return this.admin.uploadMedia(kind, file)
+    return this.admin.uploadMedia(kind, file, actorOf(request))
   }
 }

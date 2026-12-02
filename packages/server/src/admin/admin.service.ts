@@ -30,6 +30,7 @@ import {
   PublishedVersionMutationError,
   exportTestDocument,
   importTestDocument,
+  type AuditActor,
   importApprovedMathCandidates,
   InvalidMathCandidateImportError,
   listAdminLearners,
@@ -467,7 +468,7 @@ export class AdminService {
    * statement the request path's 5s statement timeout would cancel
    * part-way through.
    */
-  import(body: unknown): Promise<ImportResult> {
+  import(body: unknown, actor: AuditActor): Promise<ImportResult> {
     const parsed = testDocumentSchema.safeParse(body)
 
     if (!parsed.success) {
@@ -479,7 +480,7 @@ export class AdminService {
       })
     }
 
-    return importTestDocument(this.pool, parsed.data)
+    return importTestDocument(this.pool, parsed.data, actor)
   }
 
   async importApprovedMathCandidates(
@@ -515,8 +516,8 @@ export class AdminService {
     }
   }
 
-  async publish(testId: string): Promise<PublishResult> {
-    const result = await this.runPublish(testId)
+  async publish(testId: string, actor: AuditActor): Promise<PublishResult> {
+    const result = await this.runPublish(testId, actor)
 
     if (!result.ok) {
       throw new ProblemException({
@@ -581,6 +582,7 @@ export class AdminService {
   async uploadMedia(
     kindInput: unknown,
     file: MulterFile | undefined,
+    actor: AuditActor,
   ): Promise<UploadMediaResult> {
     if (!isMediaKind(kindInput) || !file) {
       throw new ProblemException({
@@ -609,26 +611,30 @@ export class AdminService {
 
     try {
       const row = await withTransaction(this.pool, async (tx) => {
-        const inserted = await recordMediaAsset(tx, {
-          kind,
-          // Content-addressed, and the SAME name the file gets on disk.
-          // `media_asset.filename` is the locator: the runner emits
-          // `/media/<filename>`, claimPlay looks a stimulus up by it, and
-          // `/media/:filename` resolves it under mediaRoot. Storing the
-          // client's `originalname` here while writing the bytes somewhere
-          // else broke that invariant -- every signed URL pointed at a file
-          // that was never written under that name.
-          //
-          // The checksum rather than the row id because the id is not known
-          // until this INSERT returns, and because it makes the UNIQUE
-          // constraint mean something real: identical bytes collide, so the
-          // 409 now reports a duplicate UPLOAD rather than a coincidence of
-          // author-chosen names.
-          filename: storedName,
-          mimeType: file.mimetype,
-          byteSize: file.buffer.length,
-          checksum,
-        })
+        const inserted = await recordMediaAsset(
+          tx,
+          {
+            kind,
+            // Content-addressed, and the SAME name the file gets on disk.
+            // `media_asset.filename` is the locator: the runner emits
+            // `/media/<filename>`, claimPlay looks a stimulus up by it, and
+            // `/media/:filename` resolves it under mediaRoot. Storing the
+            // client's `originalname` here while writing the bytes somewhere
+            // else broke that invariant -- every signed URL pointed at a file
+            // that was never written under that name.
+            //
+            // The checksum rather than the row id because the id is not known
+            // until this INSERT returns, and because it makes the UNIQUE
+            // constraint mean something real: identical bytes collide, so the
+            // 409 now reports a duplicate UPLOAD rather than a coincidence of
+            // author-chosen names.
+            filename: storedName,
+            mimeType: file.mimetype,
+            byteSize: file.buffer.length,
+            checksum,
+          },
+          actor,
+        )
 
         await writeMediaFile(mediaRootResolved, storedName, file.buffer)
 
@@ -651,11 +657,13 @@ export class AdminService {
 
   private async runPublish(
     testId: string,
+    actor: AuditActor,
   ): Promise<Awaited<ReturnType<typeof publishDraftVersion>>> {
     try {
       return await publishDraftVersion(this.pool, {
         testId,
         now: this.clock.now(),
+        actor,
       })
     } catch (error) {
       if (error instanceof DraftNotFoundError) {

@@ -4,6 +4,7 @@ import {
   parseIntegerEnv,
   type Environment,
 } from "@liam-workspace/node-config"
+import { loadAuthPolicy, type AuthPolicy } from "./auth/auth-policy.js"
 import {
   isValidHostSuffix,
   normaliseHostSuffixes,
@@ -23,6 +24,7 @@ export interface ServerConfig {
   mediaMaxBytes: number
   accessAppId: string
   accessRole: string
+  auth: AuthPolicy
   mediaSigningSecret: string
   requestBodyMaxBytes: number
   spaRoot: string | null
@@ -92,19 +94,17 @@ function loadPushEndpointHosts(env: Environment): string[] {
 export function loadServerConfig(
   env: Environment = nodeEnvironment(),
 ): ServerConfig {
+  const auth = loadAuthPolicy(env)
+
   return {
     port: parseIntegerEnv(env, "PORT", 3000),
     databaseUrl: required(env, "DATABASE_URL"),
     jwksUrl: required(env, "JWKS_URL"),
     mediaRoot: env.MEDIA_ROOT ?? "/media",
     mediaMaxBytes: parseIntegerEnv(env, "MEDIA_MAX_BYTES", 20 * 1024 * 1024),
-    // Non-secret: which client_id's grant in the issuer's `rolesByApp`
-    // claim controls sign-in. Defaults to this app's own client id at
-    // auth.icovn.me.
-    accessAppId: env.ACCESS_APP_ID ?? "quiz-web",
-    // Non-secret: the role a user must hold under `accessAppId` to sign in.
-    // Defaults to the role already granted there today.
-    accessRole: env.ACCESS_ROLE ?? "student",
+    accessAppId: auth.accessAppId,
+    accessRole: auth.studentRole,
+    auth,
     // No default: a default signing secret is the secret every deployment
     // would actually ship with, which makes signed URLs forgeable by anyone
     // who has read the source.

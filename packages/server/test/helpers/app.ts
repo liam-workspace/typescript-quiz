@@ -56,6 +56,8 @@ export async function createTestApp(
 ): Promise<TestApp> {
   process.env.DATABASE_URL = inject("postgresConnectionUri")
   process.env.JWKS_URL = JWKS_URL
+  // Required by loadAuthPolicy (no default); the harness never checks `iss`.
+  process.env.AUTH_ISSUER = "https://auth.test"
   // ACCESS_APP_ID / ACCESS_ROLE are left unset: their defaults (`quiz-web`
   // / `student`) match `token.ts`'s `DEFAULT_ROLES_BY_APP`, so a `mint()`
   // call with no `rolesByApp` override already carries the grant sign-in

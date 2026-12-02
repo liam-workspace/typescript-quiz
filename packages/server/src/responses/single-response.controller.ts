@@ -20,6 +20,7 @@ import { ProblemException } from "../attempts/problem.exception.js"
 import { ProblemExceptionFilter } from "../attempts/problem.filter.js"
 import { CurrentStudent } from "../auth/current-student.decorator.js"
 import { JwksGuard } from "../auth/jwks.guard.js"
+import { StudentGuard } from "../auth/student.guard.js"
 import { REQUEST_POOL } from "../database/tokens.js"
 import type { CapturedRequest } from "../http/raw-body-json.middleware.js"
 import {
@@ -42,7 +43,7 @@ interface SingleResponseResult {
 }
 
 @Controller("attempts/:id/responses")
-@UseGuards(JwksGuard)
+@UseGuards(JwksGuard, StudentGuard)
 @UseFilters(ProblemExceptionFilter)
 export class SingleResponseController {
   constructor(

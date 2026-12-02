@@ -491,6 +491,7 @@ describe("admin routes", () => {
     const nonAdmin = await ready().mint({
       sub: `${SUB}-draft-editor-denied`,
       email: EMAIL,
+      clientId: "quiz-admin-web",
     })
     await request(ready().http.getHttpServer() as App)
       .patch(f.path)
@@ -689,7 +690,11 @@ describe("admin routes", () => {
     "GET %s refuses non-admins with admin_required",
     async (path) => {
       const a = ready()
-      const token = await a.mint({ sub: `${SUB}-read-nonadmin`, email: EMAIL })
+      const token = await a.mint({
+        sub: `${SUB}-read-nonadmin`,
+        email: EMAIL,
+        clientId: "quiz-admin-web",
+      })
       const response = await request(a.http.getHttpServer() as App)
         .get(path)
         .set("Authorization", `Bearer ${token}`)

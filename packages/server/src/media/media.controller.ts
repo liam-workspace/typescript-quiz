@@ -13,6 +13,7 @@ import {
 } from "@nestjs/common"
 import type { Clock } from "@pp/common"
 import { isFilenameCapped } from "@pp/db"
+import { PublicRoute } from "../auth/public-route.decorator.js"
 import { ProblemException } from "../attempts/problem.exception.js"
 import { ProblemExceptionFilter } from "../attempts/problem.filter.js"
 import { loadServerConfig } from "../config.js"
@@ -43,6 +44,9 @@ const MIME_TYPES: Record<string, string> = {
  * only by `POST /play`); an uncapped one is safe to serve to anyone who
  * already knows its name, the same way a public asset URL always is.
  */
+@PublicRoute(
+  "signed media URL; the cap is enforced by the sig and exp query parameters",
+)
 @Controller("media")
 @UseFilters(ProblemExceptionFilter)
 export class MediaController {

@@ -22,6 +22,7 @@ import type {
 } from "@pp/db"
 import { CurrentStudent } from "../auth/current-student.decorator.js"
 import { JwksGuard } from "../auth/jwks.guard.js"
+import { StudentGuard } from "../auth/student.guard.js"
 import { ProblemException } from "./problem.exception.js"
 import { ProblemExceptionFilter } from "./problem.filter.js"
 import type { CapturedRequest } from "../http/raw-body-json.middleware.js"
@@ -213,7 +214,7 @@ function toAttemptHistoryView(row: AttemptHistoryRow): AttemptHistoryView {
 }
 
 @Controller("attempts")
-@UseGuards(JwksGuard)
+@UseGuards(JwksGuard, StudentGuard)
 @UseFilters(ProblemExceptionFilter)
 export class AttemptsController {
   constructor(private readonly attempts: AttemptsService) {}

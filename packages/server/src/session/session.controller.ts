@@ -10,6 +10,7 @@ import {
 } from "@nestjs/common"
 import { CurrentStudent } from "../auth/current-student.decorator.js"
 import { JwksGuard } from "../auth/jwks.guard.js"
+import { StudentGuard } from "../auth/student.guard.js"
 import { ProblemException } from "../attempts/problem.exception.js"
 import { ProblemExceptionFilter } from "../attempts/problem.filter.js"
 import {
@@ -27,7 +28,7 @@ interface StatusSettable {
 }
 
 @Controller()
-@UseGuards(JwksGuard)
+@UseGuards(JwksGuard, StudentGuard)
 @UseFilters(ProblemExceptionFilter)
 export class SessionController {
   constructor(private readonly sessions: SessionService) {}

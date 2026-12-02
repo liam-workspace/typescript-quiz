@@ -11,6 +11,7 @@ import type { ContentBlock, GradeResult } from "@pp/common"
 import type { ReviewItem, ReviewStimulus } from "@pp/db/scoring"
 import { CurrentStudent } from "../auth/current-student.decorator.js"
 import { JwksGuard } from "../auth/jwks.guard.js"
+import { StudentGuard } from "../auth/student.guard.js"
 import { ProblemException } from "./problem.exception.js"
 import { ProblemExceptionFilter } from "./problem.filter.js"
 import {
@@ -105,7 +106,7 @@ function toReviewPayloadView(
 }
 
 @Controller("attempts")
-@UseGuards(JwksGuard)
+@UseGuards(JwksGuard, StudentGuard)
 @UseFilters(ProblemExceptionFilter)
 export class ResultsController {
   constructor(private readonly results: ResultsService) {}

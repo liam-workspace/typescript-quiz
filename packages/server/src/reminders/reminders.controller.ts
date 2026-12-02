@@ -13,6 +13,7 @@ import { ProblemException } from "../attempts/problem.exception.js"
 import { ProblemExceptionFilter } from "../attempts/problem.filter.js"
 import { CurrentStudent } from "../auth/current-student.decorator.js"
 import { JwksGuard } from "../auth/jwks.guard.js"
+import { StudentGuard } from "../auth/student.guard.js"
 import { ReminderSubscriptionDto } from "./reminder.dto.js"
 import { RemindersService } from "./reminders.service.js"
 
@@ -23,7 +24,7 @@ import { RemindersService } from "./reminders.service.js"
  * there too.
  */
 @Controller("me/reminders")
-@UseGuards(JwksGuard)
+@UseGuards(JwksGuard, StudentGuard)
 @UseFilters(ProblemExceptionFilter)
 export class RemindersController {
   constructor(private readonly reminders: RemindersService) {}

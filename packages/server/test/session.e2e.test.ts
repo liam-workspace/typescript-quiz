@@ -154,4 +154,20 @@ describe("POST /session and GET /me", () => {
       .get("/api/me")
       .expect(401)
   })
+
+  it("reports isAdmin for the quiz-web admin role as well as the global admin", async () => {
+    const a = ready()
+    const token = await a.mint({
+      sub: `${SUB}-role-admin`,
+      email: EMAIL,
+      rolesByApp: { "quiz-web": ["student", "admin"] },
+    })
+
+    const res = await request(a.http.getHttpServer() as App)
+      .post("/api/session")
+      .set("Authorization", `Bearer ${token}`)
+      .expect(201)
+
+    expect(body(res).isAdmin).toBe(true)
+  })
 })

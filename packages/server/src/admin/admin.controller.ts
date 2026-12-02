@@ -40,11 +40,31 @@ import {
 } from "./admin.service.js"
 import { MulterPayloadTooLargeFilter } from "./multer-payload-too-large.filter.js"
 
+export interface AdminMe {
+  subject: string
+  email: string | null
+  clientId: string | null
+}
+
 @Controller("admin")
 @UseGuards(JwksGuard, AdminGuard)
 @UseFilters(ProblemExceptionFilter)
 export class AdminController {
   constructor(private readonly admin: AdminService) {}
+
+  /**
+   * The MCP gateway probes this on `initialize` and `tools/list` (401 starts
+   * the OAuth challenge, 403 means "not a quiz admin"); the admin app uses it
+   * as its sign-in gate. Reaching the handler already proves the token is for
+   * an admin client and holds the quiz admin role.
+   */
+  @Get("me")
+  @Header("Cache-Control", "no-store")
+  me(@Req() request: { claims: JwtClaims & { sub: string } }): AdminMe {
+    const { sub, email, clientId } = request.claims
+
+    return { subject: sub, email, clientId }
+  }
 
   @Get("overview")
   overview(): Promise<AdminOverview> {

@@ -2,8 +2,23 @@ export interface ApiClient {
   get(path: string): Promise<unknown>
 }
 
+export interface ProblemSummary {
+  readonly type: string
+  readonly title: string
+  readonly violations?: ReadonlyArray<{
+    rule: string
+    detail: string
+    questionId?: string
+    sectionId?: string
+  }>
+  readonly issues?: ReadonlyArray<{ path: string; message: string }>
+}
+
 export class ApiError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly problem: ProblemSummary | null = null,
+  ) {
     super(`API request failed with ${status}`)
   }
 }
@@ -13,6 +28,179 @@ interface ApiConfig {
   readonly apiTimeoutMs: number
 }
 
+const MAX_TEXT = 300
+const MAX_ITEMS = 50
+const MAX_BODY_CHARS = 65_536
+const ADMIN_PREFIX = "/api/admin/"
+const PLACEHOLDER_ORIGIN = "http://gateway.invalid"
+
+function text(value: unknown): string | undefined {
+  return typeof value === "string" ? value.slice(0, MAX_TEXT) : undefined
+}
+
+function summarizeViolation(
+  value: unknown,
+): Array<NonNullable<ProblemSummary["violations"]>[number]> {
+  const record =
+    typeof value === "object" && value !== null
+      ? (value as Record<string, unknown>)
+      : {}
+  const rule = text(record.rule)
+  const detail = text(record.detail)
+
+  if (!rule || !detail) {
+    return []
+  }
+
+  const questionId = text(record.questionId)
+  const sectionId = text(record.sectionId)
+
+  return [
+    {
+      rule,
+      detail,
+      ...(questionId ? { questionId } : {}),
+      ...(sectionId ? { sectionId } : {}),
+    },
+  ]
+}
+
+function summarizeIssue(
+  value: unknown,
+): Array<NonNullable<ProblemSummary["issues"]>[number]> {
+  const record =
+    typeof value === "object" && value !== null
+      ? (value as Record<string, unknown>)
+      : {}
+  const message = text(record.message)
+
+  if (!message) {
+    return []
+  }
+
+  const path = Array.isArray(record.path)
+    ? record.path
+        .filter((part) => typeof part === "string" || typeof part === "number")
+        .join(".")
+    : ""
+
+  return [{ path: path.slice(0, MAX_TEXT), message }]
+}
+
+/**
+ * Reduces an API problem body to what Claude needs to fix a request: the
+ * problem type and title, the publication violations and the validation
+ * issues. Every other field is dropped and every string and list is capped,
+ * so a body can never carry a token or a stack trace through to the model.
+ */
+export function summarizeProblem(body: unknown): ProblemSummary | null {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return null
+  }
+
+  const record = body as Record<string, unknown>
+  const type = text(record.type)
+  const title = text(record.title)
+
+  if (!type || !title) {
+    return null
+  }
+
+  const violations = Array.isArray(record.violations)
+    ? record.violations.slice(0, MAX_ITEMS).flatMap(summarizeViolation)
+    : []
+  const issues = Array.isArray(record.issues)
+    ? record.issues.slice(0, MAX_ITEMS).flatMap(summarizeIssue)
+    : []
+
+  return {
+    type,
+    title,
+    ...(violations.length > 0 ? { violations } : {}),
+    ...(issues.length > 0 ? { issues } : {}),
+  }
+}
+
+async function readCapped(response: Response): Promise<string | null> {
+  const reader = response.body?.getReader()
+
+  if (!reader) {
+    return null
+  }
+
+  const decoder = new TextDecoder()
+  let raw = ""
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+
+      if (done) {
+        return raw
+      }
+
+      raw += decoder.decode(value, { stream: true })
+
+      if (raw.length > MAX_BODY_CHARS) {
+        // Truncated JSON cannot parse, so an oversized body yields no summary.
+        return null
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined)
+  }
+}
+
+async function readProblem(response: Response): Promise<ProblemSummary | null> {
+  try {
+    const raw = await readCapped(response)
+
+    return raw === null ? null : summarizeProblem(JSON.parse(raw) as unknown)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The only paths the gateway may call. The URL parser resolves `..`, `%2e%2e`
+ * and a leading `//` first, so the check runs on what `fetch` would really
+ * request, not on the string a caller typed.
+ */
+function adminTarget(path: string): string {
+  let url: URL
+
+  try {
+    url = new URL(path, PLACEHOLDER_ORIGIN)
+  } catch {
+    throw new Error("MCP API path is not allowlisted")
+  }
+
+  // Backslashes, control characters and encoded separators are read differently
+  // by the URL parser and by the API's router; refuse them rather than guess.
+  // eslint-disable-next-line no-control-regex
+  if (/[\\\u0000-\u001f\u007f]|%2f|%5c|%00/i.test(path)) {
+    throw new Error("MCP API path is not allowlisted")
+  }
+
+  if (
+    !path.startsWith("/") ||
+    url.origin !== PLACEHOLDER_ORIGIN ||
+    !url.pathname.startsWith(ADMIN_PREFIX)
+  ) {
+    throw new Error("MCP API path is not allowlisted")
+  }
+
+  const dotSegment = url.pathname
+    .split("/")
+    .some((segment) => segment === "." || segment === "..")
+
+  if (dotSegment) {
+    throw new Error("MCP API path is not allowlisted")
+  }
+
+  return `${url.pathname}${url.search}`
+}
+
 export function createApiClient(
   config: ApiConfig,
   bearer: string,
@@ -20,21 +208,18 @@ export function createApiClient(
 ): ApiClient {
   return {
     async get(path: string): Promise<unknown> {
-      if (!path.startsWith("/api/") || path.startsWith("//")) {
-        throw new Error("MCP API path is not allowlisted")
-      }
-
+      const target = adminTarget(path)
       const controller = new AbortController()
       const timeout = setTimeout(() => controller.abort(), config.apiTimeoutMs)
 
       try {
-        const response = await fetchFn(`${config.apiBaseUrl}${path}`, {
+        const response = await fetchFn(`${config.apiBaseUrl}${target}`, {
           headers: { Authorization: `Bearer ${bearer}` },
           signal: controller.signal,
         })
 
         if (!response.ok) {
-          throw new ApiError(response.status)
+          throw new ApiError(response.status, await readProblem(response))
         }
 
         return await response.json()

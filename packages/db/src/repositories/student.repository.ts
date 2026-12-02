@@ -33,9 +33,11 @@ const COLUMNS = `id, subject_claim, email, display_name, picture_url, level`
 
 /**
  * `subject_claim` is the stable identity and is UNIQUE, but a person can
- * change their display name or primary email at the identity provider. The
- * DO UPDATE branch keeps the profile current instead of pinning it to
- * whatever it was at first sign-in.
+ * change their primary email or picture at the identity provider. The DO
+ * UPDATE branch keeps `email` and `picture_url` current, but never touches
+ * `display_name`: it is seeded once from the e-mail local part
+ * (`session.service.ts`), after which a learner or an admin may rename the
+ * profile, and a later sign-in must not undo that.
  *
  * `(xmax = 0)` is how PostgreSQL distinguishes an INSERT from an UPDATE
  * inside ON CONFLICT DO UPDATE: on a fresh insert the row has no updating
@@ -48,7 +50,6 @@ const UPSERT = `
   VALUES ($1, $2, $3, $4)
   ON CONFLICT (subject_claim) DO UPDATE
      SET email        = EXCLUDED.email,
-         display_name = EXCLUDED.display_name,
          picture_url  = EXCLUDED.picture_url,
          updated_at   = now()
   RETURNING ${COLUMNS}, (xmax = 0) AS created

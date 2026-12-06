@@ -28,11 +28,21 @@ export interface ServerConfig {
   mediaSigningSecret: string
   requestBodyMaxBytes: number
   spaRoot: string | null
+  /** The built admin bundle, served only when the request is for `adminHost`. */
+  adminSpaRoot: string | null
+  /** Hostname the admin app answers on. */
+  adminHost: string
   push: PushConfig | null
   /** Extra push-service host suffixes, on top of the built-in vendors. */
   pushEndpointHosts: readonly string[]
   /** Whether the reminder scheduler's 60 s timer runs (it also needs VAPID). */
   reminderSchedulerEnabled: boolean
+}
+
+function nonEmpty(value: string | undefined, fallback: string): string {
+  const trimmed = value?.trim() ?? ""
+
+  return trimmed === "" ? fallback : trimmed
 }
 
 function required(env: Environment, key: string): string {
@@ -121,6 +131,8 @@ export function loadServerConfig(
     // start`) there is no built SPA sitting alongside the server, so this
     // must not default to a path that doesn't exist.
     spaRoot: env.SPA_ROOT ?? null,
+    adminSpaRoot: env.ADMIN_SPA_ROOT ?? null,
+    adminHost: nonEmpty(env.ADMIN_HOST, "quiz-admin.icovn.me"),
     push: loadPushConfig(env),
     // Default empty. Only for a push vendor the built-in list lacks.
     pushEndpointHosts: loadPushEndpointHosts(env),

@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common"
 import { AllExceptionsFilter } from "@liam-workspace/node-nest-common"
 import type { Request, Response } from "express"
+import type { SpaRootResolver } from "./spa-roots.js"
 
 const PWA_FILE =
   /^\/(?:sw\.js|push-sw\.js|manifest\.webmanifest|workbox-[\w-]+\.js)$/u
@@ -65,19 +66,19 @@ export function shouldServeSpaShell(method: string, path: string): boolean {
 export class SpaFallbackFilter implements ExceptionFilter {
   private readonly delegate = new AllExceptionsFilter()
 
-  constructor(private readonly spaRoot: string) {}
+  constructor(private readonly resolveRoot: SpaRootResolver) {}
 
   catch(exception: NotFoundException, host: ArgumentsHost): void {
     const ctx = host.switchToHttp()
     const req = ctx.getRequest<Request>()
     const res = ctx.getResponse<Response>()
 
-    const servesSpa = shouldServeSpaShell(req.method, req.path)
+    const root = this.resolveRoot(req.hostname)
 
-    if (servesSpa) {
+    if (root !== null && shouldServeSpaShell(req.method, req.path)) {
       // Keep hidden ancestors (e.g. .worktrees) outside dotfile checks.
       res.sendFile("index.html", {
-        root: this.spaRoot,
+        root,
         headers: { "Cache-Control": "no-cache" },
       })
 

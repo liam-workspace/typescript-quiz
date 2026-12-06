@@ -1,18 +1,21 @@
 import "reflect-metadata"
-import { existsSync } from "node:fs"
 import { AllExceptionsFilter } from "@liam-workspace/node-nest-common"
 import { waitForDatabase } from "@liam-workspace/node-postgres"
 import type { ExceptionFilter } from "@nestjs/common"
 import { NestFactory } from "@nestjs/core"
 import { migrateToLatest } from "@pp/db"
-import express, { type Express } from "express"
+import type { Express } from "express"
 import { AppModule } from "./app.module.js"
 import { loadServerConfig } from "./config.js"
 import { CLOCK, REQUEST_POOL } from "./database/tokens.js"
 import { FailedWriteCaptureFilter } from "./durability/failed-write-capture.filter.js"
 import { createRawBodyJsonMiddleware } from "./http/raw-body-json.middleware.js"
 import { SpaFallbackFilter } from "./spa/spa-fallback.filter.js"
-import { spaStaticHeaders } from "./spa/static-headers.js"
+import {
+  createSpaRootResolver,
+  createSpaStatic,
+  resolveSpaRoots,
+} from "./spa/spa-roots.js"
 import { ZodBodyValidationPipe } from "./validation/zod-body-validation.pipe.js"
 
 async function bootstrap(): Promise<void> {
@@ -26,23 +29,14 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, { bodyParser: false })
   app.use(createRawBodyJsonMiddleware(config.requestBodyMaxBytes))
 
-  const { spaRoot } = config
+  // Real static files only, per host: the learner bundle everywhere except
+  // ADMIN_HOST, which gets the admin bundle (see spa/spa-roots.ts).
+  const roots = resolveSpaRoots(config)
 
-  // Real static files (JS/CSS chunks etc.) only -- `index: false` so this
-  // never auto-serves index.html for `/`; that's SpaFallbackFilter's job
-  // below. Safe to mount this early: it only responds when a request path
-  // matches an actual file on disk and calls `next()` otherwise, so it never
-  // competes with any `/api` or `/health` route Nest registers later.
-  if (spaRoot && existsSync(spaRoot)) {
+  if (roots) {
     const server = app.getHttpAdapter().getInstance() as Express
-    server.use(
-      express.static(spaRoot, {
-        index: false,
-        setHeaders: (res, filePath) => {
-          spaStaticHeaders(res, filePath, spaRoot)
-        },
-      }),
-    )
+
+    server.use(createSpaStatic(roots))
   }
 
   // The contract (openapi.yaml) declares `servers: [{ url: /api }]`, so every operation in
@@ -64,8 +58,8 @@ async function bootstrap(): Promise<void> {
   // to be a filter at all rather than Express middleware.
   const filters: ExceptionFilter[] = [new AllExceptionsFilter()]
 
-  if (spaRoot && existsSync(spaRoot)) {
-    filters.push(new SpaFallbackFilter(spaRoot))
+  if (roots) {
+    filters.push(new SpaFallbackFilter(createSpaRootResolver(roots)))
   }
 
   filters.push(

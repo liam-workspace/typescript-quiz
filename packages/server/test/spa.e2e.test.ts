@@ -188,3 +188,46 @@ describeIfSpaBuilt("SPA serving", () => {
     expect(res.body).toMatchObject({ statusCode: 404 })
   })
 })
+
+const adminRoot = process.env.ADMIN_SPA_ROOT
+const describeIfAdminBuilt =
+  spaRoot && adminRoot && existsSync(adminRoot) ? describe : describe.skip
+
+describeIfAdminBuilt("admin host", () => {
+  let app: TestApp | undefined = undefined
+
+  beforeAll(async () => {
+    app = await createTestApp()
+  })
+  afterAll(async () => {
+    await app?.close()
+  })
+
+  it("serves the admin shell on the admin host and the learner shell elsewhere", async () => {
+    const server = app?.http.getHttpServer() as App
+    const admin = await request(server)
+      .get("/quizzes")
+      .set("Host", "quiz-admin.icovn.me")
+      .expect(200)
+    const learner = await request(server)
+      .get("/quizzes")
+      .set("Host", "quiz.icovn.me")
+      .expect(200)
+
+    expect(admin.text).toContain("Primary Practice Admin")
+    expect(learner.text).not.toContain("Primary Practice Admin")
+  })
+
+  it("keeps /api the same on both hosts", async () => {
+    const server = app?.http.getHttpServer() as App
+
+    await request(server)
+      .get("/api/tests")
+      .set("Host", "quiz-admin.icovn.me")
+      .expect(401)
+    await request(server)
+      .get("/api/tests")
+      .set("Host", "quiz.icovn.me")
+      .expect(401)
+  })
+})

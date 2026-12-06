@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { requireAdminAccess, resetAdminAccess } from "./admin-access.js"
+import {
+  endAdminSession,
+  requireAdminAccess,
+  resetAdminAccess,
+} from "./admin-access.js"
 import { resetApiClientForTests } from "./api-client.js"
 import { resetAuthClientForTests } from "./auth.js"
 import { readAndClearPostSignInRedirect, tokenStore } from "./storage.js"
@@ -76,6 +80,33 @@ describe("requireAdminAccess", () => {
 
     await expect(requireAdminAccess("/")).rejects.toThrow(/status 500/u)
     await expect(requireAdminAccess("/")).rejects.toThrow(/status 500/u)
+
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("endAdminSession", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    tokenStore.clear()
+    resetAdminAccess()
+    resetAuthClientForTests()
+    resetApiClientForTests()
+    readAndClearPostSignInRedirect()
+  })
+
+  it("clears the tokens and the cached admin check, so the next sign-in is verified again", async () => {
+    const fetch = answer(200)
+
+    tokenStore.set("access_token", "access")
+    tokenStore.set("id_token", "id")
+    await requireAdminAccess("/")
+    endAdminSession()
+
+    expect(tokenStore.get("access_token")).toBeNull()
+    tokenStore.set("access_token", "other")
+    tokenStore.set("id_token", "other-id")
+    await requireAdminAccess("/")
 
     expect(fetch).toHaveBeenCalledTimes(2)
   })

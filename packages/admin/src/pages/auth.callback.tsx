@@ -32,6 +32,36 @@ export async function loadCallback(
   return deps.readAndClearPostSignInRedirect() ?? "/"
 }
 
+const exchanges = new Map<string, Promise<string>>()
+
+// An authorization code and its PKCE verifier are single use, and a router can
+// run a loader again (invalidation, a retried load). Share one exchange per
+// code so a repeat gets the first run's answer instead of a spent verifier.
+export function loadCallbackOnce(
+  code: string | undefined,
+  deps: LoadCallbackDeps = defaults,
+): Promise<string> {
+  if (!code) {
+    return loadCallback(code, deps)
+  }
+
+  const existing = exchanges.get(code)
+
+  if (existing) {
+    return existing
+  }
+
+  const started = loadCallback(code, deps)
+
+  exchanges.set(code, started)
+
+  return started
+}
+
+export function resetCallbackExchangesForTests(): void {
+  exchanges.clear()
+}
+
 function Working() {
   return (
     <main className="hero">
@@ -65,7 +95,7 @@ export const Route = createFileRoute("/auth/callback")({
   loaderDeps: ({ search }) => search,
   loader: async ({ deps }) => {
     redirect({
-      href: await loadCallback(deps.code),
+      href: await loadCallbackOnce(deps.code),
       replace: true,
       throw: true,
     })

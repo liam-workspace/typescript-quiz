@@ -5,7 +5,11 @@ import {
   readAndClearPostSignInRedirect,
   savePostSignInRedirect,
 } from "../lib/storage.js"
-import { loadCallback } from "./auth.callback.js"
+import {
+  loadCallback,
+  loadCallbackOnce,
+  resetCallbackExchangesForTests,
+} from "./auth.callback.js"
 import { NotAdminScreen } from "./not-admin.js"
 import { SignInScreen } from "./sign-in.js"
 
@@ -74,5 +78,32 @@ describe("loadCallback", () => {
     savePostSignInRedirect("//evil.example/steal")
 
     expect(readAndClearPostSignInRedirect()).toBeNull()
+  })
+})
+
+describe("loadCallbackOnce", () => {
+  it("runs the code exchange once however often the loader runs", async () => {
+    resetCallbackExchangesForTests()
+    const completeSignIn = vi.fn(() => Promise.resolve())
+    const readRedirect = vi
+      .fn<() => string | null>()
+      .mockReturnValueOnce("/results")
+      .mockReturnValue(null)
+    const deps = {
+      completeSignIn,
+      readAndClearPostSignInRedirect: readRedirect,
+    }
+
+    const results = await Promise.all([
+      loadCallbackOnce("abc", deps),
+      loadCallbackOnce("abc", deps),
+    ])
+
+    await expect(loadCallbackOnce("abc", deps)).resolves.toBe("/results")
+    expect(results).toEqual(["/results", "/results"])
+    expect(completeSignIn).toHaveBeenCalledTimes(1)
+    await expect(loadCallbackOnce(undefined, deps)).rejects.toThrow(
+      /no authorization code/u,
+    )
   })
 })

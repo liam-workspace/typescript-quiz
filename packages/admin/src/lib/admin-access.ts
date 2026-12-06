@@ -59,3 +59,10 @@ export function requireAdminAccess(returnTo: string): Promise<void> {
 
   return verified
 }
+
+// Sign out and forget the cached admin check together: signOut() alone would
+// leave a verified result that lets the next account skip /api/admin/me.
+export function endAdminSession(): void {
+  signOut()
+  resetAdminAccess()
+}

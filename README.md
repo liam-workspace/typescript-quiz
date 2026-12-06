@@ -244,10 +244,15 @@ as for the learner app. Sign-in needs the `quiz-admin-web` client at the issuer.
 - A Kong edge host and ingress that route to the quiz `api` service
   (`preserve_host` if the Host header is rewritten).
 - Helm value `ADMIN_HOST` set to that host.
-- In the auth console: the `quiz-admin-web` client and an admin grant for the
-  people who may sign in.
+- Auth migration 0026 (`typescript-auth`, branch `feature/quiz-admin-clients`)
+  creates the `quiz-admin-web` and `quiz-admin-mcp` clients; the owner deploys
+  it, nothing is created by hand in the console.
+- In the auth console: grant role `admin` on the **`quiz-web`** app (not
+  `quiz-admin-web`) for the people who may sign in.
 - The proxy must forward the original `Host` header, or the admin app is never
   selected.
+- After the admin app is live and the server logs show no `would refuse` lines
+  for real use in `report` mode, set Helm value `TOKEN_CHECKS=enforce`.
 
 ## 📚 Documentation
 

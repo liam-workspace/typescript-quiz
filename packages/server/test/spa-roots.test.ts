@@ -58,6 +58,27 @@ describe("host resolution", () => {
     )
   })
 
+  it.each([
+    "quiz-admin.icovn.me.evil.test",
+    "quiz-admin.icovn.me..",
+    "[::1]:3000",
+    " quiz-admin.icovn.me",
+    "quiz-admin.icovn.me ",
+    "quiz-admin.icovn.me\t",
+    "quiz-admin. icovn.me",
+    "quiz-admin.icovn.me\n",
+    "quiz-admin.icovn.me:",
+    "quiz-admin.icovn.me:abc",
+    "quiz-admin.icovn.me:80:80",
+    "quiz-admin.icovn.me/",
+    "user@quiz-admin.icovn.me",
+    "quiz-admin.icovn.me,quiz.icovn.me",
+    "quiz-admin.icovn.me\u0000",
+    "xquiz-admin.icovn.me",
+  ])("never gives the admin bundle to the hostile host %j", (host) => {
+    expect(createSpaRootResolver(roots)(host)).toBe(roots.learner)
+  })
+
   it("never lets a blank ADMIN_HOST match a request with no Host", () => {
     expect(createSpaRootResolver({ ...roots, adminHost: "" })(undefined)).toBe(
       roots.learner,
@@ -71,7 +92,15 @@ describe("host resolution", () => {
   })
 
   it("normalises and reads its settings from the config", () => {
-    expect(normaliseHost(" Quiz.Icovn.me.:3000 ")).toBe("quiz.icovn.me")
+    expect(normaliseHost("Quiz.Icovn.me.:3000")).toBe("quiz.icovn.me")
+    expect(createSpaRootResolver(roots)("quiz-admin.icovn.me.:443")).toBe(
+      roots.admin,
+    )
+    expect(
+      createSpaRootResolver({ ...roots, adminHost: " Quiz-Admin.icovn.me " })(
+        "quiz-admin.icovn.me",
+      ),
+    ).toBe(roots.admin)
     expect(
       resolveSpaRoots({
         spaRoot: join(base, "nope"),
@@ -135,6 +164,55 @@ describe("static files per host", () => {
     expect(learner.text).toContain("learner-bundle")
     expect(admin.headers["cache-control"]).toMatch(/immutable/u)
   })
+
+  it("ignores X-Forwarded-Host: the learner Host keeps the learner bundle", async () => {
+    const res = await request(app())
+      .get("/assets/only-admin.js")
+      .set("Host", "quiz.icovn.me")
+      .set("X-Forwarded-Host", "quiz-admin.icovn.me")
+
+    expect(res.status).toBe(404)
+
+    const shared = await request(app())
+      .get("/assets/a.js")
+      .set("Host", "quiz.icovn.me")
+      .set("X-Forwarded-Host", "quiz-admin.icovn.me")
+      .expect(200)
+
+    expect(shared.text).toContain("learner-bundle")
+  })
+
+  it("answers the admin host with the JSON 404 when no admin bundle is configured", async () => {
+    const noAdmin = express()
+
+    noAdmin.use(createSpaStatic({ ...roots, admin: null }))
+    noAdmin.use((_req, res) => res.status(404).json({ statusCode: 404 }))
+
+    for (const path of ["/assets/a.js", "/assets/only-admin.js", "/index.html"]) {
+      const res = await request(noAdmin)
+        .get(path)
+        .set("Host", "quiz-admin.icovn.me")
+
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ statusCode: 404 })
+      expect(res.text).not.toContain("learner-bundle")
+    }
+  })
+
+  it.each(["quiz-admin.icovn.me", "quiz.icovn.me"])(
+    "lets /health through on %s",
+    async (host) => {
+      const server = express()
+
+      server.use(createSpaStatic(roots))
+      server.get("/health", (_req, res) => res.json({ status: "ok" }))
+
+      await request(server)
+        .get("/health")
+        .set("Host", host)
+        .expect(200, { status: "ok" })
+    },
+  )
 
   it("does not leak the admin bundle onto the learner host", async () => {
     await request(app())

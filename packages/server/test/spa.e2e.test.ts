@@ -230,4 +230,13 @@ describeIfAdminBuilt("admin host", () => {
       .set("Host", "quiz.icovn.me")
       .expect(401)
   })
+
+  it.each(["quiz-admin.icovn.me", "quiz.icovn.me"])(
+    "answers /health on %s",
+    async (host) => {
+      const server = app?.http.getHttpServer() as App
+
+      await request(server).get("/health").set("Host", host).expect(200)
+    },
+  )
 })

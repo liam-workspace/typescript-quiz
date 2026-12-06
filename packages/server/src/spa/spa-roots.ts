@@ -12,17 +12,18 @@ export interface SpaRoots {
 // `null` means this host has no bundle: answer with the normal JSON 404.
 export type SpaRootResolver = (hostname: string | undefined) => string | null
 
-// Case, port and a trailing dot never decide which app a request gets.
+// Case, port and one trailing dot never decide which app a request gets.
+// Whitespace is NOT trimmed: a padded request host is not the admin host, so it
+// fails closed. Only the configured value (see below) is trimmed.
 export function normaliseHost(value: string | undefined): string {
   return (value ?? "")
-    .trim()
     .toLowerCase()
     .replace(/:\d+$/u, "")
     .replace(/\.$/u, "")
 }
 
 export function createSpaRootResolver(roots: SpaRoots): SpaRootResolver {
-  const adminHost = normaliseHost(roots.adminHost)
+  const adminHost = normaliseHost(roots.adminHost.trim())
 
   // A blank admin host must not match a request that has no Host header.
   return (hostname) =>

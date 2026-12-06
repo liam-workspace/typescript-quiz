@@ -22,8 +22,6 @@ describe("tabForPath", () => {
     "/tests/practice-1",
     "/attempts/a1/run",
     "/attempts/a1/result",
-    "/admin",
-    "/admin/quizzes",
   ])("%s shows no tab bar", (path) => {
     expect(tabForPath(path)).toBeNull()
   })

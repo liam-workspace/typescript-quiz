@@ -247,7 +247,6 @@
   "profile.offline.item": "{{level}} · {{size}} MB",
   "profile.offline.remove": "Quitar {{title}} de este teléfono",
   "profile.language": "Idioma",
-  "profile.admin": "Consola de administración",
   "profile.signOut": "Cerrar sesión",
   "profile.signOutConfirm.title": "¿Cerrar sesión?",
   "profile.signOutConfirm.body": "Tendrás que iniciar sesión de nuevo. Las pruebas guardadas sin conexión se quitarán de este teléfono.",

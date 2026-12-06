@@ -247,7 +247,6 @@
   "profile.offline.item": "{{level}} · {{size}} Mo",
   "profile.offline.remove": "Supprimer {{title}} de ce téléphone",
   "profile.language": "Langue",
-  "profile.admin": "Console d'administration",
   "profile.signOut": "Se déconnecter",
   "profile.signOutConfirm.title": "Se déconnecter ?",
   "profile.signOutConfirm.body": "Tu devras te reconnecter. Les tests enregistrés hors connexion seront supprimés de ce téléphone.",

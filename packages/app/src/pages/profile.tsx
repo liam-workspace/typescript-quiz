@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from "@tanstack/react-router"
+import { createFileRoute } from "@tanstack/react-router"
 import {
   useRef,
   useState,
@@ -73,7 +73,7 @@ export interface ProfileScreenProps {
   readonly onSignOut: () => void
 }
 
-/** Prototype `vProfile()`. Language and the admin link are additive rows (spec §11). */
+/** Prototype `vProfile()`. The language row is additive (spec §11). */
 export function ProfileScreen({
   student,
   pwa,
@@ -206,12 +206,6 @@ export function ProfileScreen({
             </button>
           ))}
         </div>
-
-        {student.isAdmin ? (
-          <Link to="/admin" className="btn secondary mt-5.5 block">
-            {t("profile.admin")}
-          </Link>
-        ) : null}
 
         <button
           ref={signOutTrigger}

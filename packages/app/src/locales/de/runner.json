@@ -247,7 +247,6 @@
   "profile.offline.item": "{{level}} · {{size}} MB",
   "profile.offline.remove": "{{title}} von diesem Telefon entfernen",
   "profile.language": "Sprache",
-  "profile.admin": "Admin-Konsole",
   "profile.signOut": "Abmelden",
   "profile.signOutConfirm.title": "Abmelden?",
   "profile.signOutConfirm.body": "Du musst dich erneut anmelden. Offline gespeicherte Tests werden von diesem Telefon entfernt.",

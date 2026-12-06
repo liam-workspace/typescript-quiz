@@ -175,8 +175,8 @@
     color: #fff;
   }
   /* The shell fills what the body leaves. Screens built from .m-page /
-   * .device-page scroll their own content area; anything else (admin) scrolls
-   * here, so no screen can be cut off by the non-scrolling body. */
+   * .device-page scroll their own content area; anything else scrolls here,
+   * so no screen can be cut off by the non-scrolling body. */
   .app-shell {
     display: flex;
     flex: 1 1 auto;

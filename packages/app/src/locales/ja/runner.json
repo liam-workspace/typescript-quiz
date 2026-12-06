@@ -238,7 +238,6 @@
   "profile.offline.item": "{{level}} · {{size}} MB",
   "profile.offline.remove": "{{title}} をこの端末から削除",
   "profile.language": "言語",
-  "profile.admin": "管理コンソール",
   "profile.signOut": "サインアウト",
   "profile.signOutConfirm.title": "サインアウトしますか？",
   "profile.signOutConfirm.body": "もう一度サインインが必要です。オフライン用に保存したテストはこの端末から削除されます。",

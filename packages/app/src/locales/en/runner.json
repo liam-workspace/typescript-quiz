@@ -247,7 +247,6 @@
   "profile.offline.item": "{{level}} · {{size}} MB",
   "profile.offline.remove": "Remove {{title}} from this phone",
   "profile.language": "Language",
-  "profile.admin": "Admin console",
   "profile.signOut": "Sign out",
   "profile.signOutConfirm.title": "Sign out?",
   "profile.signOutConfirm.body": "You will need to sign in again. Tests saved for offline use will be removed from this phone.",

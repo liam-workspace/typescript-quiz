@@ -63,7 +63,6 @@ const REQUIRED_KEYS = [
   "profile.offline.item",
   "profile.offline.remove",
   "profile.language",
-  "profile.admin",
   "profile.signOut",
   "profile.signOutConfirm.title",
   "profile.signOutConfirm.body",

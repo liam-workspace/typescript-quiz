@@ -14,6 +14,8 @@ import { Route as NotAdminRouteImport } from './pages/not-admin'
 import { Route as ShellRouteImport } from './pages/_shell'
 import { Route as ShellIndexRouteImport } from './pages/_shell.index'
 import { Route as AuthCallbackRouteImport } from './pages/auth.callback'
+import { Route as ShellCandidatesIndexRouteImport } from './pages/_shell.candidates.index'
+import { Route as ShellCandidatesCandidateIdRouteImport } from './pages/_shell.candidates.$candidateId'
 
 const SignInRoute = SignInRouteImport.update({
   id: '/sign-in',
@@ -39,18 +41,33 @@ const AuthCallbackRoute = AuthCallbackRouteImport.update({
   path: '/auth/callback',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ShellCandidatesIndexRoute = ShellCandidatesIndexRouteImport.update({
+  id: '/candidates/',
+  path: '/candidates/',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellCandidatesCandidateIdRoute =
+  ShellCandidatesCandidateIdRouteImport.update({
+    id: '/candidates/$candidateId',
+    path: '/candidates/$candidateId',
+    getParentRoute: () => ShellRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof ShellIndexRoute
   '/not-admin': typeof NotAdminRoute
   '/sign-in': typeof SignInRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/candidates/$candidateId': typeof ShellCandidatesCandidateIdRoute
+  '/candidates/': typeof ShellCandidatesIndexRoute
 }
 export interface FileRoutesByTo {
   '/not-admin': typeof NotAdminRoute
   '/sign-in': typeof SignInRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/': typeof ShellIndexRoute
+  '/candidates/$candidateId': typeof ShellCandidatesCandidateIdRoute
+  '/candidates': typeof ShellCandidatesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -59,12 +76,26 @@ export interface FileRoutesById {
   '/sign-in': typeof SignInRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/_shell/': typeof ShellIndexRoute
+  '/_shell/candidates/$candidateId': typeof ShellCandidatesCandidateIdRoute
+  '/_shell/candidates/': typeof ShellCandidatesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/not-admin' | '/sign-in' | '/auth/callback'
+  fullPaths:
+    | '/'
+    | '/not-admin'
+    | '/sign-in'
+    | '/auth/callback'
+    | '/candidates/$candidateId'
+    | '/candidates/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/not-admin' | '/sign-in' | '/auth/callback' | '/'
+  to:
+    | '/not-admin'
+    | '/sign-in'
+    | '/auth/callback'
+    | '/'
+    | '/candidates/$candidateId'
+    | '/candidates'
   id:
     | '__root__'
     | '/_shell'
@@ -72,6 +103,8 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/auth/callback'
     | '/_shell/'
+    | '/_shell/candidates/$candidateId'
+    | '/_shell/candidates/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -118,15 +151,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_shell/candidates/': {
+      id: '/_shell/candidates/'
+      path: '/candidates'
+      fullPath: '/candidates/'
+      preLoaderRoute: typeof ShellCandidatesIndexRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/_shell/candidates/$candidateId': {
+      id: '/_shell/candidates/$candidateId'
+      path: '/candidates/$candidateId'
+      fullPath: '/candidates/$candidateId'
+      preLoaderRoute: typeof ShellCandidatesCandidateIdRouteImport
+      parentRoute: typeof ShellRoute
+    }
   }
 }
 
 interface ShellRouteChildren {
   ShellIndexRoute: typeof ShellIndexRoute
+  ShellCandidatesCandidateIdRoute: typeof ShellCandidatesCandidateIdRoute
+  ShellCandidatesIndexRoute: typeof ShellCandidatesIndexRoute
 }
 
 const ShellRouteChildren: ShellRouteChildren = {
   ShellIndexRoute: ShellIndexRoute,
+  ShellCandidatesCandidateIdRoute: ShellCandidatesCandidateIdRoute,
+  ShellCandidatesIndexRoute: ShellCandidatesIndexRoute,
 }
 
 const ShellRouteWithChildren = ShellRoute._addFileChildren(ShellRouteChildren)

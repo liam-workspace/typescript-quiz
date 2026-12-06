@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router"
+import { Link, createFileRoute } from "@tanstack/react-router"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { AdminQuestionEditor } from "../components/AdminQuestionEditor.js"
@@ -259,9 +259,9 @@ function QuizNotFound() {
         title="That quiz isn't here"
         text="It may have been deleted."
         action={
-          <a className="btn" href="/quizzes">
+          <Link className="btn" to="/quizzes">
             All quizzes
-          </a>
+          </Link>
         }
       />
     </div>

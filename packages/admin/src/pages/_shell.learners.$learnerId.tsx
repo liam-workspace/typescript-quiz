@@ -98,9 +98,9 @@ function LearnerNotFound() {
         title="That learner isn't here"
         text="They may not have signed in yet."
         action={
-          <a className="btn" href="/learners">
+          <Link className="btn" to="/learners">
             All learners
-          </a>
+          </Link>
         }
       />
     </div>

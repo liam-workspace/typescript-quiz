@@ -15,6 +15,7 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/", label: "Overview", icon: "home", exact: true, phone: true },
   { to: "/quizzes", label: "Quizzes", icon: "book", phone: true },
+  { to: "/results", label: "Results", icon: "chart", phone: true },
   { to: "/candidates", label: "Math", icon: "calc", phone: false },
 ]
 
@@ -26,14 +27,18 @@ const TITLES = new Map([
   ["candidates", "Math"],
 ])
 
+// Screens one level down that are tabs of their parent, not child pages.
+const TAB_PAGES = new Set(["results/summary"])
+
 export function topBarFor(pathname: string): {
   title: string
   back: string | null
 } {
   const [first = "", ...rest] = pathname.split("/").filter(Boolean)
+  const isChild = rest.length > 0 && !TAB_PAGES.has([first, ...rest].join("/"))
 
   return {
     title: TITLES.get(first) ?? "Admin",
-    back: TITLES.has(first) && rest.length > 0 ? `/${first}` : null,
+    back: TITLES.has(first) && isChild ? `/${first}` : null,
   }
 }

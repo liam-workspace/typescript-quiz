@@ -27,6 +27,8 @@ describe("topBarFor", () => {
     ["/", "Overview", null],
     ["/quizzes/abc", "Quizzes", "/quizzes"],
     ["/results/attempts/a1", "Results", "/results"],
+    ["/results/summary", "Results", null],
+    ["/quizzes", "Quizzes", null],
     ["/candidates", "Math", null],
     ["/unknown", "Admin", null],
   ])("%s has title %s and back %s", (path, title, back) => {

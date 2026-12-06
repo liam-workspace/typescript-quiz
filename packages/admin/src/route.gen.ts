@@ -14,7 +14,9 @@ import { Route as NotAdminRouteImport } from './pages/not-admin'
 import { Route as ShellRouteImport } from './pages/_shell'
 import { Route as ShellIndexRouteImport } from './pages/_shell.index'
 import { Route as AuthCallbackRouteImport } from './pages/auth.callback'
+import { Route as ShellQuizzesIndexRouteImport } from './pages/_shell.quizzes.index'
 import { Route as ShellCandidatesIndexRouteImport } from './pages/_shell.candidates.index'
+import { Route as ShellQuizzesTestIdRouteImport } from './pages/_shell.quizzes.$testId'
 import { Route as ShellCandidatesCandidateIdRouteImport } from './pages/_shell.candidates.$candidateId'
 
 const SignInRoute = SignInRouteImport.update({
@@ -41,9 +43,19 @@ const AuthCallbackRoute = AuthCallbackRouteImport.update({
   path: '/auth/callback',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ShellQuizzesIndexRoute = ShellQuizzesIndexRouteImport.update({
+  id: '/quizzes/',
+  path: '/quizzes/',
+  getParentRoute: () => ShellRoute,
+} as any)
 const ShellCandidatesIndexRoute = ShellCandidatesIndexRouteImport.update({
   id: '/candidates/',
   path: '/candidates/',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellQuizzesTestIdRoute = ShellQuizzesTestIdRouteImport.update({
+  id: '/quizzes/$testId',
+  path: '/quizzes/$testId',
   getParentRoute: () => ShellRoute,
 } as any)
 const ShellCandidatesCandidateIdRoute =
@@ -59,7 +71,9 @@ export interface FileRoutesByFullPath {
   '/sign-in': typeof SignInRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/candidates/$candidateId': typeof ShellCandidatesCandidateIdRoute
+  '/quizzes/$testId': typeof ShellQuizzesTestIdRoute
   '/candidates/': typeof ShellCandidatesIndexRoute
+  '/quizzes/': typeof ShellQuizzesIndexRoute
 }
 export interface FileRoutesByTo {
   '/not-admin': typeof NotAdminRoute
@@ -67,7 +81,9 @@ export interface FileRoutesByTo {
   '/auth/callback': typeof AuthCallbackRoute
   '/': typeof ShellIndexRoute
   '/candidates/$candidateId': typeof ShellCandidatesCandidateIdRoute
+  '/quizzes/$testId': typeof ShellQuizzesTestIdRoute
   '/candidates': typeof ShellCandidatesIndexRoute
+  '/quizzes': typeof ShellQuizzesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -77,7 +93,9 @@ export interface FileRoutesById {
   '/auth/callback': typeof AuthCallbackRoute
   '/_shell/': typeof ShellIndexRoute
   '/_shell/candidates/$candidateId': typeof ShellCandidatesCandidateIdRoute
+  '/_shell/quizzes/$testId': typeof ShellQuizzesTestIdRoute
   '/_shell/candidates/': typeof ShellCandidatesIndexRoute
+  '/_shell/quizzes/': typeof ShellQuizzesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -87,7 +105,9 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/auth/callback'
     | '/candidates/$candidateId'
+    | '/quizzes/$testId'
     | '/candidates/'
+    | '/quizzes/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/not-admin'
@@ -95,7 +115,9 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/'
     | '/candidates/$candidateId'
+    | '/quizzes/$testId'
     | '/candidates'
+    | '/quizzes'
   id:
     | '__root__'
     | '/_shell'
@@ -104,7 +126,9 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/_shell/'
     | '/_shell/candidates/$candidateId'
+    | '/_shell/quizzes/$testId'
     | '/_shell/candidates/'
+    | '/_shell/quizzes/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -151,11 +175,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_shell/quizzes/': {
+      id: '/_shell/quizzes/'
+      path: '/quizzes'
+      fullPath: '/quizzes/'
+      preLoaderRoute: typeof ShellQuizzesIndexRouteImport
+      parentRoute: typeof ShellRoute
+    }
     '/_shell/candidates/': {
       id: '/_shell/candidates/'
       path: '/candidates'
       fullPath: '/candidates/'
       preLoaderRoute: typeof ShellCandidatesIndexRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/_shell/quizzes/$testId': {
+      id: '/_shell/quizzes/$testId'
+      path: '/quizzes/$testId'
+      fullPath: '/quizzes/$testId'
+      preLoaderRoute: typeof ShellQuizzesTestIdRouteImport
       parentRoute: typeof ShellRoute
     }
     '/_shell/candidates/$candidateId': {
@@ -171,13 +209,17 @@ declare module '@tanstack/react-router' {
 interface ShellRouteChildren {
   ShellIndexRoute: typeof ShellIndexRoute
   ShellCandidatesCandidateIdRoute: typeof ShellCandidatesCandidateIdRoute
+  ShellQuizzesTestIdRoute: typeof ShellQuizzesTestIdRoute
   ShellCandidatesIndexRoute: typeof ShellCandidatesIndexRoute
+  ShellQuizzesIndexRoute: typeof ShellQuizzesIndexRoute
 }
 
 const ShellRouteChildren: ShellRouteChildren = {
   ShellIndexRoute: ShellIndexRoute,
   ShellCandidatesCandidateIdRoute: ShellCandidatesCandidateIdRoute,
+  ShellQuizzesTestIdRoute: ShellQuizzesTestIdRoute,
   ShellCandidatesIndexRoute: ShellCandidatesIndexRoute,
+  ShellQuizzesIndexRoute: ShellQuizzesIndexRoute,
 }
 
 const ShellRouteWithChildren = ShellRoute._addFileChildren(ShellRouteChildren)

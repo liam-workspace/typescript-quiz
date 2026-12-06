@@ -14,6 +14,7 @@ export interface NavItem {
 // route exists, so each screen task inserts its own item here.
 export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/", label: "Overview", icon: "home", exact: true, phone: true },
+  { to: "/quizzes", label: "Quizzes", icon: "book", phone: true },
   { to: "/candidates", label: "Math", icon: "calc", phone: false },
 ]
 

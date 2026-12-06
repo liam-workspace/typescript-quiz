@@ -37,6 +37,7 @@ const exchanges = new Map<string, Promise<string>>()
 // An authorization code and its PKCE verifier are single use, and a router can
 // run a loader again (invalidation, a retried load). Share one exchange per
 // code so a repeat gets the first run's answer instead of a spent verifier.
+// A rejected exchange stays cached on purpose: its PKCE verifier is already consumed.
 export function loadCallbackOnce(
   code: string | undefined,
   deps: LoadCallbackDeps = defaults,

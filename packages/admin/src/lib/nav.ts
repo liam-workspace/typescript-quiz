@@ -12,9 +12,9 @@ export interface NavItem {
 
 // Typing `to` against the route tree means an item cannot be added before its
 // route exists, so each screen task inserts its own item here.
-export const NAV_ITEMS = [
+export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/", label: "Overview", icon: "home", exact: true, phone: true },
-] as const satisfies readonly NavItem[]
+]
 
 const TITLES = new Map([
   ["", "Overview"],

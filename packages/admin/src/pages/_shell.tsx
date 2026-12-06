@@ -13,7 +13,7 @@ import { Sheet } from "../components/Sheet.js"
 import { ToastHost } from "../components/ToastHost.js"
 import { endAdminSession, requireAdminAccess } from "../lib/admin-access.js"
 import { SIGN_IN_PATH, currentUser } from "../lib/auth.js"
-import { NAV_ITEMS, type NavItem, topBarFor } from "../lib/nav.js"
+import { NAV_ITEMS, topBarFor } from "../lib/nav.js"
 import { useOnline } from "../lib/network.js"
 import { toastStore } from "../lib/toast.js"
 import { usePageTitleFocus } from "../lib/use-page-title-focus.js"
@@ -28,9 +28,7 @@ function ShellRoute() {
   const [sheet, setSheet] = useState<"account" | "more" | null>(null)
   const { title, back } = topBarFor(pathname)
   const user = currentUser()
-  // Widened: today every item is on the phone bar, later screens add More items.
-  const items: readonly NavItem[] = NAV_ITEMS
-  const more = items.filter((item) => !item.phone)
+  const more = NAV_ITEMS.filter((item) => !item.phone)
 
   usePageTitleFocus(pathname)
 
@@ -38,7 +36,7 @@ function ShellRoute() {
     <>
       <OfflineBanner online={useOnline()} />
       <AdminShell
-        items={items}
+        items={NAV_ITEMS}
         userName={user?.name ?? "Admin"}
         title={title}
         onBack={

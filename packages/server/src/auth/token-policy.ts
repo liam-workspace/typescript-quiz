@@ -130,7 +130,8 @@ export function isQuizAdmin(
   policy: Pick<AuthPolicy, "accessAppId" | "adminRole">,
 ): boolean {
   return (
-    claims.isAdmin ||
+    // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare -- fail closed: claim is untrusted input
+    claims.isAdmin === true ||
     rolesFor(claims, policy.accessAppId).includes(policy.adminRole)
   )
 }

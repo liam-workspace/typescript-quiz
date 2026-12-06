@@ -140,6 +140,17 @@ describe("roles", () => {
     ).toBe(false)
   })
 
+  it("isQuizAdmin: only a boolean true isAdmin grants admin", () => {
+    const untrusted = (isAdmin: unknown): JwtClaims =>
+      ({ ...claims(), isAdmin }) as unknown as JwtClaims
+
+    expect(isQuizAdmin(untrusted(true), policy)).toBe(true)
+    expect(isQuizAdmin(untrusted("false"), policy)).toBe(false)
+    expect(isQuizAdmin(untrusted(1), policy)).toBe(false)
+    expect(isQuizAdmin(untrusted({}), policy)).toBe(false)
+    expect(isQuizAdmin(untrusted(undefined), policy)).toBe(false)
+  })
+
   it("fails closed when rolesByApp is missing at runtime", () => {
     const broken = {
       ...claims(),

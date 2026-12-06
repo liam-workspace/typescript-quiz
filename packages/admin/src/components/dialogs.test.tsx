@@ -85,6 +85,19 @@ describe("ConfirmDialog", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument()
   })
 
+  it("does not close on a tap outside", async () => {
+    const user = userEvent.setup()
+    // Radix puts `pointer-events: none` on the page while a modal is open.
+    const outside = userEvent.setup({ pointerEventsCheck: 0 })
+
+    render(<Harness />)
+    await user.click(screen.getByRole("button", { name: "Archive" }))
+    await screen.findByRole("alertdialog")
+    await outside.pointer({ keys: "[MouseLeft]", target: document.body })
+
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+  })
+
   it("while busy, disables both buttons and ignores Escape", async () => {
     const user = userEvent.setup()
 

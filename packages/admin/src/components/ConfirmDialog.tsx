@@ -19,7 +19,8 @@ export interface ConfirmDialogProps {
 }
 
 // Prototype `App.confirm`. Focus starts on Cancel, so Enter never confirms by
-// accident, and Escape or a tap outside cancels (unless busy).
+// accident. Escape and Cancel close it (Escape not while busy). A tap outside
+// does not: Radix AlertDialog ignores it, which is safer for destructive work.
 export function ConfirmDialog({
   open,
   onOpenChange,

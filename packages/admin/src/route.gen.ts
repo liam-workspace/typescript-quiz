@@ -11,6 +11,8 @@
 import { Route as rootRouteImport } from './pages/__root'
 import { Route as SignInRouteImport } from './pages/sign-in'
 import { Route as NotAdminRouteImport } from './pages/not-admin'
+import { Route as ShellRouteImport } from './pages/_shell'
+import { Route as ShellIndexRouteImport } from './pages/_shell.index'
 import { Route as AuthCallbackRouteImport } from './pages/auth.callback'
 
 const SignInRoute = SignInRouteImport.update({
@@ -23,6 +25,15 @@ const NotAdminRoute = NotAdminRouteImport.update({
   path: '/not-admin',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ShellRoute = ShellRouteImport.update({
+  id: '/_shell',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShellIndexRoute = ShellIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => ShellRoute,
+} as any)
 const AuthCallbackRoute = AuthCallbackRouteImport.update({
   id: '/auth/callback',
   path: '/auth/callback',
@@ -30,6 +41,7 @@ const AuthCallbackRoute = AuthCallbackRouteImport.update({
 } as any)
 
 export interface FileRoutesByFullPath {
+  '/': typeof ShellIndexRoute
   '/not-admin': typeof NotAdminRoute
   '/sign-in': typeof SignInRoute
   '/auth/callback': typeof AuthCallbackRoute
@@ -38,22 +50,32 @@ export interface FileRoutesByTo {
   '/not-admin': typeof NotAdminRoute
   '/sign-in': typeof SignInRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/': typeof ShellIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
+  '/_shell': typeof ShellRouteWithChildren
   '/not-admin': typeof NotAdminRoute
   '/sign-in': typeof SignInRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/_shell/': typeof ShellIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/not-admin' | '/sign-in' | '/auth/callback'
+  fullPaths: '/' | '/not-admin' | '/sign-in' | '/auth/callback'
   fileRoutesByTo: FileRoutesByTo
-  to: '/not-admin' | '/sign-in' | '/auth/callback'
-  id: '__root__' | '/not-admin' | '/sign-in' | '/auth/callback'
+  to: '/not-admin' | '/sign-in' | '/auth/callback' | '/'
+  id:
+    | '__root__'
+    | '/_shell'
+    | '/not-admin'
+    | '/sign-in'
+    | '/auth/callback'
+    | '/_shell/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
+  ShellRoute: typeof ShellRouteWithChildren
   NotAdminRoute: typeof NotAdminRoute
   SignInRoute: typeof SignInRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
@@ -75,6 +97,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof NotAdminRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_shell': {
+      id: '/_shell'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof ShellRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_shell/': {
+      id: '/_shell/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof ShellIndexRouteImport
+      parentRoute: typeof ShellRoute
+    }
     '/auth/callback': {
       id: '/auth/callback'
       path: '/auth/callback'
@@ -85,7 +121,18 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface ShellRouteChildren {
+  ShellIndexRoute: typeof ShellIndexRoute
+}
+
+const ShellRouteChildren: ShellRouteChildren = {
+  ShellIndexRoute: ShellIndexRoute,
+}
+
+const ShellRouteWithChildren = ShellRoute._addFileChildren(ShellRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
+  ShellRoute: ShellRouteWithChildren,
   NotAdminRoute: NotAdminRoute,
   SignInRoute: SignInRoute,
   AuthCallbackRoute: AuthCallbackRoute,

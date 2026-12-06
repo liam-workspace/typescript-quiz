@@ -52,7 +52,7 @@ export function SignInScreen({
 export const Route = createFileRoute("/sign-in")({
   beforeLoad: () => {
     if (hasSession()) {
-      redirect({ href: "/", replace: true, throw: true })
+      redirect({ to: "/", replace: true, throw: true })
     }
   },
   component: function SignInRoute() {

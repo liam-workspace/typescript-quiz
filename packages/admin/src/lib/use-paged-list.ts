@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 
 export interface Page<T> {
   readonly items: readonly T[]
@@ -25,18 +25,10 @@ export function usePagedList<T>(
   const [cursor, setCursor] = useState<string | null>(first.nextCursor)
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
-  // A ref, not state: two taps in one frame must not start two reads.
+  // A ref, not state: two taps in one frame must not start two reads. It also
+  // keeps reads single-flight, so a slow page cannot land after a newer one;
+  // a new filter remounts the component (see `key` above), which resets this.
   const reading = useRef(false)
-  const mounted = useRef(true)
-
-  useEffect(() => {
-    mounted.current = true
-
-    return () => {
-      mounted.current = false
-    }
-  }, [])
-
   function loadMore(): void {
     if (cursor === null || reading.current) {
       return
@@ -47,22 +39,15 @@ export function usePagedList<T>(
     setFailed(false)
     readPage(cursor)
       .then((page) => {
-        if (mounted.current) {
-          setItems((current) => [...current, ...page.items])
-          setCursor(page.nextCursor)
-        }
+        setItems((current) => [...current, ...page.items])
+        setCursor(page.nextCursor)
       })
       .catch(() => {
-        if (mounted.current) {
-          setFailed(true)
-        }
+        setFailed(true)
       })
       .finally(() => {
         reading.current = false
-
-        if (mounted.current) {
-          setLoading(false)
-        }
+        setLoading(false)
       })
   }
 

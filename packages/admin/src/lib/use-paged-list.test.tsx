@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from "@testing-library/react"
+import { act, renderHook } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { usePagedList } from "./use-paged-list.js"
 
@@ -10,13 +10,13 @@ describe("usePagedList", () => {
     const { result } = renderHook(() => usePagedList(first, readPage))
 
     expect(result.current.hasMore).toBe(true)
-    act(() => {
+    await act(() => {
       result.current.loadMore()
-    })
-    await waitFor(() => {
-      expect(result.current.items).toEqual(["a", "b"])
+
+      return Promise.resolve()
     })
 
+    expect(result.current.items).toEqual(["a", "b"])
     expect(readPage).toHaveBeenCalledWith("c1")
     expect(result.current.hasMore).toBe(false)
     expect(result.current.loading).toBe(false)
@@ -26,14 +26,14 @@ describe("usePagedList", () => {
     const readPage = vi.fn(() => Promise.resolve({ items: ["b"], nextCursor: null }))
     const { result } = renderHook(() => usePagedList(first, readPage))
 
-    act(() => {
+    await act(() => {
       result.current.loadMore()
       result.current.loadMore()
-    })
-    await waitFor(() => {
-      expect(result.current.items).toEqual(["a", "b"])
+
+      return Promise.resolve()
     })
 
+    expect(result.current.items).toEqual(["a", "b"])
     expect(readPage).toHaveBeenCalledTimes(1)
   })
 
@@ -44,20 +44,18 @@ describe("usePagedList", () => {
       .mockResolvedValueOnce({ items: ["b"], nextCursor: null })
     const { result } = renderHook(() => usePagedList(first, readPage))
 
-    act(() => {
+    await act(() => {
       result.current.loadMore()
-    })
-    await waitFor(() => {
-      expect(result.current.failed).toBe(true)
+
+      return Promise.resolve()
     })
 
     expect(result.current.items).toEqual(["a"])
     expect(result.current.hasMore).toBe(true)
-    act(() => {
+    await act(() => {
       result.current.loadMore()
-    })
-    await waitFor(() => {
-      expect(result.current.items).toEqual(["a", "b"])
+
+      return Promise.resolve()
     })
 
     expect(result.current.failed).toBe(false)
@@ -72,20 +70,5 @@ describe("usePagedList", () => {
     })
 
     expect(readPage).not.toHaveBeenCalled()
-  })
-
-  it("ignores a page that arrives after the screen is gone", async () => {
-    let finish: (page: { items: string[]; nextCursor: null }) => void = () => undefined
-    const readPage = vi.fn(() => new Promise<{ items: string[]; nextCursor: null }>((resolve) => { finish = resolve }))
-    const { result, unmount } = renderHook(() => usePagedList(first, readPage))
-
-    act(() => {
-      result.current.loadMore()
-    })
-    unmount()
-    finish({ items: ["b"], nextCursor: null })
-
-    await expect(Promise.resolve()).resolves.toBeUndefined()
-    expect(result.current.items).toEqual(["a"])
   })
 })

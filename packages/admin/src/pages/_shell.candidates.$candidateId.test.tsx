@@ -235,6 +235,73 @@ describe("admin math candidate review", () => {
     },
   )
 
+  it.each([
+    ["Approve", "approved", {}],
+    ["Reject", "rejected", { reason: "Wrong answer." }],
+  ] as const)(
+    "asks before %s and sends nothing until confirmed",
+    async (label, decision, extra) => {
+      const fetch = respondTo({
+        [`${detailUrl}/review`]: { ...candidate, status: decision },
+      })
+      visit()
+      const user = userEvent.setup()
+      const reason = await screen.findByRole("textbox", {
+        name: /review reason/iu,
+      })
+
+      if ("reason" in extra) {
+        await user.type(reason, ` ${extra.reason} `)
+      }
+
+      const reviewCalls = () =>
+        fetch.mock.calls.filter(([url]) => url === `${detailUrl}/review`)
+      await user.click(screen.getByRole("button", { name: label }))
+
+      const dialog = screen.getByRole("alertdialog")
+      expect(reviewCalls()).toHaveLength(0)
+
+      await user.click(within(dialog).getByRole("button", { name: "Cancel" }))
+      expect(screen.queryByRole("alertdialog")).toBeNull()
+      expect(reviewCalls()).toHaveLength(0)
+
+      await user.click(screen.getByRole("button", { name: label }))
+      await user.click(
+        within(screen.getByRole("alertdialog")).getByRole("button", {
+          name: label,
+        }),
+      )
+
+      expect(
+        await screen.findByText(
+          decision === "approved" ? "Approved" : "Rejected",
+        ),
+      ).toBeInTheDocument()
+      expect(reviewCalls()).toHaveLength(1)
+      expect(reviewCalls()[0]?.[1]).toEqual(
+        expect.objectContaining({
+          method: "PATCH",
+          body: JSON.stringify({ decision, ...extra }),
+        }),
+      )
+    },
+  )
+
+  it("styles the Reject confirmation as destructive", async () => {
+    respondTo()
+    visit()
+
+    await userEvent
+      .setup()
+      .click(await screen.findByRole("button", { name: "Reject" }))
+
+    expect(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Reject",
+      }),
+    ).toHaveClass("danger")
+  })
+
   it("submits approval with a trimmed reason and presents the saved decision", async () => {
     const fetch = respondTo({
       [`${detailUrl}/review`]: {
@@ -253,6 +320,11 @@ describe("admin math candidate review", () => {
       " Checked the arithmetic. ",
     )
     await user.click(screen.getByRole("button", { name: "Approve" }))
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Approve",
+      }),
+    )
 
     expect(await screen.findByText("Approved")).toBeInTheDocument()
     expect(screen.getByText("Checked the arithmetic.")).toBeInTheDocument()
@@ -277,7 +349,13 @@ describe("admin math candidate review", () => {
 
     const reject = await screen.findByRole("button", { name: "Reject" })
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
-    await userEvent.setup().click(reject)
+    const user = userEvent.setup()
+    await user.click(reject)
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Reject",
+      }),
+    )
 
     expect(await screen.findByText("Rejected")).toBeInTheDocument()
     expect(fetch).toHaveBeenCalledWith(

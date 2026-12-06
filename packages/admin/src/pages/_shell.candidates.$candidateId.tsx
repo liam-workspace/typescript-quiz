@@ -7,6 +7,7 @@ import { Link, createFileRoute } from "@tanstack/react-router"
 import { useState, type SubmitEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { z } from "zod"
+import { ConfirmDialog } from "../components/ConfirmDialog.js"
 import { canRenderMathContent, MathContent } from "../components/MathContent.js"
 import { ApiError } from "../lib/api-client.js"
 import {
@@ -355,6 +356,10 @@ function CandidateDetail({
   const { cursor } = Route.useSearch()
   const [updated, setUpdated] = useState<MathCandidateDetail>()
   const [saving, setSaving] = useState(false)
+  const [pending, setPending] = useState<{
+    readonly decision: "approved" | "rejected"
+    readonly reason: string | undefined
+  }>()
   const [reviewError, setReviewError] = useState<"failed" | "conflict">()
   const candidate = updated ?? initial
   const canonical = canonicalExpression(candidate.canonicalSpec)
@@ -377,7 +382,7 @@ function CandidateDetail({
     timeStyle: "short",
   })
 
-  async function saveReview(event: SubmitEvent<HTMLFormElement>) {
+  function askToReview(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget, event.nativeEvent.submitter)
     const decision = data.get("decision")
@@ -394,6 +399,14 @@ function CandidateDetail({
 
     const reasonField = data.get("reason")
     const reason = typeof reasonField === "string" ? reasonField.trim() : ""
+    setPending({ decision, reason: reason === "" ? undefined : reason })
+  }
+
+  async function saveReview() {
+    if (saving || !pending) {
+      return
+    }
+
     setSaving(true)
     setReviewError(undefined)
 
@@ -401,8 +414,8 @@ function CandidateDetail({
       setUpdated(
         await reviewMathCandidate(
           candidate.id,
-          decision,
-          reason === "" ? undefined : reason,
+          pending.decision,
+          pending.reason,
         ),
       )
     } catch (error) {
@@ -420,6 +433,7 @@ function CandidateDetail({
       }
     } finally {
       setSaving(false)
+      setPending(undefined)
     }
   }
 
@@ -502,10 +516,7 @@ function CandidateDetail({
           </p>
         )}
         {canReject && (
-          <form
-            onSubmit={(event) => void saveReview(event)}
-            className="space-y-3"
-          >
+          <form onSubmit={askToReview} className="space-y-3">
             <label className="grid gap-1 text-sm font-semibold">
               {t("admin.candidates.reason", {
                 defaultValue: "Review reason (optional)",
@@ -545,6 +556,34 @@ function CandidateDetail({
           </form>
         )}
       </section>
+      <ConfirmDialog
+        open={pending !== undefined}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPending(undefined)
+          }
+        }}
+        danger={pending?.decision === "rejected"}
+        busy={saving}
+        title={
+          pending?.decision === "approved"
+            ? t("admin.candidates.confirmApproveTitle", {
+                defaultValue: "Approve this candidate?",
+              })
+            : t("admin.candidates.confirmRejectTitle", {
+                defaultValue: "Reject this candidate?",
+              })
+        }
+        text={t("admin.candidates.confirmText", {
+          defaultValue: "The decision is final and cannot be changed.",
+        })}
+        confirmLabel={
+          pending?.decision === "approved"
+            ? t("admin.candidates.approve", { defaultValue: "Approve" })
+            : t("admin.candidates.reject", { defaultValue: "Reject" })
+        }
+        onConfirm={() => void saveReview()}
+      />
       <CandidateAudit candidateId={candidate.id} />
     </section>
   )

@@ -11,6 +11,7 @@ COPY packages/common/package.json ./packages/common/
 COPY packages/db/package.json ./packages/db/
 COPY packages/server/package.json ./packages/server/
 COPY packages/app/package.json ./packages/app/
+COPY packages/admin/package.json ./packages/admin/
 COPY packages/mcp/package.json ./packages/mcp/
 
 # ---- BUILDER (full deps, compiles dist/) ----
@@ -28,6 +29,7 @@ COPY packages/common ./packages/common
 COPY packages/db ./packages/db
 COPY packages/server ./packages/server
 COPY packages/app ./packages/app
+COPY packages/admin ./packages/admin
 COPY packages/mcp ./packages/mcp
 
 # common -> db -> server -> app, each via its own build script (`tsc -p
@@ -72,6 +74,7 @@ RUN pnpm --filter @pp/common build \
     && pnpm --filter @pp/db build \
     && pnpm --filter @pp/server build \
     && pnpm --filter @pp/app build \
+    && pnpm --filter @pp/admin build \
     && pnpm --filter @pp/mcp build
 
 # ---- PROD-DEPS (production-only node_modules, no dev tooling) ----
@@ -118,6 +121,11 @@ COPY --from=builder /app/packages/mcp/dist ./packages/mcp/dist
 # it's unset or the directory doesn't exist, so this is also what makes the
 # SPA optional outside this image (e.g. `pnpm --filter @pp/server start`).
 COPY --from=builder /app/packages/app/dist /app/public
+# The admin app: served on ADMIN_HOST only (see spa/spa-roots.ts). Setting
+# ADMIN_SPA_ROOT also makes docker-entrypoint.sh fill its issuer and refuse to
+# start if the build is missing.
+COPY --from=builder /app/packages/admin/dist /app/public-admin
+ENV ADMIN_SPA_ROOT=/app/public-admin
 ENV SPA_ROOT=/app/public
 
 # /media is a named volume at runtime. Docker seeds an empty named volume from

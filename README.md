@@ -57,12 +57,13 @@ The service worker is disabled under `pnpm dev`; test install, offline and updat
 
 Four workspace packages, built in this order:
 
-| Package           | What it is                                                           |
-| ----------------- | -------------------------------------------------------------------- |
-| `packages/common` | Domain types and Zod validators for the test JSON interchange format |
-| `packages/db`     | Migrations and repositories (`@liam-workspace/node-postgres`)        |
-| `packages/server` | NestJS REST API — JWKS verification, grading, media signing          |
-| `packages/app`    | The React 19 + Vite single-page app                                  |
+| Package           | What it is                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------- |
+| `packages/common` | Domain types and Zod validators for the test JSON interchange format                  |
+| `packages/db`     | Migrations and repositories (`@liam-workspace/node-postgres`)                         |
+| `packages/server` | NestJS REST API — JWKS verification, grading, media signing                           |
+| `packages/app`    | The React 19 + Vite single-page app                                                   |
+| `packages/admin`  | The quiz admin single-page app (served on `ADMIN_HOST`, signs in as `quiz-admin-web`) |
 
 ## ⚙️ Prerequisites
 
@@ -224,6 +225,17 @@ pnpm dev
 pnpm build
 pnpm start
 ```
+
+### Admin app
+
+The admin app is a second single-page app, built into the same image and
+served by the same Node process to requests whose `Host` is `ADMIN_HOST`
+(default `quiz-admin.icovn.me`); every other host gets the learner app. A
+reverse proxy in front must forward the original `Host` header.
+
+`pnpm --filter @pp/admin dev` runs it on port 5174. Copy
+`packages/admin/.env.example` to `.env.local`; the API must run on port 3001,
+as for the learner app. Sign-in needs the `quiz-admin-web` client at the issuer.
 
 ## 📚 Documentation
 

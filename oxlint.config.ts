@@ -35,7 +35,7 @@ export default defineConfig({
       },
     },
     {
-      files: ["packages/app/**/*.{ts,tsx}"],
+      files: ["packages/app/**/*.{ts,tsx}", "packages/admin/**/*.{ts,tsx}"],
       plugins: ["react"],
     },
     {

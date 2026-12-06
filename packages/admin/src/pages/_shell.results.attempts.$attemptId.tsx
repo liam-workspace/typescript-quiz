@@ -131,6 +131,21 @@ export const Route = createFileRoute("/_shell/results/attempts/$attemptId")({
   component: function AttemptRoute() {
     const attempt = Route.useLoaderData()
 
-    return attempt ? <AttemptScreen attempt={attempt} /> : <AttemptNotFound />
+    return attempt ? (
+      <AttemptScreen
+        attempt={attempt}
+        actions={
+          <Link
+            className="btn sec"
+            to="/learners/$learnerId"
+            params={{ learnerId: attempt.learnerId }}
+          >
+            Learner
+          </Link>
+        }
+      />
+    ) : (
+      <AttemptNotFound />
+    )
   },
 })

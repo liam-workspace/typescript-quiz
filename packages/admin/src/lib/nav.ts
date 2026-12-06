@@ -15,6 +15,7 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/", label: "Overview", icon: "home", exact: true, phone: true },
   { to: "/quizzes", label: "Quizzes", icon: "book", phone: true },
+  { to: "/learners", label: "Learners", icon: "users", phone: true },
   { to: "/results", label: "Results", icon: "chart", phone: true },
   { to: "/candidates", label: "Math", icon: "calc", phone: false },
 ]

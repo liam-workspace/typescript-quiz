@@ -14,5 +14,12 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
+    // Pinned so the suite does not depend on a developer's gitignored
+    // .env.local (absent in CI and fresh checkouts).
+    env: {
+      VITE_AUTH_ISSUER: "https://auth-dev.icovn.me",
+      VITE_AUTH_CLIENT_ID: "local-dev",
+      VITE_AUTH_REDIRECT_URI: "http://localhost:3000/callback",
+    },
   },
 })

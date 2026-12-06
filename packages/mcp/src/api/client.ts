@@ -175,10 +175,14 @@ function adminTarget(path: string): string {
     throw new Error("MCP API path is not allowlisted")
   }
 
-  // Backslashes, control characters and encoded separators are read differently
-  // by the URL parser and by the API's router; refuse them rather than guess.
+  // Backslashes and control characters are read differently by the URL parser
+  // and by the API's router; refuse them anywhere. Encoded separators are
+  // refused in the path only: in a query value (a search for "TCP/IP") they
+  // are ordinary data.
+  const pathOnly = path.split(/[?#]/, 1)[0] ?? ""
+
   // eslint-disable-next-line no-control-regex
-  if (/[\\\u0000-\u001f\u007f]|%2f|%5c|%00/i.test(path)) {
+  if (/[\\\u0000-\u001f\u007f]/.test(path) || /%2f|%5c|%00/i.test(pathOnly)) {
     throw new Error("MCP API path is not allowlisted")
   }
 

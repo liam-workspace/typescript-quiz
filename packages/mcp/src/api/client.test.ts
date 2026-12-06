@@ -25,6 +25,17 @@ describe("createApiClient path allowlist", () => {
     )
   })
 
+  it("lets an encoded slash or backslash through inside a query value", async () => {
+    const { fetchFn, api } = client(new Response("{}"))
+
+    await api.get("/api/admin/tests?search=TCP%2FIP&q=a%5Cb")
+
+    expect(fetchFn).toHaveBeenCalledWith(
+      "https://api.example.test/api/admin/tests?search=TCP%2FIP&q=a%5Cb",
+      expect.anything(),
+    )
+  })
+
   it.each([
     "/api/me",
     "/api/tests",

@@ -55,7 +55,7 @@ The service worker is disabled under `pnpm dev`; test install, offline and updat
 
 ## 🧱 Packages
 
-Four workspace packages, built in this order:
+Six workspace packages, built in this order:
 
 | Package           | What it is                                                                            |
 | ----------------- | ------------------------------------------------------------------------------------- |
@@ -64,6 +64,7 @@ Four workspace packages, built in this order:
 | `packages/server` | NestJS REST API — JWKS verification, grading, media signing                           |
 | `packages/app`    | The React 19 + Vite single-page app                                                   |
 | `packages/admin`  | The quiz admin single-page app (served on `ADMIN_HOST`, signs in as `quiz-admin-web`) |
+| `packages/mcp`    | The MCP server (Express, `@modelcontextprotocol/sdk`)                                 |
 
 ## ⚙️ Prerequisites
 
@@ -236,6 +237,17 @@ reverse proxy in front must forward the original `Host` header.
 `pnpm --filter @pp/admin dev` runs it on port 5174. Copy
 `packages/admin/.env.example` to `.env.local`; the API must run on port 3001,
 as for the learner app. Sign-in needs the `quiz-admin-web` client at the issuer.
+
+#### Owner-run rollout
+
+- DNS or tunnel entry for the host `quiz-admin.icovn.me`.
+- A Kong edge host and ingress that route to the quiz `api` service
+  (`preserve_host` if the Host header is rewritten).
+- Helm value `ADMIN_HOST` set to that host.
+- In the auth console: the `quiz-admin-web` client and an admin grant for the
+  people who may sign in.
+- The proxy must forward the original `Host` header, or the admin app is never
+  selected.
 
 ## 📚 Documentation
 

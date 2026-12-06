@@ -142,9 +142,15 @@ describe.skipIf(!gnuSed)("docker-entrypoint.sh: the admin bundle", () => {
   })
 
   it("refuses to start when a placeholder is left in the admin bundle", () => {
-    expect(() =>
-      runWithAdmin(AUTH, true, 'const c="__VITE_AUTH_CLIENT_ID_UNKNOWN__";'),
-    ).toThrow()
+    let stderr = ""
+
+    try {
+      runWithAdmin(AUTH, true, 'const c="__VITE_AUTH_CLIENT_ID_UNKNOWN__";')
+    } catch (error) {
+      stderr = String((error as { stderr?: Buffer }).stderr ?? "")
+    }
+
+    expect(stderr).toContain("placeholder still present")
   })
 })
 

@@ -50,6 +50,8 @@ describe("usePagedList", () => {
       return Promise.resolve()
     })
 
+    expect(result.current.failed).toBe(true)
+    expect(result.current.loading).toBe(false)
     expect(result.current.items).toEqual(["a"])
     expect(result.current.hasMore).toBe(true)
     await act(() => {
@@ -58,7 +60,9 @@ describe("usePagedList", () => {
       return Promise.resolve()
     })
 
+    expect(result.current.items).toEqual(["a", "b"])
     expect(result.current.failed).toBe(false)
+    expect(result.current.loading).toBe(false)
   })
 
   it("does nothing without a next page", () => {

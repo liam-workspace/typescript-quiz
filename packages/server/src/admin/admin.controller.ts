@@ -41,7 +41,7 @@ import {
 } from "./admin.service.js"
 import { MulterPayloadTooLargeFilter } from "./multer-payload-too-large.filter.js"
 
-type AdminRequest = { claims: JwtClaims & { sub: string } }
+interface AdminRequest { claims: JwtClaims & { sub: string } }
 
 function actorOf(request: AdminRequest): AuditActor {
   return { subject: request.claims.sub, clientId: request.claims.clientId }

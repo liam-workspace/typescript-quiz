@@ -15,7 +15,11 @@ import type { MintOptions } from "./helpers/token.js"
 
 const EMAIL = "tom@example.com"
 let counter = 0
-const sub = () => `token-checks-${(counter += 1)}`
+const sub = () => {
+  counter += 1
+
+  return `token-checks-${counter}`
+}
 
 type Overrides = Partial<MintOptions>
 

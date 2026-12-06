@@ -146,7 +146,7 @@ describe("admin audit rows (same transaction)", () => {
         publishDraftVersion(pool, { testId: imported.testId, now: new Date(), actor: ACTOR }),
       ).rejects.toThrow(/refuse_publish_audit/)
 
-      const { rows } = await pool.query(
+      const { rows } = await pool.query<{ published_at: Date | null }>(
         `SELECT published_at FROM test_version WHERE id = $1`,
         [imported.versionId],
       )

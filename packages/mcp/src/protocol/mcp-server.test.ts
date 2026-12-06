@@ -22,7 +22,7 @@ async function connect(get: ApiClient["get"], onChallenge = vi.fn()) {
 }
 
 function textOf(result: unknown): string {
-  const content = (result as { content: Array<{ text: string }> }).content
+  const { content } = (result as { content: Array<{ text: string }> })
 
   return content[0].text
 }

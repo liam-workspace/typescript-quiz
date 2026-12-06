@@ -4,6 +4,7 @@ import type { AuthPolicy } from "./auth-policy.js"
 import { invalidTokenError, wrongClientError } from "./problems.js"
 
 export type RouteKind = "student" | "admin"
+
 export type TokenRefusal = "issuer" | "expiry" | "audience" | "client"
 
 export interface TokenFacts {
@@ -43,7 +44,7 @@ export function readTokenFacts(authorization: string | undefined): TokenFacts {
     return NO_FACTS
   }
 
-  const segment = authorization.slice(7).split(".")[1]
+  const [, segment] = authorization.slice(7).split(".")
 
   if (!segment) {
     return NO_FACTS
@@ -129,7 +130,7 @@ export function isQuizAdmin(
   policy: Pick<AuthPolicy, "accessAppId" | "adminRole">,
 ): boolean {
   return (
-    claims.isAdmin === true ||
+    claims.isAdmin ||
     rolesFor(claims, policy.accessAppId).includes(policy.adminRole)
   )
 }

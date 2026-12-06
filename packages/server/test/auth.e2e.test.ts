@@ -179,7 +179,7 @@ describe("authentication guards", () => {
       .expect(200)
   })
 
-  async function status(path: string, token?: string): Promise<number> {
+  function status(path: string, token?: string): Promise<number> {
     const call = request(app!.getHttpServer() as App).get(path)
 
     return (token ? call.set("Authorization", `Bearer ${token}`) : call).then(

@@ -55,7 +55,7 @@ describe("admin tool surface", () => {
 
 describe("list limits equal the API's limits", () => {
   it("pins the gateway range to adminPaginationSchema's limit range", () => {
-    const limit = adminPaginationSchema.shape.limit
+    const { limit } = adminPaginationSchema.shape
 
     expect(limit.safeParse(ADMIN_LIST_LIMIT.minimum).success).toBe(true)
     expect(limit.safeParse(ADMIN_LIST_LIMIT.minimum - 1).success).toBe(false)

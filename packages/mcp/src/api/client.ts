@@ -133,6 +133,8 @@ async function readCapped(response: Response): Promise<string | null> {
 
   try {
     for (;;) {
+      // Chunks must be read in order, so the await in the loop is deliberate.
+      // eslint-disable-next-line no-await-in-loop
       const { done, value } = await reader.read()
 
       if (done) {
@@ -161,19 +163,21 @@ async function readProblem(response: Response): Promise<ProblemSummary | null> {
   }
 }
 
+function parseAgainstPlaceholder(path: string): URL {
+  try {
+    return new URL(path, PLACEHOLDER_ORIGIN)
+  } catch {
+    throw new Error("MCP API path is not allowlisted")
+  }
+}
+
 /**
  * The only paths the gateway may call. The URL parser resolves `..`, `%2e%2e`
  * and a leading `//` first, so the check runs on what `fetch` would really
  * request, not on the string a caller typed.
  */
 function adminTarget(path: string): string {
-  let url: URL
-
-  try {
-    url = new URL(path, PLACEHOLDER_ORIGIN)
-  } catch {
-    throw new Error("MCP API path is not allowlisted")
-  }
+  const url = parseAgainstPlaceholder(path)
 
   // Backslashes and control characters are read differently by the URL parser
   // and by the API's router; refuse them anywhere. Encoded separators are

@@ -176,7 +176,7 @@ describe("applyTokenChecks", () => {
   it("enforce: a bad issuer is a 401 and a wrong client alone is a 403", () => {
     expect(() =>
       applyTokenChecks(request("quiz-web"), "student", policy, NOW),
-    ).toThrowError(expect.objectContaining({ status: 401 }))
+    ).toThrow(expect.objectContaining({ status: 401 }))
     const clientOnly = {
       headers: {
         authorization: token({
@@ -189,7 +189,7 @@ describe("applyTokenChecks", () => {
     }
     expect(() =>
       applyTokenChecks(clientOnly, "student", policy, NOW),
-    ).toThrowError(expect.objectContaining({ status: 403 }))
+    ).toThrow(expect.objectContaining({ status: 403 }))
   })
 
   it("fails closed when no claims were attached (JwksGuard did not run)", () => {
@@ -200,7 +200,7 @@ describe("applyTokenChecks", () => {
         policy,
         NOW,
       ),
-    ).toThrowError(expect.objectContaining({ status: 401 }))
+    ).toThrow(expect.objectContaining({ status: 401 }))
   })
 
   it("report: admits, and logs client id and audience but never the token", () => {
@@ -232,7 +232,7 @@ describe("malformed roles values", () => {
 
   it.each(bad)("grants no role for %s and does not throw", (_n, value) => {
     const c = claims({
-      rolesByApp: { "quiz-web": value as unknown as string[] },
+      rolesByApp: { "quiz-web": value as string[] },
     })
 
     expect(hasStudentRole(c, policy)).toBe(false)

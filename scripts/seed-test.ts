@@ -26,7 +26,7 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { waitForDatabase } from "@liam-workspace/node-postgres"
 import { testDocumentSchema, type TestDocument } from "@pp/common"
 import { importTestDocument, publishDraftVersion } from "@pp/db/admin"
-// operator script: no admin actor, therefore no audit row -- deliberate
+// Operator script: no admin actor, therefore no audit row -- deliberate
 import { createJobPool, loadDbConfig, migrateToLatest } from "@pp/db"
 import type pg from "pg"
 

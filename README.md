@@ -149,26 +149,53 @@ reminders on on a second device moves them there.
 
 The application will be available at http://localhost:3000.
 
-### MCP gateway
+### MCP gateway (admin)
 
-The MCP gateway is a separate process. Configure `MCP_PUBLIC_ORIGIN` (the
-gateway's public origin), `MCP_AUTHORIZATION_SERVER` (the existing OIDC
-issuer), and `API_BASE_URL` (this API's public origin), then run:
+The MCP gateway is a separate process for the quiz **administrator**; students have no MCP
+access. Configure `MCP_PUBLIC_ORIGIN` (the gateway's public origin, `https://quiz.icovn.me`
+in production), `MCP_AUTHORIZATION_SERVER` (the OIDC issuer) and `API_BASE_URL` (this API's
+origin), then run:
 
 ```bash
 pnpm dev:mcp
 ```
 
-It binds to `127.0.0.1:3100` by default. Set `MCP_BIND_HOST=0.0.0.0` when
-the gateway runs behind a container or reverse proxy, and set `MCP_PORT` when
-the default port is unavailable.
+It binds to `127.0.0.1:3100` by default (`MCP_BIND_HOST`, `MCP_PORT` to change). It serves
+Streamable HTTP at `POST /mcp` and OAuth protected-resource metadata at
+`/.well-known/oauth-protected-resource` (with `scopes_supported`). It only calls
+`/api/admin/*`, with the caller's own token, so the API stays the authority.
 
-It serves Streamable HTTP at `POST /mcp` and OAuth protected-resource metadata
-at `/.well-known/oauth-protected-resource`. The selected MCP client completes
-the authorization-code/PKCE flow with the configured issuer and presents its
-JWT to the gateway; the issuer must accept that client's registration and
-redirect URI. The gateway offers only read-only tools for published tests and
-completed-attempt history, results, and review.
+`initialize` and `tools/list` probe `GET /api/admin/me`: an invalid token gets the OAuth
+challenge, and a valid token that is not a quiz admin's gets "This account is not a quiz
+admin." The tools are read-only: `get_admin_overview`, `list_quizzes`, `get_quiz`,
+`export_quiz`, `search_questions`, `list_learners`, `list_attempts`, `get_attempt`,
+`get_result_rollups`. List tools take `limit` 1 to 100 (the API's range) and a `cursor`.
+`get_attempt` shows a learner's answers and is audited. Errors come back as the API's problem
+type, title and violations; never as a token or stack trace.
+
+Add it to Claude Code (client `quiz-admin-mcp` is registered at the sign-in service):
+
+```bash
+claude mcp add --transport http --scope user \
+  --client-id quiz-admin-mcp --callback-port 8976 \
+  quiz-admin https://quiz.icovn.me/mcp
+```
+
+The signed-in account needs the `admin` role on the `quiz-web` app (granted in the auth
+console) or the global admin role.
+
+#### Token checks (API)
+
+| Variable             | Meaning                                                | Default                                     |
+| -------------------- | ------------------------------------------------------ | ------------------------------------------- |
+| `AUTH_ISSUER`        | `iss` every token must carry                           | required (compose: `https://auth.icovn.me`) |
+| `TOKEN_CHECKS`       | `report` logs what would be refused, `enforce` refuses | `enforce`                                   |
+| `STUDENT_CLIENT_IDS` | clients allowed on learner routes                      | `quiz-web`                                  |
+| `ADMIN_CLIENT_IDS`   | clients allowed on `/api/admin/*`                      | `quiz-admin-web,quiz-admin-mcp`             |
+| `TOKEN_AUDIENCES`    | accepted `aud` values                                  | issuer and `https://quiz.icovn.me/mcp`      |
+| `ADMIN_ROLE`         | role under `ACCESS_APP_ID` that makes a quiz admin     | `admin`                                     |
+
+Roles are checked on every request regardless of `TOKEN_CHECKS`.
 
 ### 🛠️ Without Docker
 

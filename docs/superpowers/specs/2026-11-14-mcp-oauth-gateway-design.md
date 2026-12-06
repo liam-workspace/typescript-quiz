@@ -1,5 +1,9 @@
 # OAuth MCP Gateway Design
 
+> **Superseded (2026-12-02):** the student-facing tool set below was replaced by the read-only
+> admin tool set in `2026-12-01-admin-management-design.md` (Phase 1). The gateway structure,
+> edge checks and security constraints still apply.
+
 ## Intent
 
 Expose the student's completed TOEFL Primary test information to an MCP client

@@ -20,7 +20,20 @@ info:
     Every route requires `Authorization: Bearer <jwt>`, verified against the JWKS at
     `auth.icovn.me`. The `sub` claim resolves to a student; a student profile IS a Google
     account, one-to-one. `POST /session` provisions from the token claims — no `GET` ever
-    creates state. Admin routes additionally require the `admin` role claim.
+    creates state.
+
+    Beyond the signature, the server checks the token is fit for this API: `iss` equals the
+    configured issuer, `exp` is present and in the future, `aud` is the issuer or
+    `https://quiz.icovn.me/mcp`, and `client_id` is the learner client `quiz-web` on student
+    routes or an admin client (`quiz-admin-web`, `quiz-admin-mcp`) on `/admin/*` routes. A token
+    that is not fit is `401 invalid_token`, or `403 wrong_client` when only its client is wrong.
+    During rollout `TOKEN_CHECKS=report` logs those refusals instead of applying them. Service
+    tokens are always refused (`403 service_token_refused`).
+
+    Roles are checked on every request. Student routes require `student` in
+    `rolesByApp["quiz-web"]` (`403 role_not_granted`). Admin routes require `admin` in
+    `rolesByApp["quiz-web"]` or the global admin role (`403 admin_required`). `GET /me` reports
+    `isAdmin` by the same rule.
 
     ## Never lose an answer
     Six rules, each earned from a real data loss in a sibling survey application:
@@ -120,7 +133,7 @@ paths:
         "400": { $ref: "#/components/responses/InvalidBody" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403":
-          description: Email not permitted by the allowlist.
+          description: The token holds no `student` role (`role_not_granted`), was issued to another client (`wrong_client`) or is a service token (`service_token_refused`).
           content:
             {
               application/problem+json:
@@ -133,8 +146,8 @@ paths:
       operationId: getMe
       summary: Read the signed-in student's profile
       description: |
-        Pure read, no side effects. `isAdmin` is not rendered by any student screen — it gates the
-        admin area, which is a separate spec.
+        Pure read, no side effects. `isAdmin` is true for a global admin or the `admin` role under
+        `rolesByApp["quiz-web"]` (the same rule as the admin routes). Needs the `student` role.
       responses:
         "200":
           description: The profile.
@@ -864,6 +877,23 @@ paths:
         "409": { $ref: "#/components/responses/StillRunning" }
 
   # ───────────────────────────────────────────────────────────── Admin ──
+  /admin/me:
+    get:
+      tags: [Admin]
+      operationId: getAdminMe
+      summary: Confirm the token belongs to a quiz admin
+      description: |
+        Used by the admin app as its sign-in gate and by the MCP gateway on `initialize` and
+        `tools/list`. Succeeds only for a token signed by an admin client that holds the quiz
+        admin role. Never cached.
+      responses:
+        "200":
+          description: Who the token is and which client signed it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminMe" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
   /admin/overview:
     get:
       tags: [Admin]
@@ -1377,6 +1407,7 @@ paths:
         Creates a test and a draft version from the interchange format. Round-trips exactly with
         `GET /admin/tests/{id}/export`, which is the contract v1 relies on for seeding, since the
         authoring editor is a later spec.
+        Appends a `test_imported` audit row in the same transaction.
       requestBody:
         required: true
         content:
@@ -1410,6 +1441,7 @@ paths:
         asset exists, no image stimulus (plain or mixed-media) is left capped since the runner has
         no way to present one — then marks the version published and immutable. Attempts pin
         versions, so after this point the content can never change under a recorded score.
+        A successful publish appends a `test_published` audit row (admin subject and client ID) in the same transaction.
       parameters:
         - name: testId
           in: path
@@ -1498,6 +1530,7 @@ paths:
         Stored on the media volume and recorded as a `media_asset`. A published test citing an
         asset holds a foreign key with `ON DELETE RESTRICT`, so an asset in use cannot be deleted —
         the failure mode that prevents is a child hitting Play mid-section and getting a 404.
+        Appends a `media_uploaded` audit row in the same transaction as the asset row.
       requestBody:
         required: true
         content:
@@ -1617,7 +1650,7 @@ components:
             { schema: { $ref: "#/components/schemas/Problem" } },
         }
     AdminOnly:
-      description: The token carries no admin role claim.
+      description: The token holds no quiz admin role (`admin_required`) or was issued to a non-admin client (`wrong_client`).
       content:
         {
           application/problem+json:
@@ -1814,6 +1847,19 @@ components:
           }
         isAdmin: { type: boolean }
 
+    AdminMe:
+      type: object
+      description: The identity behind an admin token.
+      required: [subject, email, clientId]
+      additionalProperties: false
+      properties:
+        subject: { type: string }
+        email: { type: [string, "null"] }
+        clientId:
+          {
+            type: [string, "null"],
+            description: The `client_id` that signed the token.,
+          }
     SessionResult:
       type: object
       description: |

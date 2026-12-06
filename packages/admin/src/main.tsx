@@ -1,3 +1,4 @@
+import "./i18n.js"
 import "./styles/index.css"
 import { RouterProvider, createRouter } from "@tanstack/react-router"
 import { StrictMode } from "react"

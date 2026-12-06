@@ -1,5 +1,7 @@
+import tailwindcss from "@tailwindcss/vite"
 import { tanstackRouter } from "@tanstack/router-plugin/vite"
 import react from "@vitejs/plugin-react"
+import { fileURLToPath } from "node:url"
 import { defineConfig } from "vite"
 
 export default defineConfig({
@@ -11,7 +13,13 @@ export default defineConfig({
       routeFileIgnorePattern: "\\.test\\.tsx?$",
     }),
     react(),
+    tailwindcss(),
   ],
+  resolve: {
+    alias: {
+      "@pp/common": fileURLToPath(new URL("../common/src", import.meta.url)),
+    },
+  },
   server: {
     // The redirect URI http://localhost:5174/auth/callback is registered
     // exactly, so a busy port must fail instead of moving to 5175.

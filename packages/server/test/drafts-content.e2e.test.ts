@@ -160,6 +160,24 @@ describe("draft editing over HTTP", () => {
     expect(reply(await api().post(`/drafts/${open.versionId}/sections`).send({ revision: open.revision, title: "x" }).expect(400)).issues).toBeInstanceOf(Array)
     expect(reply(await api().post(`/drafts/${open.versionId}/questions`).send({ revision: open.revision, groupId: open.groupId, prompt: "x", type: "single_choice", points: 1, choices: [{ label: "only", isCorrect: true }] }).expect(400)).type).toBe("invalid_draft_question")
   })
+  it("a node id that is not a uuid is a 404 for that node, not a database error", async () => {
+    const q = await scaffold("Bad ids")
+    const ids = [
+      ["patch", "sections", "section_not_found"], ["del", "sections", "section_not_found"],
+      ["patch", "groups", "group_not_found"], ["del", "groups", "group_not_found"],
+      ["del", "questions", "draft_question_not_found"],
+    ] as const
+
+    for (const [verb, kind, type] of ids) {
+      const path = `/drafts/${q.versionId}/${kind}/nope`
+      // eslint-disable-next-line no-await-in-loop -- Supertest binds and closes the shared server per request.
+      const res = verb === "del" ? await api().del(`${path}?revision=${q.revision}`) : await api().patch(path).send({ revision: q.revision })
+
+      expect(res.status).toBe(404)
+      expect(reply(res).type).toBe(type)
+    }
+  })
+
   it("a stale revision on a question save is 409 draft_changed with the current revision; no revision still saves", async () => {
     const q = await scaffold("Stale question")
     const added = reply(await api().post(`/drafts/${q.versionId}/questions`).send({ revision: q.revision, groupId: q.groupId, ...rect() }).expect(201))

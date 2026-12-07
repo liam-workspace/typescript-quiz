@@ -18,6 +18,10 @@ describe("what may be uploaded", () => {
     expect(checkUpload(file("a.mp3"), "image")).toBe("This upload expects a picture (PNG, JPEG or WebP).")
     expect(checkUpload(file("a.mp3"), "audio")).toBeNull()
   })
+
+  it("accepts a file of exactly the maximum size", () => {
+    expect(checkUpload(file("max.mp3", "", MAX_UPLOAD_BYTES))).toBeNull()
+  })
 })
 
 describe("uploadMedia", () => {
@@ -36,6 +40,17 @@ describe("uploadMedia", () => {
     expect(body.get("kind")).toBe("audio")
     expect(body.get("ticketId")).toBe("t1")
     expect((body.get("file") as File).name).toBe("talk.mp3")
+  })
+
+  it("leaves the ticket id out when there is none", async () => {
+    const send = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: "m1" }), { status: 201 }))
+
+    vi.stubGlobal("fetch", send)
+    await uploadMedia({ file: file("talk.mp3"), kind: "audio" })
+
+    const [, { body }] = send.mock.calls[0] as [string, { body: FormData }]
+
+    expect(body.has("ticketId")).toBe(false)
   })
 
   it("throws a failure that carries the problem type", async () => {

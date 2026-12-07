@@ -45,6 +45,12 @@ describe("quiz api", () => {
     },
   )
 
+  it("sends no body and no content type when there is no body", async () => {
+    await api.reviseQuiz("t1")
+
+    expect(fetchMock.mock.calls.at(-1)![1]).toEqual({ method: "POST" })
+  })
+
   it("reads versions, validation and exports", async () => {
     await api.getVersion(V)
     expect(lastCall()).toMatchObject({ path: `/admin/versions/${V}`, method: "GET" })

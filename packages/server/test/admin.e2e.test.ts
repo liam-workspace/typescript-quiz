@@ -438,11 +438,11 @@ describe("admin routes", () => {
         prompt: updated.prompt,
         choices: updated.choices,
         testId: f.testId,
-        testTitle: expect.any(String),
-        versionId: expect.any(String),
-        draft: expect.any(Boolean),
-        sectionTitle: expect.any(String),
-        sectionType: expect.any(String),
+        testTitle: expect.any(String) as string,
+        versionId: expect.any(String) as string,
+        draft: expect.any(Boolean) as boolean,
+        sectionTitle: expect.any(String) as string,
+        sectionType: expect.any(String) as string,
       },
     ])
     expect(await questionAudits(f.pool, f.question.id)).toEqual([

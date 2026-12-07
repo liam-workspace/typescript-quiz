@@ -52,6 +52,7 @@ export function PublishedQuestionScreen({
 }) {
   const found = findNode(detail, { kind: "q", id: questionId })
   const archived = test.archived ?? test.status === "archived"
+  const canRevise = detail.published && !archived
   const quiz = {
     id: test.id,
     title: test.title,
@@ -102,17 +103,19 @@ export function PublishedQuestionScreen({
             >
               Edit in draft
             </Link>
-          ) : detail.published && !archived ? (
-            <button
-              className="btn"
-              type="button"
-              onClick={() => {
-                actions.ask("revise")
-              }}
-            >
-              Revise quiz to edit
-            </button>
-          ) : null}
+          ) : (
+            canRevise && (
+              <button
+                className="btn"
+                type="button"
+                onClick={() => {
+                  actions.ask("revise")
+                }}
+              >
+                Revise quiz to edit
+              </button>
+            )
+          )}
         </div>
       </div>
       <p className="notice info">

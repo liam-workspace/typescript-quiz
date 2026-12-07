@@ -260,11 +260,11 @@ describe("admin read projections", () => {
             id: ids[0],
             prompt: "Draft question",
             testId: f.testId,
-            testTitle: expect.any(String),
+            testTitle: expect.any(String) as string,
             versionId,
             draft: true,
-            sectionTitle: expect.any(String),
-            sectionType: expect.any(String),
+            sectionTitle: expect.any(String) as string,
+            sectionType: expect.any(String) as string,
             choices: [
               {
                 id: "f1000000-0000-0000-0000-000000000001",

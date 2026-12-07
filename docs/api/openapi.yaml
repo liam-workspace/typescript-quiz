@@ -2351,7 +2351,7 @@ components:
 
     SectionType:
       type: string
-      enum: [listening, reading, vocabulary, grammar, math]
+      enum: [listening, reading, vocabulary, grammar, math, geometry]
 
     NavigationMode:
       type: string

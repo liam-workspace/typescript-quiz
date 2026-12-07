@@ -18,6 +18,7 @@ const revision = z.number().int().min(1).max(2_147_483_647)
 const revisionProperty = {
   type: "integer",
   minimum: 1,
+  maximum: 2_147_483_647,
   description:
     "The draft revision you last read (get_version, or the revision returned by your previous change). If the draft moved on, the call fails with draft_changed and the current revision: read it again, then retry.",
 }
@@ -74,7 +75,7 @@ export const adminWriteTools: readonly AdminTool[] = [
   }),
   defineTool({
     name: "update_draft",
-    description: "Change a draft's title or level. Returns the new revision.",
+    description: "Change a draft's title or level; send at least one of them. Returns the new revision.",
     contractPath: "/admin/drafts/{versionId}",
     method: "PATCH",
     annotations: WRITE,
@@ -130,7 +131,7 @@ export const adminWriteTools: readonly AdminTool[] = [
       "Hide a quiz from learners' library and stop new attempts. Past results stay and attempts in progress can finish. Reversible with unarchive_quiz. Ask the person first.",
     contractPath: "/admin/tests/{testId}/archive",
     method: "PUT",
-    annotations: DESTRUCTIVE,
+    annotations: { ...DESTRUCTIVE, idempotentHint: true },
     schema: z.strictObject({ testId: id }),
     properties: { testId: uuidProperty },
     required: ["testId"],
@@ -142,7 +143,7 @@ export const adminWriteTools: readonly AdminTool[] = [
     description: "Put an archived quiz back in the learners' library.",
     contractPath: "/admin/tests/{testId}/archive",
     method: "DELETE",
-    annotations: WRITE,
+    annotations: { ...WRITE, idempotentHint: true },
     schema: z.strictObject({ testId: id }),
     properties: { testId: uuidProperty },
     required: ["testId"],

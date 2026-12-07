@@ -55,6 +55,12 @@ describe("lifecycle tools", () => {
     }
   })
 
+  it("states idempotency: reads, archive and unarchive are idempotent, the rest are not", () => {
+    const idempotent = adminWriteTools.filter((t) => t.annotations?.idempotentHint === true).map((t) => t.name)
+
+    expect(idempotent.sort()).toEqual(["archive_quiz", "get_version", "unarchive_quiz", "validate_draft"])
+  })
+
   it("documents exactly the arguments the validator accepts, and nothing else", () => {
     for (const tool of adminWriteTools) {
       expect(Object.keys(tool.inputSchema.properties ?? {}).sort(), tool.name).toEqual([...tool.argumentNames].sort())

@@ -103,6 +103,10 @@ const HOSTILE = [
   ["a handler after a slash", "<svg/onload=alert(1)>"],
   ["a non-breaking space before a handler", "<svg onload=alert(1)>"],
   ["a vertical tab before a handler", "<svg\u000bonload=alert(1)>"],
+  [
+    "an attribute glued to a quoted value",
+    '<svg><path d="M0 0"fill="red"/></svg>',
+  ],
   ["an end tag with attributes", '<svg></svg onload="x">'],
   ["a tag name followed by junk", "<svg><g\u0000x></g></svg>"],
   [

@@ -8,6 +8,8 @@ vi.mock("../lib/admin-access.js", () => ({
   resetAdminAccess: vi.fn(),
 }))
 
+const noop = (): void => undefined
+
 const quiz = (
   id: string,
   title: string,
@@ -244,7 +246,7 @@ describe("quiz detail", () => {
 
   it("moving to another version of the export does not leave the old one on screen", async () => {
     const doc = { title: "Shapes", slug: "shapes", durationSeconds: 60, sections: [] }
-    const never = new Promise<Response>(() => undefined)
+    const never = new Promise<Response>(noop)
 
     answer({ "/api/admin/tests/q1/export?version=2": doc, "/api/admin/tests/q1/export?version=3": () => never })
     const { router } = visit("/quizzes/q1/export?version=2")

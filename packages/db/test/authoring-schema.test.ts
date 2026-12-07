@@ -235,4 +235,52 @@ describe("figures through import, export, runner and review", () => {
       expect(rows).toHaveLength(1)
     })
   }, 120_000)
+  it("two concurrent imports of one new slug: one draft, the loser is draft_exists", async () => {
+    await withDatabase(async (pool) => {
+      const doc = geometryDoc(`geo-${randomUUID()}`)
+      const results = await Promise.allSettled([importTestDocument(pool, doc), importTestDocument(pool, doc)])
+      const lost = results.filter((r): r is PromiseRejectedResult => r.status === "rejected")
+
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1)
+      expect(lost).toHaveLength(1)
+      expect(lost[0].reason).toBeInstanceOf(DraftExistsError)
+
+      const { rows } = await pool.query(`SELECT 1 FROM test_version`)
+      expect(rows).toHaveLength(1)
+    })
+  }, 120_000)
+
+  it("a draft committed after the import's check turns the unique-index violation into draft_exists", async () => {
+    await withDatabase(async (pool) => {
+      const doc = geometryDoc(`geo-${randomUUID()}`)
+      const { rows } = await pool.query<{ id: string }>(`INSERT INTO test (slug) VALUES ($1) RETURNING id`, [doc.slug])
+      const other = await pool.connect()
+
+      try {
+        await other.query("BEGIN")
+        await other.query(
+          `INSERT INTO test_version (test_id, version, title, duration_seconds) VALUES ($1, 5, 'Other', 0)`,
+          [rows[0].id],
+        )
+
+        const importing = importTestDocument(pool, doc)
+        const settled = importing.then(
+          () => undefined,
+          (error: unknown) => error,
+        )
+
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 300)
+        })
+        await other.query("COMMIT")
+
+        expect(await settled).toBeInstanceOf(DraftExistsError)
+      } finally {
+        other.release()
+      }
+
+      const versions = await pool.query(`SELECT 1 FROM test_version`)
+      expect(versions.rows).toHaveLength(1)
+    })
+  }, 120_000)
 })

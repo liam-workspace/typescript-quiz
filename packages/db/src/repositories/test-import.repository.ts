@@ -4,11 +4,11 @@ import {
 } from "@liam-workspace/node-postgres"
 import {
   contentBlockSchema,
+  figureSchema,
   testChoiceSchema,
   testDocumentSchema,
   verifyMathProblem,
   type ContentBlock,
-  type Figure,
   type MathProblemSpec,
   type MathAnswer,
   type TestDocument,
@@ -54,6 +54,13 @@ export function importTestDocument(
   })
 }
 
+/** A concurrent writer committed a draft between our check and our insert. */
+function isOneDraftViolation(error: unknown): boolean {
+  const { code, constraint } = error as { code?: string; constraint?: string }
+
+  return code === "23505" && constraint === "test_version_one_draft"
+}
+
 async function insertTestDocument(tx: PgQueryable, doc: TestDocument) {
   // The inserts below must run in sequence: each one needs the parent id
   // (and, for ordinals, the loop position) produced by the previous one,
@@ -83,11 +90,15 @@ async function insertTestDocument(tx: PgQueryable, doc: TestDocument) {
   )
   const version = next.rows[0].n
 
-  const tv = await tx.query<{ id: string }>(
-    `INSERT INTO test_version (test_id, version, title, level, duration_seconds)
-     VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-    [testId, version, doc.title, doc.level ?? null, doc.durationSeconds],
-  )
+  const tv = await tx
+    .query<{ id: string }>(
+      `INSERT INTO test_version (test_id, version, title, level, duration_seconds)
+       VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+      [testId, version, doc.title, doc.level ?? null, doc.durationSeconds],
+    )
+    .catch((error: unknown) => {
+      throw isOneDraftViolation(error) ? new DraftExistsError(testId) : error
+    })
   const versionId = tv.rows[0].id
 
   // The question ordinal is "position within the whole test" (see
@@ -567,7 +578,7 @@ interface ExportRow {
   q_prompt: string
   q_type: string
   q_points: number
-  q_figure: Figure | null
+  q_figure: unknown
   c_ordinal: number
   c_label_blocks: ContentBlock[] | null
   c_label: string
@@ -630,7 +641,7 @@ function toQuestion(row: ExportRow, tags: string[]): Question {
     ...(row.q_prompt_blocks ? { promptBlocks: row.q_prompt_blocks } : {}),
     type: row.q_type as Question["type"],
     points: row.q_points,
-    ...(row.q_figure ? { figure: row.q_figure } : {}),
+    ...(row.q_figure ? { figure: figureSchema.parse(row.q_figure) } : {}),
     ...(tags.length ? { tags } : {}),
     choices: [],
   }

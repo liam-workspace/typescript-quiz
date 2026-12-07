@@ -32,7 +32,7 @@ function MediaRoute() {
   const { upload } = Route.useSearch()
 
   return upload ? (
-    <UploadTicketScreen ticketId={upload} />
+    <UploadTicketScreen key={upload} ticketId={upload} />
   ) : (
     <MediaLibraryScreen />
   )

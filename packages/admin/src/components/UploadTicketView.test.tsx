@@ -92,6 +92,16 @@ describe("UploadTicketView", () => {
     expect(screen.queryByLabelText("Choose a file to upload")).toBeNull()
   })
 
+  it("running out of time during an upload does not replace the upload", async () => {
+    renderWithRouter(
+      <UploadTicketView ticket={ticket()} {...props} busy secondsLeft={0} />,
+      "/media",
+    )
+
+    expect(await screen.findByText("Uploading…")).toBeInTheDocument()
+    expect(screen.queryByText("This upload link has expired")).toBeNull()
+  })
+
   it("used: says so, and names the file it produced", async () => {
     renderWithRouter(
       <UploadTicketView

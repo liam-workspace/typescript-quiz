@@ -116,6 +116,26 @@ describe("the browser upload page", () => {
     ).toBeInTheDocument()
   })
 
+  it("a valid ticket never shows the expired state, not even for one render", async () => {
+    vi.mocked(mediaApi.getUploadTicket).mockResolvedValue(pending())
+    const seen: string[] = []
+    const watch = new MutationObserver(() => {
+      seen.push(document.body.textContent)
+    })
+
+    watch.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    })
+    renderWithRouter(<UploadTicketScreen ticketId="t1" />, "/media")
+    await screen.findByLabelText("Choose a file to upload")
+    watch.disconnect()
+
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.filter((text) => text.includes("has expired"))).toEqual([])
+  })
+
   it("an already used ticket shows the used state without a drop zone", async () => {
     vi.mocked(mediaApi.getUploadTicket).mockResolvedValue(
       pending({

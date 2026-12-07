@@ -44,7 +44,7 @@ export function UploadTicketView({
       : "Picture (PNG, JPEG or WebP)"
   const expired =
     ticket.status === "expired" ||
-    (ticket.status === "pending" && secondsLeft === 0 && done === null)
+    (ticket.status === "pending" && secondsLeft === 0 && !busy && done === null)
   let body: ReactNode = null
 
   if (done !== null) {

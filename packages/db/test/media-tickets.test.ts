@@ -138,7 +138,9 @@ describe("completeUploadTicket", () => {
   it("two uploads racing on one ticket: one wins, one is refused as used, one media row", async () => {
     await withDatabase(async (pool) => {
       const made = await ticket(pool)
-      const slowWrite = () => new Promise<void>((resolve) => setTimeout(resolve, 200))
+      const slowWrite = () => new Promise<void>((resolve) => {
+        setTimeout(resolve, 200)
+      })
       const race = (n: number) => completeUploadTicket(pool, { ticketId: made.id, now: NOW, actor: ACTOR, file: file(n), write: slowWrite })
       const results = await Promise.allSettled([race(21), race(22)])
       const lost = results.filter((r): r is PromiseRejectedResult => r.status === "rejected")
@@ -162,7 +164,7 @@ describe("atomic redemption", () => {
         const lost = results.filter((r): r is PromiseRejectedResult => r.status === "rejected")
 
         expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1)
-        expect(lost.map((r) => r.reason)).toEqual([expect.objectContaining({ code: "used" })])
+        expect(lost.map((r): unknown => r.reason)).toEqual([expect.objectContaining({ code: "used" })])
         expect(write).toHaveBeenCalledOnce()
       }
 
@@ -184,7 +186,9 @@ describe("atomic redemption", () => {
         await holder.query(`UPDATE media_upload_ticket SET used_at = $2, media_asset_id = $3 WHERE id = $1`, [made.id, NOW, asset.rows[0].id])
 
         const waiting = completeUploadTicket(pool, { ticketId: made.id, now: NOW, actor: ACTOR, file: file(7), write: vi.fn() })
-        const early = await Promise.race([waiting.then(() => "done", () => "done"), new Promise((resolve) => setTimeout(() => resolve("blocked"), 300))])
+        const early = await Promise.race([waiting.then(() => "done", () => "done"), new Promise((resolve) => {
+          setTimeout(() => resolve("blocked"), 300)
+        })])
 
         expect(early).toBe("blocked")
         await holder.query("COMMIT")

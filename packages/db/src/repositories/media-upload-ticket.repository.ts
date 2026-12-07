@@ -163,12 +163,12 @@ async function lockPendingTicket(tx: PgQueryable, id: string, now: Date): Promis
   return ticket
 }
 
-async function redeemTicket(tx: PgQueryable, id: string, assetId: string, now: Date): Promise<void> {
+async function redeemTicket(tx: PgQueryable, ticket: { id: string; assetId: string; now: Date }): Promise<void> {
   const redeemed = await tx.query(
     `UPDATE media_upload_ticket SET used_at = $2, media_asset_id = $3
      WHERE id = $1 AND used_at IS NULL AND expires_at > $2
      RETURNING id`,
-    [id, now, assetId],
+    [ticket.id, ticket.now, ticket.assetId],
   )
 
   if (redeemed.rows.length === 0) {
@@ -226,7 +226,7 @@ export function completeUploadTicket(
       await input.write()
     }
 
-    await redeemTicket(tx, ticket.id, row.id, input.now)
+    await redeemTicket(tx, { id: ticket.id, assetId: row.id, now: input.now })
     await insertAdminAudit(tx, input.actor, {
       action: "media_upload_ticket_completed",
       resourceType: "media_upload_ticket",

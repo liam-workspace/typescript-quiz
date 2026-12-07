@@ -125,6 +125,7 @@ export async function recordMediaAssetOrExisting(
   actor?: AuditActor,
 ): Promise<{ row: MediaAssetRow; created: boolean }> {
   for (let attempt = 0; attempt < OR_EXISTING_ATTEMPTS; attempt += 1) {
+    // eslint-disable-next-line no-await-in-loop -- each retry depends on the previous attempt's outcome
     const result = await insertOrFind(db, input, actor)
 
     if (result !== null) {

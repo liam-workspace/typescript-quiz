@@ -1,31 +1,12 @@
 import type { ContentBlock } from "@pp/common"
-import katex from "katex"
 import "katex/dist/katex.min.css"
 import { useTranslation } from "react-i18next"
-
-const unsafeCommand =
-  /\\(?:href|url|includegraphics|htmlClass|htmlId|htmlStyle|htmlData|def|gdef|edef|xdef|let|futurelet|newcommand|renewcommand|providecommand|global)(?![a-z])/u
+import { renderTex } from "../lib/formula.js"
 
 type MathBlock = Extract<ContentBlock, { kind: "math" }>
 
 function renderMathBlock({ tex, display }: MathBlock): string | null {
-  if (tex.length > 4096 || tex.trim() === "" || unsafeCommand.test(tex)) {
-    return null
-  }
-
-  try {
-    return katex.renderToString(tex, {
-      displayMode: display,
-      trust: false,
-      throwOnError: true,
-      strict: "error",
-      maxExpand: 100,
-      maxSize: 10,
-      output: "htmlAndMathml",
-    })
-  } catch {
-    return null
-  }
+  return renderTex(tex, display)
 }
 
 export function canRenderMathContent(blocks: readonly ContentBlock[]): boolean {

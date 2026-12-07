@@ -90,8 +90,6 @@ export function requireAdminAccess(returnTo: string): Promise<void> {
   const sub = sessionSub()
 
   if (!sub) {
-    verified = undefined
-
     return verify(returnTo)
   }
 

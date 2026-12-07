@@ -29,6 +29,8 @@ const NAMES: IconName[] = [
   "lock",
   "cloud",
   "alert",
+  "pause",
+  "cal",
 ]
 
 describe("Icon", () => {

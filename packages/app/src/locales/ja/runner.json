@@ -310,5 +310,12 @@
   "profile.reminders.error.offline": "オフラインです。インターネットにつないでからリマインダーをオンにしてください。",
   "profile.reminders.error.notConfigured": "いまはリマインダーを使えません。",
   "profile.reminders.error.conflict": "このデバイスでは別のサインインがリマインダーを設定していました。もう一度お試しください。",
-  "profile.reminders.error.disable": "リマインダーをオフにできませんでした。もう一度お試しください。"
+  "profile.reminders.error.disable": "リマインダーをオフにできませんでした。もう一度お試しください。",
+  "library.group.carryOn": "続きから",
+  "library.group.assigned": "あなたに割り当て",
+  "library.group.more": "もっと練習",
+  "library.comingDue": "もうすぐ期限",
+  "library.due": "期限 {{date}}",
+  "library.wasDue": "期限は {{date}} でした",
+  "library.assignedWaiting_other": "あなたに割り当てられたテストが{{count}}件あります。"
 }

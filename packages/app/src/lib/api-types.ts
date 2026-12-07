@@ -27,6 +27,13 @@ export interface TestCard {
   bestAttempt: AttemptRef | null
   testVersionId: string
   mediaBytes: number
+  /**
+   * Optional on purpose: a list cached by the service worker before this
+   * existed has neither field, and must still render (as plain practice).
+   */
+  assigned?: boolean
+  /** `YYYY-MM-DD`. Shown, never enforced. */
+  dueDate?: string | null
 }
 
 export interface StudentSummary {

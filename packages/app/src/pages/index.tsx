@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router"
 import { useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { InstallCard } from "../components/Banners.js"
+import { ComingDue } from "../components/ComingDue.js"
 import { Icon } from "../components/Icon.js"
 import { InstallSheet } from "../components/InstallSheet.js"
 import { LibraryFilter } from "../components/LibraryFilter.js"
@@ -17,6 +18,12 @@ import { useLocalAttemptIds } from "../lib/attempt/use-local-attempts.js"
 import { useSyncStatus } from "../lib/attempt/use-sync-status.js"
 import type { Student, TestCard, TestCatalogPage } from "../lib/api-types.js"
 import { listTests } from "../lib/catalog-api.js"
+import {
+  assignedWaitingCount,
+  comingDue,
+  groupLibrary,
+  localToday,
+} from "../lib/library-groups.js"
 import {
   blockingTest,
   matchesFilter,
@@ -56,12 +63,20 @@ export interface LibraryScreenProps {
   readonly navigate?: (path: string) => void
   readonly renderCardExtras?: (test: TestCard) => ReactNode
   readonly startDisabledReason?: (test: TestCard) => string | null
+  /** The phone's local day (YYYY-MM-DD); a test passes a fixed one. */
+  readonly today?: string
   /** Offline work of this student waiting to reach the server. */
   readonly sync?: {
     readonly pendingAttempts: number
     readonly failed: boolean
   }
 }
+
+const GROUPS = [
+  ["carryOn", "library.group.carryOn"],
+  ["assigned", "library.group.assigned"],
+  ["more", "library.group.more"],
+] as const
 
 const NO_SYNC = { pendingAttempts: 0, failed: false }
 
@@ -75,6 +90,7 @@ export function LibraryScreen({
   navigate = assign,
   renderCardExtras,
   startDisabledReason,
+  today: todayProp,
   sync = NO_SYNC,
 }: LibraryScreenProps) {
   const { i18n, t } = useTranslation("runner")
@@ -97,6 +113,16 @@ export function LibraryScreen({
   const blocker = blockingTest(tests)
   const waiting = waitingCount(tests)
   const visible = tests.filter((test) => matchesFilter(test, filter))
+  const today = todayProp ?? localToday()
+  const groups = groupLibrary(visible)
+  const assignedWaiting = assignedWaitingCount(tests)
+  let subline = t("library.waiting", { count: waiting })
+
+  if (assignedWaiting > 0) {
+    subline = t("library.assignedWaiting", { count: assignedWaiting })
+  } else if (waiting === 0) {
+    subline = t("library.caughtUp")
+  }
 
   async function loadMore() {
     if (nextCursor === null || loading) {
@@ -173,11 +199,7 @@ export function LibraryScreen({
             ? t("library.greeting.named", { name: student.displayName })
             : t("library.greeting.anonymous")}
         </h1>
-        <p className="m-sub">
-          {waiting === 0
-            ? t("library.caughtUp")
-            : t("library.waiting", { count: waiting })}
-        </p>
+        <p className="m-sub">{subline}</p>
         <PendingSyncNote
           pendingAttempts={sync.pendingAttempts}
           failed={sync.failed}
@@ -196,6 +218,11 @@ export function LibraryScreen({
         ) : null}
 
         <LibraryFilter value={filter} onChange={setFilter} />
+        <ComingDue
+          tests={comingDue(tests)}
+          today={today}
+          locale={i18n.language}
+        />
 
         {visible.length === 0 ? (
           <p
@@ -205,21 +232,34 @@ export function LibraryScreen({
             {tests.length === 0 ? t("library.empty") : t("library.filterEmpty")}
           </p>
         ) : (
-          <div className="m-stack">
-            {visible.map((test) => (
-              <LibraryTestCard
-                key={test.id}
-                test={test}
-                highlighted={
-                  test.inProgressAttemptId !== null || test.attemptCount === 0
-                }
-                starting={startingId === test.id}
-                disabledReason={reasonFor(test)}
-                onStart={handleStart}
-                extras={renderCardExtras?.(test)}
-              />
-            ))}
-          </div>
+          GROUPS.map(([key, label]) =>
+            groups[key].length === 0 ? null : (
+              <section
+                key={key}
+                className="m-stack"
+                aria-labelledby={`library-group-${key}`}
+              >
+                <h2 id={`library-group-${key}`} className="m-eyebrow">
+                  {t(label)}
+                </h2>
+                {groups[key].map((test) => (
+                  <LibraryTestCard
+                    key={test.id}
+                    test={test}
+                    today={today}
+                    highlighted={
+                      test.inProgressAttemptId !== null ||
+                      test.attemptCount === 0
+                    }
+                    starting={startingId === test.id}
+                    disabledReason={reasonFor(test)}
+                    onStart={handleStart}
+                    extras={renderCardExtras?.(test)}
+                  />
+                ))}
+              </section>
+            ),
+          )
         )}
 
         {nextCursor !== null ? (

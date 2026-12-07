@@ -321,5 +321,13 @@
   "profile.reminders.error.offline": "Du bist offline. Verbinde dich mit dem Internet, um Erinnerungen einzuschalten.",
   "profile.reminders.error.notConfigured": "Erinnerungen sind gerade nicht verfügbar.",
   "profile.reminders.error.conflict": "Eine andere Anmeldung hat gerade Erinnerungen auf diesem Gerät eingerichtet. Bitte versuche es noch einmal.",
-  "profile.reminders.error.disable": "Erinnerungen konnten nicht ausgeschaltet werden. Bitte versuche es noch einmal."
+  "profile.reminders.error.disable": "Erinnerungen konnten nicht ausgeschaltet werden. Bitte versuche es noch einmal.",
+  "library.group.carryOn": "Weitermachen",
+  "library.group.assigned": "Dir zugewiesen",
+  "library.group.more": "Mehr zum Üben",
+  "library.comingDue": "Bald fällig",
+  "library.due": "Fällig am {{date}}",
+  "library.wasDue": "War fällig am {{date}}",
+  "library.assignedWaiting_one": "Dir ist ein Test zugewiesen.",
+  "library.assignedWaiting_other": "Dir sind {{count}} Tests zugewiesen."
 }

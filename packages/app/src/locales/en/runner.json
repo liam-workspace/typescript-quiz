@@ -321,5 +321,13 @@
   "profile.reminders.error.offline": "You're offline. Connect to the internet to turn reminders on.",
   "profile.reminders.error.notConfigured": "Reminders aren't available right now.",
   "profile.reminders.error.conflict": "Another sign-in was setting up reminders on this device. Please try again.",
-  "profile.reminders.error.disable": "Reminders couldn't be turned off. Please try again."
+  "profile.reminders.error.disable": "Reminders couldn't be turned off. Please try again.",
+  "library.group.carryOn": "Carry on",
+  "library.group.assigned": "Assigned to you",
+  "library.group.more": "More practice",
+  "library.comingDue": "Coming due",
+  "library.due": "Due {{date}}",
+  "library.wasDue": "Was due {{date}}",
+  "library.assignedWaiting_one": "You have one test assigned to you.",
+  "library.assignedWaiting_other": "You have {{count}} tests assigned to you."
 }

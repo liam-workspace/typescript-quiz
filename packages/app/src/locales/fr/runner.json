@@ -321,5 +321,13 @@
   "profile.reminders.error.offline": "Tu es hors ligne. Connecte-toi à Internet pour activer les rappels.",
   "profile.reminders.error.notConfigured": "Les rappels ne sont pas disponibles pour le moment.",
   "profile.reminders.error.conflict": "Une autre connexion configurait les rappels sur cet appareil. Réessaie.",
-  "profile.reminders.error.disable": "Impossible de désactiver les rappels. Réessaie."
+  "profile.reminders.error.disable": "Impossible de désactiver les rappels. Réessaie.",
+  "library.group.carryOn": "Continuer",
+  "library.group.assigned": "Assignés à toi",
+  "library.group.more": "Plus d’entraînement",
+  "library.comingDue": "Bientôt à rendre",
+  "library.due": "À faire pour le {{date}}",
+  "library.wasDue": "Était à faire pour le {{date}}",
+  "library.assignedWaiting_one": "Un test t’est assigné.",
+  "library.assignedWaiting_other": "{{count}} tests te sont assignés."
 }

@@ -321,5 +321,13 @@
   "profile.reminders.error.offline": "Sei offline. Connettiti a internet per attivare i promemoria.",
   "profile.reminders.error.notConfigured": "I promemoria non sono disponibili al momento.",
   "profile.reminders.error.conflict": "Un altro accesso stava configurando i promemoria su questo dispositivo. Riprova.",
-  "profile.reminders.error.disable": "Non è stato possibile disattivare i promemoria. Riprova."
+  "profile.reminders.error.disable": "Non è stato possibile disattivare i promemoria. Riprova.",
+  "library.group.carryOn": "Continua",
+  "library.group.assigned": "Assegnati a te",
+  "library.group.more": "Altra pratica",
+  "library.comingDue": "In scadenza",
+  "library.due": "Scade il {{date}}",
+  "library.wasDue": "Scadeva il {{date}}",
+  "library.assignedWaiting_one": "Hai un test assegnato.",
+  "library.assignedWaiting_other": "Hai {{count}} test assegnati."
 }

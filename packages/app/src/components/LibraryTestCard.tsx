@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import type { TestCard } from "../lib/api-types.js"
+import { dueState, formatDueDay, localToday } from "../lib/library-groups.js"
 import { testCardActions } from "../lib/testCardState.js"
 import { Icon, type IconName } from "./Icon.js"
 
@@ -14,6 +15,8 @@ export interface LibraryTestCardProps {
   readonly onStart: (test: TestCard) => void
   /** Slot below the actions (Part C: "Save offline" control / "Available offline" chip). */
   readonly extras?: ReactNode
+  /** The phone's local day; a test passes a fixed one. */
+  readonly today?: string
 }
 
 export function LibraryTestCard({
@@ -23,8 +26,9 @@ export function LibraryTestCard({
   disabledReason,
   onStart,
   extras,
+  today,
 }: LibraryTestCardProps) {
-  const { t } = useTranslation("runner")
+  const { t, i18n } = useTranslation("runner")
   const titleId = `test-card-${test.id}`
   const reasonId = `test-card-reason-${test.id}`
   const only = test.sections.length === 1 ? test.sections[0]?.type : undefined
@@ -38,6 +42,7 @@ export function LibraryTestCard({
   }
 
   const running = test.inProgressAttemptId !== null
+  const due = dueState(test, today ?? localToday())
   const sectionLabels = test.sections.map((section) =>
     t("library.sectionCount", {
       section: t(`library.section.${section.type}`),
@@ -53,6 +58,7 @@ export function LibraryTestCard({
 
   return (
     <article
+      id={`test-${test.id}`}
       aria-labelledby={titleId}
       className="m-card"
       data-highlight={highlighted}
@@ -78,7 +84,7 @@ export function LibraryTestCard({
               }),
             ].join(" · ")}
           </p>
-          {running || test.bestAttempt ? (
+          {running || test.bestAttempt || due !== "none" ? (
             <div className="m-chips">
               {running ? (
                 <span className="m-chip" data-tone="clay">
@@ -91,6 +97,17 @@ export function LibraryTestCard({
                 <span className="m-chip" data-tone="teal">
                   {t("library.statusBest", {
                     percentage: Math.round(test.bestAttempt.percentage),
+                  })}
+                </span>
+              ) : null}
+              {due !== "none" && test.dueDate ? (
+                <span
+                  className="m-chip"
+                  data-tone={due === "overdue" ? "bad" : "warn"}
+                >
+                  <Icon name={due === "overdue" ? "alert" : "cal"} small />
+                  {t(due === "overdue" ? "library.wasDue" : "library.due", {
+                    date: formatDueDay(test.dueDate, i18n.language),
                   })}
                 </span>
               ) : null}

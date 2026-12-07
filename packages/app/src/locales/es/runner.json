@@ -321,5 +321,13 @@
   "profile.reminders.error.offline": "No tienes conexión. Conéctate a internet para activar los recordatorios.",
   "profile.reminders.error.notConfigured": "Los recordatorios no están disponibles ahora mismo.",
   "profile.reminders.error.conflict": "Otro inicio de sesión estaba configurando recordatorios en este dispositivo. Inténtalo de nuevo.",
-  "profile.reminders.error.disable": "No se pudieron desactivar los recordatorios. Inténtalo de nuevo."
+  "profile.reminders.error.disable": "No se pudieron desactivar los recordatorios. Inténtalo de nuevo.",
+  "library.group.carryOn": "Seguir",
+  "library.group.assigned": "Asignados para ti",
+  "library.group.more": "Más práctica",
+  "library.comingDue": "Próximos vencimientos",
+  "library.due": "Vence el {{date}}",
+  "library.wasDue": "Venció el {{date}}",
+  "library.assignedWaiting_one": "Tienes un test asignado.",
+  "library.assignedWaiting_other": "Tienes {{count}} tests asignados."
 }

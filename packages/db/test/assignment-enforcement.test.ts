@@ -157,6 +157,7 @@ describe("starting and resuming under a hidden quiz", () => {
 })
 
 describe("an offline sync cannot adopt an attempt on a quiz the learner cannot see", () => {
+  // eslint-disable-next-line max-params -- Test shorthand.
   const adopt = (pool: import("pg").Pool, studentId: string, versionId: string, slug: string) =>
     createOfflineAttempt(pool, { attemptId: randomUUID(), studentId, testVersionId: versionId, slug, now: new Date() })
 

@@ -3,7 +3,9 @@ import {
   figureSchema,
   formatInlineMath,
   inlineToPayload,
+  type AddQuestionInput,
   type ContentBlock,
+  type DraftQuestionPatch,
   type Figure,
   type VersionQuestion,
 } from "@pp/common"
@@ -23,11 +25,21 @@ export interface QuestionForm {
   type: "single_choice" | "multi_choice"
   points: string
   tags: string
-  choices: ChoiceForm[]
+  choices: readonly ChoiceForm[]
   figure: FigureForm | null
 }
 
 export interface FormProblem { field: string; message: string }
+
+/** The patch limits of `updateQuestionSchema`, the stricter of the two, so an added question can always be edited. The contract test pins them. */
+export const LIMITS = { prompt: 20_000, label: 2_000, choices: 20, points: 1_000, tags: 20, tag: 60 } as const
+
+const FIGURE_SIZE_MESSAGES: Record<FigureKind, string> = {
+  rect: "Check the figure sizes. Length and width must be more than 0.",
+  triangle: "Check the figure sizes. Angles in a triangle must add up to less than 180.",
+  circle: "Check the figure sizes. The radius must be more than 0.",
+  angle: "Check the figure sizes. The angle must be more than 0 and less than 180, or ?.",
+}
 
 export const FIGURE_KINDS: ReadonlyArray<readonly [FigureKind | "", string]> = [
   ["", "No figure"],
@@ -124,7 +136,7 @@ function plain(text: string): string {
   return out.ok ? out.text : text
 }
 
-export function checkQuestionForm(f: QuestionForm): FormProblem[] {
+export function checkQuestionForm(f: QuestionForm): readonly FormProblem[] {
   const problems: FormProblem[] = []
   const add = (field: string, message: string): void => void problems.push({ field, message })
 
@@ -135,11 +147,17 @@ export function checkQuestionForm(f: QuestionForm): FormProblem[] {
 
     if (!parsed.ok) {
       add("prompt", parsed.message)
+    } else if (parsed.text.length > LIMITS.prompt) {
+      add("prompt", `The question can be at most ${LIMITS.prompt} characters.`)
     }
   }
 
   if (f.choices.length < 2) {
     add("choices", "Add at least 2 choices.")
+  }
+
+  if (f.choices.length > LIMITS.choices) {
+    add("choices", `Use at most ${LIMITS.choices} choices.`)
   }
 
   if (f.choices.some((c) => c.text.trim() === "")) {
@@ -151,6 +169,8 @@ export function checkQuestionForm(f: QuestionForm): FormProblem[] {
 
     if (parsed && !parsed.ok) {
       add(`choices.${i}`, parsed.message)
+    } else if (parsed && parsed.text.length > LIMITS.label) {
+      add(`choices.${i}`, `A choice can be at most ${LIMITS.label} characters.`)
     }
   })
 
@@ -166,13 +186,23 @@ export function checkQuestionForm(f: QuestionForm): FormProblem[] {
 
   if (!(Number(f.points) >= 1) || !Number.isInteger(Number(f.points))) {
     add("points", "Points must be 1 or more.")
+  } else if (Number(f.points) > LIMITS.points) {
+    add("points", `Points can be at most ${LIMITS.points}.`)
+  }
+
+  const tags = tagsOf(f.tags)
+
+  if (tags.length > LIMITS.tags) {
+    add("tags", `Use at most ${LIMITS.tags} tags.`)
+  } else if (tags.some((t) => t.length > LIMITS.tag)) {
+    add("tags", `A tag can be at most ${LIMITS.tag} characters.`)
   }
 
   if (f.figure) {
     const figure = figureFromForm(f.figure)
 
     if (!figure) {
-      add("figure", "Check the figure sizes. Angles in a triangle must add up to less than 180.")
+      add("figure", FIGURE_SIZE_MESSAGES[f.figure.kind])
     } else {
       const problem = figureProblem({ prompt: plain(f.prompt), choices: f.choices.map((c) => ({ label: plain(c.text), isCorrect: c.isCorrect })), figure })
 
@@ -185,7 +215,7 @@ export function checkQuestionForm(f: QuestionForm): FormProblem[] {
   return problems
 }
 
-const tagsOf = (text: string): string[] => text.split(",").map((t) => t.trim()).filter(Boolean)
+const tagsOf = (text: string): readonly string[] => text.split(",").map((t) => t.trim()).filter(Boolean)
 
 function textPayload(text: string): { text: string; blocks: ContentBlock[] | null } {
   const out = inlineToPayload(text)
@@ -193,10 +223,20 @@ function textPayload(text: string): { text: string; blocks: ContentBlock[] | nul
   return out.ok ? { text: out.text, blocks: out.blocks } : { text: text.trim(), blocks: null }
 }
 
+function checkedFigure(form: FigureForm | null): Figure | null {
+  const figure = figureFromForm(form)
+
+  if (form && !figure) {
+    throw new Error("The figure sizes were not checked.")
+  }
+
+  return figure
+}
+
 /** Call only after `checkQuestionForm` found nothing. */
-export function toAddBody(f: QuestionForm, groupId: string, revision: number) {
+export function toAddBody(f: QuestionForm, groupId: string, revision: number): AddQuestionInput & { revision: number; groupId: string } {
   const prompt = textPayload(f.prompt)
-  const figure = figureFromForm(f.figure)
+  const figure = checkedFigure(f.figure)
   const tags = tagsOf(f.tags)
 
   return {
@@ -206,7 +246,7 @@ export function toAddBody(f: QuestionForm, groupId: string, revision: number) {
     ...(prompt.blocks ? { promptBlocks: prompt.blocks } : {}),
     type: f.type,
     points: Number(f.points),
-    ...(tags.length > 0 ? { tags } : {}),
+    ...(tags.length > 0 ? { tags: [...tags] } : {}),
     ...(figure ? { figure } : {}),
     choices: f.choices.map((c) => {
       const label = textPayload(c.text)
@@ -222,7 +262,7 @@ export function toAddBody(f: QuestionForm, groupId: string, revision: number) {
 }
 
 /** The whole question as it should now be: the server replaces the choice list and clears empty blocks. */
-export function toPatchBody(f: QuestionForm, revision: number) {
+export function toPatchBody(f: QuestionForm, revision: number): DraftQuestionPatch {
   const prompt = textPayload(f.prompt)
 
   return {
@@ -231,8 +271,8 @@ export function toPatchBody(f: QuestionForm, revision: number) {
     promptBlocks: prompt.blocks ?? [],
     type: f.type,
     points: Number(f.points),
-    tags: tagsOf(f.tags),
-    figure: figureFromForm(f.figure),
+    tags: [...tagsOf(f.tags)],
+    figure: checkedFigure(f.figure),
     choices: f.choices.map((c) => {
       const label = textPayload(c.text)
 

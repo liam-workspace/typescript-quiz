@@ -155,6 +155,7 @@ export function DraftEditorScreen({
         <div className="outline">
           <OutlineTree
             detail={detail}
+            busy={editor.busy}
             selected={node}
             onSelect={onNode}
             onMove={(kind, id, direction) => void move(kind, id, direction)}
@@ -213,7 +214,10 @@ export function DraftEditorScreen({
         confirmLabel="Leave"
         cancelLabel="Stay"
         danger
-        onConfirm={prompt.leave}
+        onConfirm={() => {
+          setTyped(null)
+          prompt.leave()
+        }}
       />
     </main>
   )

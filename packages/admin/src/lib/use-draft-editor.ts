@@ -1,5 +1,5 @@
 import type { VersionDetail } from "@pp/common"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { describeProblem, problemOf } from "./problem.js"
 import { getVersion } from "./quiz-api.js"
 
@@ -13,6 +13,7 @@ export interface DraftEditor {
   error: string | null
   /** The newer revision another writer saved, while this screen still shows the old one. */
   conflict: number | null
+  /** One write at a time: a call made while another is running is ignored and returns false. */
   apply(change: (revision: number) => Promise<unknown>): Promise<boolean>
   reload(): Promise<boolean>
 }
@@ -48,6 +49,7 @@ export function useDraftEditor(initial: VersionDetail): DraftEditor {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [conflict, setConflict] = useState<number | null>(null)
+  const inFlight = useRef(false)
 
   async function reload(): Promise<boolean> {
     try {
@@ -66,6 +68,11 @@ export function useDraftEditor(initial: VersionDetail): DraftEditor {
   async function apply(
     change: (revision: number) => Promise<unknown>,
   ): Promise<boolean> {
+    if (inFlight.current) {
+      return false
+    }
+
+    inFlight.current = true
     setBusy(true)
     setError(null)
 
@@ -86,6 +93,7 @@ export function useDraftEditor(initial: VersionDetail): DraftEditor {
 
       return false
     } finally {
+      inFlight.current = false
       setBusy(false)
     }
   }

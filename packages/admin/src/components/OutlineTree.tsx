@@ -1,5 +1,5 @@
 import type { VersionDetail } from "@pp/common"
-import type { JSX } from "react"
+import { useEffect, useRef, type JSX } from "react"
 import { outlineLabel } from "../lib/draft-order.js"
 import type { NodeRef } from "../lib/node-ref.js"
 import { Icon, type IconName } from "./Icon.js"
@@ -13,6 +13,7 @@ export interface OutlineTreeProps {
   readonly onMove: (kind: Kind, id: string, direction: -1 | 1) => void
   readonly onAdd: (kind: Kind, parentId: string) => void
   readonly hrefFor: (node: string) => string
+  readonly busy?: boolean
 }
 
 interface NodeSpec {
@@ -49,8 +50,29 @@ export function OutlineTree({
   onMove,
   onAdd,
   hrefFor,
+  busy = false,
 }: OutlineTreeProps): JSX.Element {
   const labels = outlineLabel(detail)
+  const nav = useRef<HTMLElement>(null)
+  const moved = useRef<{ key: string; direction: -1 | 1 } | null>(null)
+
+  useEffect(() => {
+    if (busy || moved.current === null) {
+      return
+    }
+
+    const { key, direction } = moved.current
+    const find = (wanted: -1 | 1): HTMLButtonElement | null =>
+      nav.current?.querySelector<HTMLButtonElement>(
+        `[data-move="${key}:${String(wanted)}"]`,
+      ) ?? null
+    const same = find(direction)
+    const target = same && !same.disabled ? same : find(direction === -1 ? 1 : -1)
+
+    moved.current = null
+    target?.focus()
+  }, [busy, detail])
+
   const isCurrent = (kind: Kind, id: string): boolean =>
     selected?.kind === kind && "id" in selected && selected.id === id
 
@@ -71,8 +93,12 @@ export function OutlineTree({
         className="iconbtn"
         type="button"
         aria-label={`Move ${spec.label} up`}
-        disabled={spec.index === 0}
-        onClick={() => onMove(spec.kind, spec.id, -1)}
+        data-move={`${spec.kind}:${spec.id}:-1`}
+        disabled={busy || spec.index === 0}
+        onClick={() => {
+          moved.current = { key: `${spec.kind}:${spec.id}`, direction: -1 }
+          onMove(spec.kind, spec.id, -1)
+        }}
       >
         <Icon name="up" size="sm" />
       </button>
@@ -80,8 +106,12 @@ export function OutlineTree({
         className="iconbtn"
         type="button"
         aria-label={`Move ${spec.label} down`}
-        disabled={spec.index >= spec.count - 1}
-        onClick={() => onMove(spec.kind, spec.id, 1)}
+        data-move={`${spec.kind}:${spec.id}:1`}
+        disabled={busy || spec.index >= spec.count - 1}
+        onClick={() => {
+          moved.current = { key: `${spec.kind}:${spec.id}`, direction: 1 }
+          onMove(spec.kind, spec.id, 1)
+        }}
       >
         <Icon name="down" size="sm" />
       </button>
@@ -89,7 +119,7 @@ export function OutlineTree({
   )
 
   return (
-    <nav className="stack" aria-label="Draft outline">
+    <nav className="stack" aria-label="Draft outline" ref={nav}>
       <a
         className="btn ghost"
         href={hrefFor("settings")}

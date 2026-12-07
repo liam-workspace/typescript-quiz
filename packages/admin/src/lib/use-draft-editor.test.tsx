@@ -75,6 +75,27 @@ describe("useDraftEditor", () => {
     expect(result.current.error).toBeNull()
   })
 
+  it("ignores a change started while another is still running", async () => {
+    let finish: (value: unknown) => void = () => undefined
+
+    vi.mocked(quizApi.getVersion).mockResolvedValue(versionDetail({ revision: 4 }))
+    const { result } = renderHook(() => useDraftEditor(versionDetail()))
+    const first = vi.fn(() => new Promise((resolve) => { finish = resolve }))
+    const second = vi.fn().mockResolvedValue({ revision: 5 })
+    let running: Promise<boolean> = Promise.resolve(false)
+    let ignored = true
+
+    act(() => { running = result.current.apply(first) })
+    await act(async () => { ignored = await result.current.apply(second) })
+    expect(ignored).toBe(false)
+    expect(second).not.toHaveBeenCalled()
+    await act(async () => { finish({ revision: 4 }); await running })
+
+    expect(result.current.detail.revision).toBe(4)
+    await act(async () => { await result.current.apply(second) })
+    expect(second).toHaveBeenCalledWith(4)
+  })
+
   describe("a busy server", () => {
     const busy = () =>
       Object.assign(Object.create(ApiError.prototype) as ApiError, { problem: { type: "busy_try_again", title: "The server was busy with this resource. Try again.", status: 503 } })

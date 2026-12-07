@@ -1,10 +1,11 @@
 import { act, cleanup, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { useNavigate, useRouterState } from "@tanstack/react-router"
 import { useState } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { ApiError } from "../lib/api-client.js"
 import * as quizApi from "../lib/quiz-api.js"
-import type { NodeRef } from "../lib/node-ref.js"
+import { nodeText, parseNode, type NodeRef } from "../lib/node-ref.js"
 import { renderWithRouter } from "../test/renderWithRouter.js"
 import { IDS, versionDetail } from "../test/fixtures.js"
 import { DraftEditorScreen } from "./_shell.quizzes_.$testId.edit.js"
@@ -200,5 +201,129 @@ describe("the draft editor", () => {
 
     expect(await screen.findByText("That item is no longer in this draft.")).toBeInTheDocument()
     expect(screen.getByText("Checking")).toBeInTheDocument()
+  })
+
+  it("moves are one at a time: the buttons are off while a write runs and only one request goes out", async () => {
+    let finish: (value: { revision: number }) => void = () => undefined
+
+    vi.mocked(quizApi.reorderDraft).mockClear()
+    vi.mocked(quizApi.reorderDraft).mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+    vi.mocked(quizApi.getVersion).mockResolvedValue(versionDetail({ revision: 4 }))
+    renderWithRouter(<DraftEditorScreen test={test} initial={versionDetail()} node={null} onNode={vi.fn()} />, "/quizzes")
+
+    await userEvent.click(screen.getByRole("button", { name: /Move 1\. What is the area.* down/ }))
+    expect(screen.getByRole("button", { name: /Move 2\. Which picture.* up/ })).toBeDisabled()
+    await userEvent.click(screen.getByRole("button", { name: /Move 2\. Which picture.* up/ }))
+
+    expect(quizApi.reorderDraft).toHaveBeenCalledTimes(1)
+    act(() => { finish({ revision: 4 }) })
+    await waitFor(() => expect(screen.getByRole("button", { name: /Move 2\. Which picture.* up/ })).toBeEnabled())
+    vi.mocked(quizApi.reorderDraft).mockReset()
+  })
+
+  it("keeps focus on the moved item when it reaches an end, on its other move button", async () => {
+    const swapped = versionDetail({ revision: 4 })
+
+    swapped.sections[0].groups[0].questions.reverse()
+    vi.mocked(quizApi.reorderDraft).mockResolvedValue({ revision: 4 })
+    vi.mocked(quizApi.getVersion).mockResolvedValue(swapped)
+    renderWithRouter(<DraftEditorScreen test={test} initial={versionDetail()} node={null} onNode={vi.fn()} />, "/quizzes")
+
+    await userEvent.click(screen.getByRole("button", { name: /Move 1\. What is the area.* down/ }))
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /Move 2\. What is the area.* up/ })).toHaveFocus())
+  })
+
+  it("keeps focus on the same button while the item can still move that way", async () => {
+    const d = versionDetail()
+    const [first] = d.sections[0].groups[0].questions
+    const third = { ...first, id: "00000000-0000-4000-8000-0000000000d3", prompt: "Third?" }
+
+    d.sections[0].groups[0].questions.push(third)
+    const after = versionDetail({ revision: 4 })
+
+    after.sections[0].groups[0].questions.push(third)
+    after.sections[0].groups[0].questions.reverse()
+    after.sections[0].groups[0].questions.splice(0, 3, third, ...after.sections[0].groups[0].questions.filter((q) => q.id !== third.id))
+    vi.mocked(quizApi.reorderDraft).mockResolvedValue({ revision: 4 })
+    vi.mocked(quizApi.getVersion).mockResolvedValue(after)
+    renderWithRouter(<DraftEditorScreen test={test} initial={d} node={null} onNode={vi.fn()} />, "/quizzes")
+
+    await userEvent.click(screen.getByRole("button", { name: /Move 3\. Third\? up/ }))
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /Move 1\. Third\? up/ })).toBeDisabled())
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /Move 1\. Third\? down/ }))
+  })
+})
+
+function Routed() {
+  const search = useRouterState({ select: (state) => state.location.search }) as { node?: string }
+  const navigate = useNavigate()
+
+  return (
+    <DraftEditorScreen
+      test={test}
+      initial={versionDetail()}
+      node={parseNode(search.node)}
+      onNode={(ref) => void navigate({ to: "/quizzes", search: (ref ? { node: nodeText(ref) } : {}) as never })}
+    />
+  )
+}
+
+describe("the unsaved prompt on the real router", () => {
+  const open = () => renderWithRouter(<Routed />, "/quizzes?node=settings")
+  const pick = async (router: ReturnType<typeof open>["router"], name: RegExp) => {
+    await userEvent.click(screen.getByRole("link", { name }))
+    await act(() => router.load())
+  }
+
+  it("asks before another node replaces a dirty form, and Leave goes there and drops the edit", async () => {
+    const { router } = open()
+
+    await userEvent.type(screen.getByLabelText("Title"), "!")
+    await pick(router, /1\. What is the area/)
+
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(/unsaved changes/i)
+    expect((router.state.location.search as { node?: string }).node).toBe("settings")
+    await userEvent.click(screen.getByRole("button", { name: "Leave" }))
+    await act(() => router.load())
+
+    expect((router.state.location.search as { node?: string }).node).toBe(`q:${IDS.q1}`)
+    expect(screen.queryByLabelText("Title")).toBeNull()
+    await pick(router, /Quiz title and level/)
+    expect(screen.getByLabelText("Title")).toHaveValue("Shapes and Angles")
+  })
+
+  it("does not ask when the form is clean", async () => {
+    const { router } = open()
+
+    await pick(router, /1\. What is the area/)
+
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+    expect((router.state.location.search as { node?: string }).node).toBe(`q:${IDS.q1}`)
+  })
+
+  it("does not ask when the same node is chosen again", async () => {
+    const { router } = open()
+
+    await userEvent.type(screen.getByLabelText("Title"), "!")
+    await pick(router, /Quiz title and level/)
+
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+    expect(screen.getByLabelText("Title")).toHaveValue("Shapes and Angles!")
+  })
+
+  it("does not ask after the change was saved", async () => {
+    vi.mocked(quizApi.patchDraft).mockResolvedValue({ revision: 4 })
+    vi.mocked(quizApi.getVersion).mockResolvedValue(versionDetail({ revision: 4, title: "Shapes and Angles!" }))
+    const { router } = open()
+
+    await userEvent.type(screen.getByLabelText("Title"), "!")
+    await userEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(screen.getByText("Draft v2 · revision 4 · saved")).toBeInTheDocument())
+    await pick(router, /1\. What is the area/)
+
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+    expect((router.state.location.search as { node?: string }).node).toBe(`q:${IDS.q1}`)
   })
 })

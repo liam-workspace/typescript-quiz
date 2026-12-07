@@ -4,6 +4,7 @@ import { join } from "node:path"
 import request from "supertest"
 import type { App } from "supertest/types.js"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { mp3 } from "./helpers/media-bytes.js"
 import { createTestApp, type TestApp } from "./helpers/app.js"
 
 /**
@@ -42,7 +43,7 @@ describe("upload and serve agree on the filename", () => {
       email: "admin@example.com",
       isAdmin: true,
     })
-    const bytes = Buffer.from("round-trip-audio-bytes")
+    const bytes = mp3("round-trip-audio-bytes")
 
     const uploaded = await request(app.http.getHttpServer() as App)
       .post("/api/admin/media")

@@ -49,6 +49,7 @@ import { loadServerConfig } from "../config.js"
 import { mapErrors, parseBody, toProblem, UUID_PATTERN } from "./draft-problems.js"
 import {
   EXTENSION_BY_MIME,
+  bytesMatchMime,
   checksumOf,
   cleanOriginalName,
   storedNameFor,
@@ -500,7 +501,7 @@ export class AdminService {
     const kind = kindInput
     const rules = EXTENSION_BY_MIME[file.mimetype.toLowerCase()]
 
-    if (!rules || rules.kind !== kind) {
+    if (!rules || rules.kind !== kind || !bytesMatchMime(file.buffer, file.mimetype)) {
       throw new ProblemException({
         type: "mime_kind_mismatch",
         title: "Unsupported media type.",

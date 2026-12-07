@@ -7,6 +7,7 @@ import request from "supertest"
 import type { App } from "supertest/types.js"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { REQUEST_POOL } from "../src/database/tokens.js"
+import { mp3 } from "./helpers/media-bytes.js"
 import { createTestApp, type TestApp } from "./helpers/app.js"
 
 const SUB = "oidc|audit-e2e"
@@ -169,7 +170,7 @@ describe("admin audit rows over HTTP", () => {
       .field("adminSubject", "evil")
       .field("clientId", "evil-client")
       .field("actor", "evil")
-      .attach("file", Buffer.from(`audit-spoof-bytes-${Date.now()}`), {
+      .attach("file", mp3(`audit-spoof-bytes-${Date.now()}`), {
         filename: "s.mp3",
         contentType: "audio/mpeg",
       })
@@ -203,7 +204,7 @@ describe("admin audit rows over HTTP", () => {
 
   it("a media upload leaves one row; the duplicate 409 leaves none", async () => {
     const bearer = `Bearer ${await tokenFor("admin-D", "quiz-admin-web")}`
-    const bytes = Buffer.from(`audit-bytes-${Date.now()}`)
+    const bytes = mp3(`audit-bytes-${Date.now()}`)
     const send = () =>
       request(http())
         .post("/api/admin/media")

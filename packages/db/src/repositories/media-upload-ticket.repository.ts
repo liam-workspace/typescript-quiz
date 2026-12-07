@@ -143,7 +143,7 @@ export async function loadUploadTicket(
   return { ticket, media: media.rows.length === 0 ? null : toMedia(media.rows[0]) }
 }
 
-export const TICKET_LOCK_WAIT_MS = 3_000
+export const TICKET_LOCK_WAIT_MS = 1_000
 
 /**
  * A redeemer queued behind another holds a pool connection while it waits.

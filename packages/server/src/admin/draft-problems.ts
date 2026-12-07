@@ -79,8 +79,17 @@ const SIMPLE_PROBLEMS: ReadonlyArray<readonly [ErrorClass, number, string, strin
 const LOCK_NOT_AVAILABLE = "55P03"
 const QUERY_CANCELED = "57014"
 
-/** A statement or lock wait that ran out of time: the work did not happen and may be retried. */
+const POOL_ACQUIRE_TIMEOUT = "timeout exceeded when trying to connect"
+
+/**
+ * A statement, lock or pool-acquire wait that ran out of time: the work did not
+ * happen and may be retried. pg's pool-acquire timeout carries no SQLSTATE, only this message.
+ */
 function isWaitTimeout(error: unknown): boolean {
+  if (error instanceof Error && error.message === POOL_ACQUIRE_TIMEOUT) {
+    return true
+  }
+
   const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined
 
   return code === LOCK_NOT_AVAILABLE || code === QUERY_CANCELED

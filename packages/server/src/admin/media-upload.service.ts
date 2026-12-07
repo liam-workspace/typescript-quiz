@@ -8,6 +8,7 @@ import { loadServerConfig } from "../config.js"
 import { CLOCK, JOB_POOL } from "../database/tokens.js"
 import {
   EXTENSION_BY_MIME,
+  bytesMatchMime,
   checksumOf,
   cleanOriginalName,
   storedNameFor,
@@ -60,7 +61,7 @@ export class MediaUploadService {
 
     const rules = file ? EXTENSION_BY_MIME[file.mimetype.toLowerCase()] : undefined
 
-    if (!file || !rules) {
+    if (!file || !rules || !bytesMatchMime(file.buffer, file.mimetype)) {
       throw problem(
         HttpStatus.UNSUPPORTED_MEDIA_TYPE,
         "mime_kind_mismatch",

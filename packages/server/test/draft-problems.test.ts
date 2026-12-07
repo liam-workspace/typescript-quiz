@@ -10,6 +10,11 @@ describe("toProblem for waits that ran out", () => {
     expect(status(Object.assign(new Error("canceling statement due to lock timeout"), { code: "55P03" }))).toBe(503)
   })
 
+  it("maps pg's pool-acquire timeout, which has no SQLSTATE, to 503", () => {
+    expect(status(new Error("timeout exceeded when trying to connect"))).toBe(503)
+    expect(toProblem(new Error("some other failure"))).toBeNull()
+  })
+
   it("maps a media asset that vanished mid-record to a retryable 503", () => {
     expect(status(new MediaAssetVanishedError("a.mp3"))).toBe(503)
   })

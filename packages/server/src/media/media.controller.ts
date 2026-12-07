@@ -4,6 +4,7 @@ import type { PgPool } from "@liam-workspace/node-postgres"
 import {
   Controller,
   Get,
+  Header,
   HttpStatus,
   Inject,
   Param,
@@ -56,6 +57,7 @@ export class MediaController {
   ) {}
 
   @Get(":filename")
+  @Header("X-Content-Type-Options", "nosniff")
   async serve(
     @Param("filename") filename: string,
     @Query("exp") exp: string | undefined,

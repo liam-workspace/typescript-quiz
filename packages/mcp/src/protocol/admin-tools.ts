@@ -48,8 +48,11 @@ export const limit = z
   .min(ADMIN_LIST_LIMIT.minimum)
   .max(ADMIN_LIST_LIMIT.maximum)
   .optional()
+
 export const cursor = z.string().min(1).max(2_000).optional()
+
 export const search = z.string().trim().max(200).optional()
+
 const id = z.uuid()
 
 export const limitProperty = {
@@ -58,11 +61,14 @@ export const limitProperty = {
   maximum: ADMIN_LIST_LIMIT.maximum,
   description: "Page size. The API default is 20.",
 }
+
 export const cursorProperty = {
   type: "string",
   description: "nextCursor from the previous page.",
 }
+
 export const searchProperty = { type: "string", maxLength: 200 }
+
 export const uuidProperty = { type: "string", format: "uuid" }
 
 export function withQuery(

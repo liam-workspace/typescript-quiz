@@ -60,7 +60,7 @@ export async function commitChange(
   if (actor) {
     await insertAdminAudit(tx, actor, {
       ...entry,
-      metadata: { versionId, revision, ...entry.metadata },
+      metadata: { ...entry.metadata, versionId, revision },
     })
   }
 
@@ -158,7 +158,11 @@ export function patchDraftSettings(
   input: { versionId: string; revision: number; title?: string; level?: QuizLevel | null; actor: AuditActor },
 ): Promise<DraftMutation> {
   return withTransaction(pool, async (tx) => {
-    await lockDraft(tx, input.versionId, input.revision)
+    const locked = await lockDraft(tx, input.versionId, input.revision)
+
+    if (input.title === undefined && input.level === undefined) {
+      return { revision: locked.revision }
+    }
 
     const fields: string[] = []
 
@@ -219,10 +223,17 @@ export function updateSection(
   input: { versionId: string; sectionId: string; revision: number; changes: UpdateSectionInput; actor: AuditActor },
 ): Promise<DraftMutation> {
   return withTransaction(pool, async (tx) => {
-    await lockDraft(tx, input.versionId, input.revision)
+    const locked = await lockDraft(tx, input.versionId, input.revision)
+
     await loadSection(tx, input.versionId, input.sectionId)
 
     const c = input.changes
+    const fields = Object.keys(c).filter((key) => c[key as keyof typeof c] !== undefined)
+
+    if (fields.length === 0) {
+      return { revision: locked.revision }
+    }
+
     const sets: string[] = []
     const values: unknown[] = [input.sectionId]
     const set = (column: string, value: unknown): void => {
@@ -280,7 +291,7 @@ export function updateSection(
 
     const revision = await commitChange(tx, input.versionId, input.actor, {
       action: "section_updated", resourceType: "test_section", resourceId: input.sectionId,
-      metadata: { fields: Object.keys(c) },
+      metadata: { fields },
     })
 
     return { revision }

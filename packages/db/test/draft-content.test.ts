@@ -1,3 +1,4 @@
+import type pg from "pg"
 import { describe, expect, it } from "vitest"
 import { testDocumentSchema } from "@pp/common"
 import {
@@ -8,6 +9,7 @@ import {
   PublishedVersionMutationError,
   addGroup,
   addSection,
+  commitChange,
   exportTestDocument,
   importTestDocument,
   patchDraftSettings,
@@ -221,6 +223,157 @@ describe("a stale revision on every write", () => {
       expect(await revisionOf(pool, versionId)).toBe(1)
       expect(await audits(pool)).toEqual([])
       expect((await loadVersionDetail(pool, versionId))?.sections).toHaveLength(1)
+    })
+  }, 120_000)
+})
+
+describe("a stimulus may only tighten a capped section", () => {
+  const loose = { type: "passage" as const, bodyText: "Text", maxPlays: 3 }
+
+  async function cappedSection(pool: pg.Pool) {
+    const { versionId } = await importDraft(pool)
+    const { sectionIds, groupIds } = await idsOf(pool, versionId)
+
+    await updateSection(pool, { versionId, sectionId: sectionIds[0], revision: 1, changes: { playback: { maxPlays: 2, allowPause: true, allowSeek: true } }, actor: ACTOR })
+
+    return { versionId, sectionId: sectionIds[0], groupId: groupIds[0] }
+  }
+
+  async function untouched(pool: pg.Pool, versionId: string, sectionId: string) {
+    const stimuli = (await pool.query(`SELECT 1 FROM stimulus WHERE test_version_id = $1`, [versionId])).rowCount
+    const { rows: [playback] } = await pool.query<{ default_max_plays: number; default_allow_pause: boolean; default_allow_seek: boolean }>(`SELECT default_max_plays, default_allow_pause, default_allow_seek FROM test_section WHERE id = $1`, [sectionId])
+
+    expect(await revisionOf(pool, versionId)).toBe(2)
+    expect(stimuli).toBe(1)
+    expect(playback).toEqual({ default_max_plays: 2, default_allow_pause: true, default_allow_seek: true })
+  }
+
+  it("addGroup refuses a looser stimulus and writes nothing", async () => {
+    await withDatabase(async (pool) => {
+      const { versionId, sectionId } = await cappedSection(pool)
+      const attempt = addGroup(pool, { versionId, revision: 2, sectionId, stimulus: loose, actor: ACTOR })
+
+      await expect(attempt).rejects.toBeInstanceOf(DraftRuleError)
+      await expect(attempt).rejects.toMatchObject({ violations: [{ rule: "playback_loosened", sectionId }] })
+      await untouched(pool, versionId, sectionId)
+      expect((await pool.query(`SELECT 1 FROM question_group WHERE test_version_id = $1`, [versionId])).rowCount).toBe(1)
+    })
+  }, 120_000)
+
+  it("updateGroup refuses a looser stimulus and keeps the old one", async () => {
+    await withDatabase(async (pool) => {
+      const { versionId, sectionId, groupId } = await cappedSection(pool)
+      const attempt = updateGroup(pool, { versionId, groupId, revision: 2, stimulus: loose, actor: ACTOR })
+
+      await expect(attempt).rejects.toBeInstanceOf(DraftRuleError)
+      await expect(attempt).rejects.toMatchObject({ violations: [{ rule: "playback_loosened", sectionId }] })
+      await untouched(pool, versionId, sectionId)
+      expect((await loadVersionDetail(pool, versionId))?.sections[0].groups[0].stimulus).toMatchObject({ bodyText: "Once upon a time." })
+    })
+  }, 120_000)
+})
+
+describe("removals leave nothing behind", () => {
+  async function addMath(pool: pg.Pool, versionId: string, questionId: string) {
+    await pool.query(`INSERT INTO media_asset (kind, filename, mime_type, byte_size, checksum) VALUES ('audio', 'm.mp3', 'audio/mpeg', 5, 'm')`)
+    await pool.query(
+      `INSERT INTO question_math (question_id, canonical_spec, answer_spec, solution_blocks, verification_version, content_hash)
+       VALUES ($1, '{}', '{}', '[]', 'v1', 'h')`,
+      [questionId],
+    )
+    await pool.query(`UPDATE stimulus SET type = 'audio', body_text = NULL, media_asset_id = (SELECT id FROM media_asset WHERE filename = 'm.mp3') WHERE test_version_id = $1`, [versionId])
+  }
+
+  const tables = ["test_section", "question_group", "stimulus", "question", "choice", "question_tag", "question_math", "section_instruction"]
+
+  it("removeSection deletes a section holding a math question, its media-backed stimulus and all child rows", async () => {
+    await withDatabase(async (pool) => {
+      const { versionId } = await importDraft(pool)
+      const { sectionIds, questionIds } = await idsOf(pool, versionId)
+
+      await addMath(pool, versionId, questionIds[0])
+      await removeSection(pool, { versionId, sectionId: sectionIds[0], revision: 1, actor: ACTOR })
+
+      for (const table of tables) {
+        expect((await pool.query(`SELECT 1 FROM ${table}`)).rowCount, table).toBe(0)
+      }
+
+      expect((await pool.query(`SELECT 1 FROM media_asset`)).rowCount).toBe(1)
+      expect((await audits(pool)).at(-1)).toMatchObject({ action: "section_removed", resource_type: "test_section", resource_id: sectionIds[0], metadata: { versionId, revision: 2, clientId: ACTOR.clientId } })
+    })
+  }, 120_000)
+
+  it("removeGroup deletes a group holding a math question and renumbers questions across the version", async () => {
+    await withDatabase(async (pool) => {
+      const { versionId } = await importTestDocument(pool, twoSections())
+      const { groupIds, questionIds } = await idsOf(pool, versionId)
+
+      await pool.query(
+        `INSERT INTO question_math (question_id, canonical_spec, answer_spec, solution_blocks, verification_version, content_hash)
+         VALUES ($1, '{}', '{}', '[]', 'v1', 'h')`,
+        [questionIds[0]],
+      )
+      await removeGroup(pool, { versionId, groupId: groupIds[0], revision: 1, actor: ACTOR })
+
+      expect((await pool.query(`SELECT 1 FROM question_math`)).rowCount).toBe(0)
+      expect((await pool.query(`SELECT question_key, ordinal FROM question WHERE test_version_id = $1 ORDER BY ordinal`, [versionId])).rows).toEqual([
+        { question_key: "c", ordinal: 1 },
+        { question_key: "d", ordinal: 2 },
+      ])
+      expect((await pool.query(`SELECT 1 FROM choice`)).rowCount).toBe(4)
+      expect((await audits(pool)).at(-1)).toMatchObject({ action: "group_removed", resource_type: "question_group", resource_id: groupIds[0] })
+    })
+  }, 120_000)
+
+  it("group add and update write their audit rows", async () => {
+    await withDatabase(async (pool) => {
+      const { versionId } = await importDraft(pool)
+      const { sectionIds, groupIds } = await idsOf(pool, versionId)
+      const added = await addGroup(pool, { versionId, revision: 1, sectionId: sectionIds[0], actor: ACTOR })
+
+      await updateGroup(pool, { versionId, groupId: groupIds[0], revision: 2, stimulus: null, actor: ACTOR })
+
+      expect((await audits(pool)).map((a) => [a.action, a.resource_id])).toEqual([["group_added", added.id], ["group_updated", groupIds[0]]])
+    })
+  }, 120_000)
+})
+
+describe("an edit with nothing to change", () => {
+  it("is a no-op: no revision bump, no audit row, the current revision comes back", async () => {
+    await withDatabase(async (pool) => {
+      const { versionId } = await importDraft(pool)
+      const { sectionIds } = await idsOf(pool, versionId)
+
+      expect(await patchDraftSettings(pool, { versionId, revision: 1, actor: ACTOR })).toEqual({ revision: 1 })
+      expect(await updateSection(pool, { versionId, sectionId: sectionIds[0], revision: 1, changes: {}, actor: ACTOR })).toEqual({ revision: 1 })
+      expect(await updateSection(pool, { versionId, sectionId: sectionIds[0], revision: 1, changes: { title: undefined }, actor: ACTOR })).toEqual({ revision: 1 })
+      expect(await revisionOf(pool, versionId)).toBe(1)
+      expect(await audits(pool)).toEqual([])
+    })
+  }, 120_000)
+
+  it("still refuses a stale revision and a foreign section", async () => {
+    await withDatabase(async (pool) => {
+      const mine = await importDraft(pool)
+      const other = await importDraft(pool)
+      const theirs = await idsOf(pool, other.versionId)
+
+      await expect(patchDraftSettings(pool, { versionId: mine.versionId, revision: 5, actor: ACTOR })).rejects.toBeInstanceOf(DraftChangedError)
+      await expect(updateSection(pool, { versionId: mine.versionId, sectionId: theirs.sectionIds[0], revision: 1, changes: {}, actor: ACTOR })).rejects.toBeInstanceOf(DraftNodeNotFoundError)
+    })
+  }, 120_000)
+})
+
+describe("commitChange", () => {
+  it("lets no caller override the versionId or revision it records", async () => {
+    await withDatabase(async (pool) => {
+      const { versionId } = await importDraft(pool)
+      const revision = await commitChange(pool, versionId, ACTOR, {
+        action: "draft_updated", resourceType: "test_version", resourceId: versionId, metadata: { versionId: "x", revision: 99 },
+      })
+
+      expect((await audits(pool))[0].metadata).toMatchObject({ versionId, revision })
+      expect(revision).toBe(2)
     })
   }, 120_000)
 })

@@ -1,4 +1,4 @@
-import type { AdminMediaItem } from "@pp/common"
+import type { AdminMediaItem, UploadTicketStatus } from "@pp/common"
 import { createFileRoute } from "@tanstack/react-router"
 import { type JSX, useEffect, useState } from "react"
 import { ErrorState } from "../components/ErrorState.js"
@@ -6,8 +6,10 @@ import { Icon } from "../components/Icon.js"
 import { MediaCard } from "../components/MediaCard.js"
 import { Sheet } from "../components/Sheet.js"
 import { UploadDrop } from "../components/UploadDrop.js"
+import { UploadTicketView } from "../components/UploadTicketView.js"
 import {
   checkUpload,
+  getUploadTicket,
   kindOfFile,
   listMedia,
   UploadFailure,
@@ -15,6 +17,7 @@ import {
 } from "../lib/media-api.js"
 import { useOnline } from "../lib/network.js"
 import { showToast } from "../lib/toast.js"
+import { useCountdown } from "../lib/use-countdown.js"
 import { useMediaPreview } from "../lib/use-media-preview.js"
 
 export const Route = createFileRoute("/_shell/media")({
@@ -26,7 +29,117 @@ export const Route = createFileRoute("/_shell/media")({
 })
 
 function MediaRoute() {
-  return <MediaLibraryScreen />
+  const { upload } = Route.useSearch()
+
+  return upload ? (
+    <UploadTicketScreen ticketId={upload} />
+  ) : (
+    <MediaLibraryScreen />
+  )
+}
+
+export function UploadTicketScreen({
+  ticketId,
+}: {
+  readonly ticketId: string
+}) {
+  const [ticket, setTicket] = useState<UploadTicketStatus | null | "gone">(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [done, setDone] = useState<string | null>(null)
+  const clock = useCountdown(
+    ticket && ticket !== "gone" ? ticket.expiresAt : null,
+  )
+
+  useEffect(() => {
+    let current = true
+
+    void getUploadTicket(ticketId).then(
+      (found) => {
+        if (current) {
+          setTicket(found)
+        }
+      },
+      () => {
+        if (current) {
+          setTicket("gone")
+        }
+      },
+    )
+
+    return () => {
+      current = false
+    }
+  }, [ticketId])
+
+  if (ticket === "gone") {
+    return (
+      <div className="wrap narrow">
+        <div className="card empty">
+          <p className="h2">That upload link isn't here</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (ticket === null) {
+    return (
+      <p className="meta" role="status">
+        Loading…
+      </p>
+    )
+  }
+
+  async function send(file: File): Promise<void> {
+    const current = ticket as UploadTicketStatus
+    const refusal = checkUpload(file, current.kind)
+
+    if (refusal) {
+      setError(refusal)
+
+      return
+    }
+
+    setBusy(true)
+    setError(null)
+
+    try {
+      const made = await uploadMedia({ file, kind: current.kind, ticketId })
+
+      setDone(made.originalName ?? made.filename)
+    } catch (caught) {
+      const type = caught instanceof UploadFailure ? caught.type : ""
+
+      if (type === "upload_ticket_expired") {
+        setTicket({ ...current, status: "expired" })
+      } else if (type === "upload_ticket_used") {
+        setTicket({ ...current, status: "used" })
+      } else if (type === "upload_ticket_not_yours") {
+        setError(
+          "This upload link was made by another admin. Sign in as the admin who asked Claude.",
+        )
+      } else {
+        setError(
+          caught instanceof Error ? caught.message : "The upload failed.",
+        )
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <UploadTicketView
+      ticket={ticket}
+      secondsLeft={clock.seconds}
+      busy={busy}
+      error={error}
+      done={done}
+      onFile={(file) => {
+        void send(file)
+      }}
+    />
+  )
 }
 
 const KIND_FILTERS = [

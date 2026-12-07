@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
+import { figureSchema } from "@pp/common"
 import { ZodError } from "zod"
-import { adminWriteTools } from "./admin-write-tools.js"
+import { adminWriteTools, figureArgument } from "./admin-write-tools.js"
 
 const V = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
 const T = "9b2d1f4e-7a53-4c18-8e60-5d1b3a7c2f90"
@@ -46,7 +47,7 @@ describe("lifecycle tools", () => {
   it("destructive tools are exactly publish, delete and archive; reads are read-only", () => {
     const destructive = adminWriteTools.filter((t) => t.annotations?.destructiveHint === true).map((t) => t.name)
 
-    expect(destructive.sort()).toEqual(["archive_quiz", "delete_draft", "delete_quiz", "publish_quiz"].sort())
+    expect(destructive.sort()).toEqual(["archive_quiz", "delete_draft", "delete_quiz", "publish_quiz", "remove_question", "remove_question_group", "remove_section"].sort())
     for (const name of ["get_version", "validate_draft"]) {
       expect(byName(name).annotations?.readOnlyHint, name).toBe(true)
     }
@@ -55,10 +56,10 @@ describe("lifecycle tools", () => {
     }
   })
 
-  it("states idempotency: reads, archive and unarchive are idempotent, the rest are not", () => {
+  it("states idempotency: reads, archive, unarchive, edits in place and reorder are idempotent, the rest are not", () => {
     const idempotent = adminWriteTools.filter((t) => t.annotations?.idempotentHint === true).map((t) => t.name)
 
-    expect(idempotent.sort()).toEqual(["archive_quiz", "get_version", "unarchive_quiz", "validate_draft"])
+    expect(idempotent.sort()).toEqual(["archive_quiz", "get_version", "reorder_draft", "unarchive_quiz", "update_question", "update_question_group", "update_section", "validate_draft"])
   })
 
   it("documents exactly the arguments the validator accepts, and nothing else", () => {
@@ -92,6 +93,79 @@ describe("lifecycle tools", () => {
     ["import_quiz", {}],
     ["validate_draft", { versionId: `${V}%2f..` }],
   ])("refuses %s %j before building a request", (name, args) => {
+    expect(() => byName(name).requestFor(args)).toThrow(ZodError)
+  })
+})
+
+const S = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+const G = "a3bb189e-8bf9-3888-9912-ace4e6543002"
+const Q = "c9bf9e57-1685-4c89-bafb-ff5af830be8a"
+const choices = [{ label: "40 cm²", isCorrect: true }, { label: "13 cm²", isCorrect: false }]
+
+describe("content tools", () => {
+  it("maps each tool, keeping the path ids out of the body", () => {
+    const cases: Array<[string, Record<string, unknown>, unknown]> = [
+      ["add_section", { versionId: V, revision: 1, title: "Geo", type: "geometry", durationSeconds: 600, navigation: "free", allowAnswerChange: true }, { method: "POST", path: `/api/admin/drafts/${V}/sections`, body: { revision: 1, title: "Geo", type: "geometry", durationSeconds: 600, navigation: "free", allowAnswerChange: true } }],
+      ["update_section", { versionId: V, sectionId: S, revision: 2, playback: null }, { method: "PATCH", path: `/api/admin/drafts/${V}/sections/${S}`, body: { revision: 2, playback: null } }],
+      ["remove_section", { versionId: V, sectionId: S, revision: 2 }, { method: "DELETE", path: `/api/admin/drafts/${V}/sections/${S}?revision=2` }],
+      ["add_question_group", { versionId: V, revision: 3, sectionId: S, stimulus: { type: "passage", bodyText: "Text" } }, { method: "POST", path: `/api/admin/drafts/${V}/groups`, body: { revision: 3, sectionId: S, stimulus: { type: "passage", bodyText: "Text" } } }],
+      ["update_question_group", { versionId: V, groupId: G, revision: 3, stimulus: null }, { method: "PATCH", path: `/api/admin/drafts/${V}/groups/${G}`, body: { revision: 3, stimulus: null } }],
+      ["remove_question_group", { versionId: V, groupId: G, revision: 3 }, { method: "DELETE", path: `/api/admin/drafts/${V}/groups/${G}?revision=3` }],
+      ["add_question", { versionId: V, revision: 4, groupId: G, prompt: "What is the area of this rectangle?", type: "single_choice", points: 1, choices, figure: { kind: "rect", w: 8, h: 5 } }, { method: "POST", path: `/api/admin/drafts/${V}/questions`, body: { revision: 4, groupId: G, prompt: "What is the area of this rectangle?", type: "single_choice", points: 1, choices, figure: { kind: "rect", w: 8, h: 5 } } }],
+      ["update_question", { versionId: V, questionId: Q, revision: 5, figure: null, points: 2 }, { method: "PATCH", path: `/api/admin/drafts/${V}/questions/${Q}`, body: { revision: 5, figure: null, points: 2 } }],
+      ["remove_question", { versionId: V, questionId: Q, revision: 5 }, { method: "DELETE", path: `/api/admin/drafts/${V}/questions/${Q}?revision=5` }],
+      ["reorder_draft", { versionId: V, revision: 6, questions: { [G]: [Q] } }, { method: "PUT", path: `/api/admin/drafts/${V}/order`, body: { revision: 6, questions: { [G]: [Q] } } }],
+    ]
+
+    for (const [name, args, call] of cases) {
+      expect(byName(name).requestFor(args), name).toEqual(call)
+    }
+  })
+
+  it("remove tools are destructive; the others write without being destructive", () => {
+    for (const name of ["remove_section", "remove_question_group", "remove_question"]) {
+      expect(byName(name).annotations, name).toMatchObject({ readOnlyHint: false, destructiveHint: true })
+    }
+    for (const name of ["add_section", "update_section", "add_question_group", "update_question_group", "add_question", "update_question", "reorder_draft"]) {
+      expect(byName(name).annotations, name).toMatchObject({ readOnlyHint: false, destructiveHint: false })
+    }
+  })
+
+  it("the figure argument accepts and refuses exactly what the shared schema does", () => {
+    const samples: unknown[] = [
+      { kind: "rect", w: 8, h: 5 }, { kind: "rect", w: 0, h: 5 }, { kind: "rect", w: "8", h: 5 }, { kind: "rect", w: 8, h: 5, unit: "cm" },
+      { kind: "triangle", a: 50, b: 60 }, { kind: "triangle", a: 90, b: 90 }, { kind: "triangle", a: 179.9, b: 0.05 },
+      { kind: "circle", r: 6 }, { kind: "circle", r: -1 }, { kind: "angle", deg: 40 }, { kind: "angle", deg: "?" },
+      { kind: "angle", deg: 180 }, { kind: "angle", deg: 0 }, { kind: "hexagon", r: 1 }, null, "rect", 7,
+    ]
+
+    for (const sample of samples) {
+      expect(figureArgument.safeParse(sample).success, JSON.stringify(sample)).toBe(figureSchema.safeParse(sample).success)
+    }
+  })
+
+  it("a figure goes through add_question and update_question; a bad one is refused before any request", () => {
+    expect(() => byName("add_question").requestFor({ versionId: V, revision: 1, groupId: G, prompt: "p", type: "single_choice", points: 1, choices, figure: { kind: "rect", w: 0, h: 1 } })).toThrow(ZodError)
+    expect(() => byName("update_question").requestFor({ versionId: V, questionId: Q, revision: 1, figure: { kind: "triangle", a: 100, b: 100 } })).toThrow(ZodError)
+    expect(byName("update_question").requestFor({ versionId: V, questionId: Q, revision: 1, figure: { kind: "circle", r: 6 } })).toMatchObject({ body: { figure: { kind: "circle", r: 6 } } })
+  })
+
+  it.each([
+    ["add_section", { versionId: V, revision: 1, title: "x", type: "art", durationSeconds: 60, navigation: "free", allowAnswerChange: true }],
+    ["add_section", { versionId: V, revision: 1, title: "x", type: "math", durationSeconds: 0, navigation: "free", allowAnswerChange: true }],
+    ["update_section", { versionId: V, sectionId: S, revision: 1 }],
+    ["remove_section", { versionId: V, sectionId: "../x", revision: 1 }],
+    ["add_question_group", { versionId: V, revision: 1, sectionId: S, stimulus: { type: "audio" } }],
+    ["update_question_group", { versionId: V, groupId: G, revision: 1 }],
+    ["add_question", { versionId: V, revision: 1, groupId: G, prompt: "p", type: "single_choice", points: 1, choices: [choices[0]] }],
+    ["add_question", { versionId: V, revision: 1, groupId: G, prompt: "p", type: "single_choice", points: 1, choices: [choices[0], choices[0]] }],
+    ["add_question", { versionId: V, groupId: G, prompt: "p", type: "single_choice", points: 1, choices }],
+    ["update_question", { versionId: V, questionId: Q, revision: 1 }],
+    ["update_question", { versionId: V, questionId: Q, revision: 1, questionKey: "q9" }],
+    ["remove_question", { versionId: V, questionId: `${Q}/..`, revision: 1 }],
+    ["reorder_draft", { versionId: V, revision: 1 }],
+    ["reorder_draft", { versionId: V, revision: 1, questions: { nope: [Q] } }],
+  ])("refuses %s %j", (name, args) => {
     expect(() => byName(name).requestFor(args)).toThrow(ZodError)
   })
 })

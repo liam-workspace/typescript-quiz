@@ -19,6 +19,34 @@ const ADMIN_CLIENT_ID = "quiz-admin-web"
 const SCOPES = ["openid", "email", "profile", "roles", "offline_access"]
 const AUTHORIZE_URL_TIMEOUT_MS = 10_000
 
+// The library reads the body and then writes its tokens in the same
+// continuation, so the check sits on json(): it runs after the body is in and
+// before the library can store anything. A sign-out that lands at any point
+// before that (here, or in another tab, which changes the stored sub) wins.
+function guardedResponse(response: Response, ended: () => boolean): Response {
+  return new Proxy(response, {
+    get(target, prop) {
+      if (prop === "json") {
+        return async (): Promise<unknown> => {
+          const body: unknown = await target.json()
+
+          if (ended()) {
+            throw new Error("The session ended while the request was in flight.")
+          }
+
+          return body
+        }
+      }
+
+      const value: unknown = Reflect.get(target, prop, target)
+
+      return typeof value === "function"
+        ? (value as (...args: unknown[]) => unknown).bind(target)
+        : value
+    },
+  })
+}
+
 function readAuthConfig(): AuthClientConfig {
   // A LITERAL import.meta.env.KEY: Vite replaces only that form, and the
   // Docker entrypoint rewrites the __VITE_AUTH_ISSUER__ placeholder it leaves.
@@ -45,14 +73,12 @@ function readAuthConfig(): AuthClientConfig {
       const started = { generation, sub: tokenStore.get("sub") }
       const response = await globalThis.fetch(input, init)
 
-      if (
-        generation !== started.generation ||
-        tokenStore.get("sub") !== started.sub
-      ) {
-        throw new Error("The session ended while the request was in flight.")
-      }
-
-      return response
+      return guardedResponse(
+        response,
+        () =>
+          generation !== started.generation ||
+          tokenStore.get("sub") !== started.sub,
+      )
     },
   }
 }

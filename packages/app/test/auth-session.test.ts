@@ -203,6 +203,86 @@ describe("session storage", () => {
       expect(tokenStore.get("sub")).toBeNull()
     })
 
+    it.each([
+      ["this tab signs out", () => signOut()],
+      ["another tab signs out", () => tokenStore.clear()],
+    ])(
+      "does not write back when %s after the response arrived but before its body is read",
+      async (_name, endSession) => {
+        seedSession("sub-1", { refresh: "r1" })
+
+        const body = deferred<unknown>()
+        const reading = deferred<undefined>()
+        const response = {
+          ok: true,
+          status: 200,
+          json: () => {
+            reading.resolve(undefined)
+
+            return body.promise
+          },
+        }
+
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(() => Promise.resolve(response)),
+        )
+
+        const refreshing = getAuthClient().refresh().catch(() => null)
+
+        await reading.promise
+        endSession()
+        body.resolve({
+          access_token: tokenFor("sub-1"),
+          id_token: tokenFor("sub-1"),
+          refresh_token: "r2",
+        })
+
+        expect(await refreshing).toBeNull()
+        expect(hasSession()).toBe(false)
+        expect(tokenStore.get("refresh_token")).toBeNull()
+        expect(tokenStore.get("sub")).toBeNull()
+      },
+    )
+
+    it("does not complete a sign-in whose token body is still being read when this tab signs out", async () => {
+      tokenStore.set("pkce_verifier", "v")
+
+      const body = deferred<unknown>()
+      const reading = deferred<undefined>()
+
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() =>
+          Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () => {
+              reading.resolve(undefined)
+
+              return body.promise
+            },
+          }),
+        ),
+      )
+
+      const signingIn = getAuthClient()
+        .handleCallback("http://localhost:3000/callback?code=c")
+        .catch(() => null)
+
+      await reading.promise
+      signOut()
+      body.resolve({
+        access_token: tokenFor("sub-1"),
+        id_token: tokenFor("sub-1"),
+        refresh_token: "r1",
+      })
+
+      expect(await signingIn).toBeNull()
+      expect(hasSession()).toBe(false)
+      expect(tokenStore.get("refresh_token")).toBeNull()
+    })
+
     it("that lands after another tab switched account does not overwrite it", async () => {
       seedSession("sub-1", { refresh: "r1" })
 

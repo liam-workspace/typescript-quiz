@@ -395,3 +395,75 @@ describe("a sign-in in flight when this tab signs out", () => {
     expect(tokenStore.get("sub")).toBeNull()
   })
 })
+
+describe("a sign-out that lands while the token body is being read", () => {
+  function slowBody() {
+    let resolveBody: (value: unknown) => void = () => undefined
+    let reading: () => void = () => undefined
+    const read = new Promise<void>((resolve) => {
+      reading = resolve
+    })
+    const body = new Promise<unknown>((resolve) => {
+      resolveBody = resolve
+    })
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => {
+            reading()
+
+            return body
+          },
+        }),
+      ),
+    )
+
+    return { read, resolveBody }
+  }
+
+  const tokens = {
+    access_token: "access-2",
+    id_token: idTokenFor("admin-1"),
+    refresh_token: "refresh-2",
+  }
+
+  it.each([
+    ["this tab signs out", () => signOut()],
+    ["another tab signs out", () => tokenStore.clear()],
+  ])("a refresh is not written back when %s", async (_name, endSession) => {
+    seedSession("admin-1", "refresh-1")
+
+    const { read, resolveBody } = slowBody()
+    const refreshing = getAuthClient().refresh().catch(() => null)
+
+    await read
+    endSession()
+    resolveBody(tokens)
+
+    expect(await refreshing).toBeNull()
+    expect(tokenStore.get("access_token")).toBeNull()
+    expect(tokenStore.get("refresh_token")).toBeNull()
+    expect(tokenStore.get("sub")).toBeNull()
+  })
+
+  it("a sign-in is not completed when this tab signs out", async () => {
+    tokenStore.set("pkce_verifier", "verifier")
+
+    const { read, resolveBody } = slowBody()
+    const signingIn = getAuthClient()
+      .handleCallback(`${globalThis.location.origin}/callback?code=c`)
+      .catch(() => null)
+
+    await read
+    signOut()
+    resolveBody(tokens)
+
+    expect(await signingIn).toBeNull()
+    expect(tokenStore.get("access_token")).toBeNull()
+    expect(tokenStore.get("refresh_token")).toBeNull()
+  })
+})

@@ -22,6 +22,8 @@ const HOSTILE: ReadonlyArray<readonly [string, string]> = [
   ["an onload handler", `<svg onload="alert(1)"><circle cx="5" cy="5" r="4"/></svg>`],
   ["a javascript: link", `<svg><a href="javascript:alert(1)"><circle cx="5" cy="5" r="4"/></a></svg>`],
   ["a foreignObject", `<svg><foreignObject width="10" height="10"><div>hi</div></foreignObject></svg>`],
+  ["a tag hidden in text that looks like an attribute", `<svg viewBox="0 0 1 1"><text>x="</text><svg onload=alert(1)>"</text></svg>`],
+  ["a handler hidden after a single quote in text", `<svg viewBox="0 0 9 9"><text>fill='</text><rect width="9" height="9" onmouseover=alert(1) />'</text></svg>`],
 ]
 
 describe("hostile inline SVG is refused at the route and nothing is stored", () => {
@@ -58,8 +60,8 @@ describe("hostile inline SVG is refused at the route and nothing is stored", () 
     (await sql().query<{ n: unknown }>(text, [...params])).rows[0].n
   const hostileRows = () =>
     count(
-      `SELECT (SELECT count(*) FROM choice WHERE image_svg ~* 'script|onload|javascript:|foreignobject')
-            + (SELECT count(*) FROM stimulus WHERE image_svg ~* 'script|onload|javascript:|foreignobject') AS n`,
+      `SELECT (SELECT count(*) FROM choice WHERE image_svg ~* 'script|onload|onmouseover|javascript:|foreignobject')
+            + (SELECT count(*) FROM stimulus WHERE image_svg ~* 'script|onload|onmouseover|javascript:|foreignobject') AS n`,
     )
   const safeRows = () => count(`SELECT count(*)::int AS n FROM choice WHERE image_svg = $1`, [SAFE_SVG])
 

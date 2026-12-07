@@ -9,7 +9,7 @@ import { OutlineTree } from "../components/OutlineTree.js"
 import { getAdminTest } from "../lib/admin-api.js"
 import type { AdminTestDetail } from "../lib/api-types.js"
 import { moveInOrder } from "../lib/draft-order.js"
-import { NodeEditor } from "../lib/node-editors.js"
+import { NodeEditor, showsErrorInForm } from "../lib/node-editors.js"
 import { nodeText, parseNode, type NodeRef } from "../lib/node-ref.js"
 import {
   addGroup,
@@ -195,7 +195,7 @@ export function DraftEditorScreen({
                 onLoadLatest={() => void loadLatest()}
               />
             ) : null}
-            {editor.error && node?.kind !== "q" && node?.kind !== "nq" ? (
+            {editor.error && !showsErrorInForm(detail, node) ? (
               <p className="notice bad" role="alert">
                 <Icon name="alert" />
                 {editor.error}

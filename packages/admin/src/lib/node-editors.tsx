@@ -1,4 +1,4 @@
-import type { AdminMediaItem, StimulusInput, VersionGroup, VersionQuestion, VersionSection } from "@pp/common"
+import type { AdminMediaItem, StimulusInput, VersionDetail, VersionGroup, VersionQuestion, VersionSection } from "@pp/common"
 import { useEffect, useRef, useState, type JSX } from "react"
 import { ConfirmDialog } from "../components/ConfirmDialog.js"
 import { GroupForm } from "../components/GroupForm.js"
@@ -329,6 +329,13 @@ function QuestionEditor({ editor, onDirty, onNode, node }: Omit<NodeEditorProps,
       <RemoveQuestionDialog editor={editor} id={node.id} open={confirm} onOpenChange={setConfirm} onNode={onNode} />
     </div>
   )
+}
+
+/** True when the selected node is shown by the question form, which lists the draft's error in its own alert region. */
+export function showsErrorInForm(detail: VersionDetail, node: NodeRef | null): boolean {
+  const found = node && node.kind !== "settings" ? findNode(detail, node) : null
+
+  return node?.kind === "nq" ? Boolean(found?.group) : node?.kind === "q" && Boolean(found?.question) && found?.question?.locked !== true
 }
 
 /** The form for whatever the outline has selected. A node that is gone says so. */

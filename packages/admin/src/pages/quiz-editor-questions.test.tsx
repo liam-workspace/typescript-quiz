@@ -264,6 +264,51 @@ describe("editing a question", () => {
   })
 })
 
+describe("a locked question that cannot be changed", () => {
+  const locked = () => {
+    const detail = versionDetail()
+
+    detail.sections[0].groups[0].questions[0] = questionOf({
+      locked: true,
+      figure: null,
+      solutionBlocks: [{ kind: "text", value: "Because." }],
+    })
+
+    return detail
+  }
+  const refusal = Object.assign(Object.create(ApiError.prototype) as ApiError, {
+    problem: {
+      type: "validation_failed",
+      title: "Refused",
+      status: 422,
+      violations: [{ rule: "x", detail: "The server said no" }],
+    },
+  })
+
+  it("shows why a remove failed, once", async () => {
+    vi.mocked(quizApi.removeQuestion).mockRejectedValue(refusal)
+    open({ kind: "q", id: IDS.q1 }, locked())
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove question" }),
+    )
+    await userEvent.click(within_dialog("Remove"))
+
+    expect(await screen.findByText("The server said no")).toBeInTheDocument()
+  })
+
+  it("shows why a move failed while it is selected", async () => {
+    vi.mocked(quizApi.reorderDraft).mockRejectedValue(refusal)
+    open({ kind: "q", id: IDS.q1 }, locked())
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /Move 1\. .* down/ }),
+    )
+
+    expect(await screen.findByText("The server said no")).toBeInTheDocument()
+  })
+})
+
 describe("adding a question", () => {
   it("the outline's add row opens an empty form for that group", async () => {
     const onNode = vi.fn()

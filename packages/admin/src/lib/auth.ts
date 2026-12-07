@@ -38,17 +38,65 @@ function readAuthConfig(): AuthClientConfig {
     redirectUri: `${globalThis.location.origin}${CALLBACK_PATH}`,
     scopes: SCOPES,
     storage: tokenStore,
-    fetchFn: (input, init) => globalThis.fetch(input, init),
+    // A response that lands after this tab or another signed out or switched
+    // account is dropped, not handed to the library: a refresh in flight would
+    // otherwise write the session back over the sign-out.
+    fetchFn: async (input, init) => {
+      const started = { generation, sub: tokenStore.get("sub") }
+      const response = await globalThis.fetch(input, init)
+
+      if (
+        generation !== started.generation ||
+        tokenStore.get("sub") !== started.sub
+      ) {
+        throw new Error("The session ended while the request was in flight.")
+      }
+
+      return response
+    },
   }
 }
+
+// Bumped by every sign-out in this tab.
+let generation = 0
 
 let client: AuthClient | undefined = undefined
 
 // The sub this tab's session belongs to, as last stored by this tab.
 let knownSub: string | null = tokenStore.get("sub")
 
+// A refresh response may carry no id token (OIDC Core 12.2 makes it optional):
+// the account is then the one already stored, unless the access token names
+// another, and nothing is signed out.
+function adoptWithoutIdToken(tokens: AuthTokens): void {
+  const stored = tokenStore.get("sub")
+  const accessSub = decodeIdToken(tokens.accessToken)?.sub
+
+  if (
+    stored === null ||
+    (typeof accessSub === "string" && accessSub !== stored)
+  ) {
+    tokenStore.clear()
+    knownSub = null
+
+    return
+  }
+
+  tokenStore.set("access_token", tokens.accessToken)
+
+  if (tokens.refreshToken) {
+    tokenStore.set("refresh_token", tokens.refreshToken)
+  }
+}
+
 // A new sub replaces everything the previous account left behind.
 function adoptTokens(tokens: AuthTokens): void {
+  if (typeof tokens.idToken !== "string" || tokens.idToken === "") {
+    adoptWithoutIdToken(tokens)
+
+    return
+  }
+
   const sub = decodeIdToken(tokens.idToken)?.sub
 
   if (typeof sub !== "string" || sub === "") {
@@ -184,6 +232,7 @@ export async function completeSignIn(code: string): Promise<void> {
 }
 
 export function signOut(): void {
+  generation += 1
   client?.signOut()
   // Whatever the library kept, nothing outlives a sign-out.
   tokenStore.clear()

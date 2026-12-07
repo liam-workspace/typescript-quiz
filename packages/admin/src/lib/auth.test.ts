@@ -251,3 +251,112 @@ describe("signOutAndRevoke", () => {
     expect(tokenStore.get("access_token")).toBeNull()
   })
 })
+
+describe("a refresh response", () => {
+  function refreshWith(body: Record<string, unknown>): void {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(Response.json(body))),
+    )
+  }
+
+  beforeEach(() => {
+    seedSession("admin-1", "refresh-1")
+  })
+
+  it("without an id token keeps the stored account and signs nobody out", async () => {
+    refreshWith({ access_token: "access-2", refresh_token: "refresh-2" })
+
+    await getAuthClient().refresh()
+
+    expect(tokenStore.get("access_token")).toBe("access-2")
+    expect(tokenStore.get("refresh_token")).toBe("refresh-2")
+    expect(tokenStore.get("id_token")).toBe(idTokenFor("admin-1"))
+    expect(sessionSub()).toBe("admin-1")
+  })
+
+  it("without an id token but with an access token of another account replaces everything", async () => {
+    refreshWith({
+      access_token: idTokenFor("admin-2"),
+      refresh_token: "refresh-2",
+    })
+
+    await getAuthClient().refresh()
+
+    expect(tokenStore.get("sub")).toBeNull()
+    expect(tokenStore.get("refresh_token")).toBeNull()
+    expect(sessionSub()).toBeNull()
+  })
+
+  it("with an id token of another account replaces everything", async () => {
+    refreshWith({
+      access_token: "access-b",
+      id_token: idTokenFor("admin-2"),
+      refresh_token: "refresh-b",
+    })
+
+    await getAuthClient().refresh()
+
+    expect(tokenStore.get("sub")).toBe("admin-2")
+    expect(tokenStore.get("refresh_token")).toBe("refresh-b")
+  })
+
+  it("that lands after another tab signed out does not write the session back", async () => {
+    let answer: (response: Response) => void = () => undefined
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            answer = resolve
+          }),
+      ),
+    )
+
+    const refreshing = getAuthClient().refresh().catch(() => null)
+
+    tokenStore.clear()
+    answer(
+      Response.json({
+        access_token: "access-2",
+        id_token: idTokenFor("admin-1"),
+        refresh_token: "refresh-2",
+      }),
+    )
+
+    expect(await refreshing).toBeNull()
+    expect(tokenStore.get("access_token")).toBeNull()
+    expect(tokenStore.get("refresh_token")).toBeNull()
+    expect(tokenStore.get("sub")).toBeNull()
+  })
+
+  it("that lands after this tab signed out does not write the session back", async () => {
+    let answer: (response: Response) => void = () => undefined
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            answer = resolve
+          }),
+      ),
+    )
+
+    const refreshing = getAuthClient().refresh().catch(() => null)
+
+    signOut()
+    answer(
+      Response.json({
+        access_token: "access-2",
+        id_token: idTokenFor("admin-1"),
+        refresh_token: "refresh-2",
+      }),
+    )
+
+    expect(await refreshing).toBeNull()
+    expect(tokenStore.get("access_token")).toBeNull()
+    expect(tokenStore.get("refresh_token")).toBeNull()
+  })
+})

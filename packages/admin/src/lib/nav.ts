@@ -17,6 +17,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/quizzes", label: "Quizzes", icon: "book", phone: true },
   { to: "/learners", label: "Learners", icon: "users", phone: true },
   { to: "/results", label: "Results", icon: "chart", phone: true },
+  { to: "/questions", label: "Questions", icon: "list", phone: false },
+  { to: "/media", label: "Media", icon: "image", phone: false },
   { to: "/candidates", label: "Math", icon: "calc", phone: false },
 ]
 
@@ -25,6 +27,8 @@ const TITLES = new Map([
   ["quizzes", "Quizzes"],
   ["learners", "Learners"],
   ["results", "Results"],
+  ["questions", "Questions"],
+  ["media", "Media"],
   ["candidates", "Math"],
 ])
 

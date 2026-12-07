@@ -16,7 +16,6 @@ import type {
   AdminTestDetail,
   AdminTestPage,
   AdminTestQuery,
-  DraftQuestionPatch,
 } from "./api-types.js"
 
 function listPath(path: string, query: AdminPageQuery): string {
@@ -53,17 +52,6 @@ export function listAdminQuestions(
   query: AdminQuestionQuery = {},
 ): Promise<AdminQuestionPage> {
   return apiFetch<AdminQuestionPage>(listPath("/admin/questions", query))
-}
-
-export function patchDraftQuestion(
-  versionId: string,
-  questionId: string,
-  patch: DraftQuestionPatch,
-): Promise<AdminQuestion> {
-  return apiFetch<AdminQuestion>(
-    `/admin/drafts/${encodeURIComponent(versionId)}/questions/${encodeURIComponent(questionId)}`,
-    { method: "PATCH", body: JSON.stringify(patch) },
-  )
 }
 
 export function listAdminResults(

@@ -30,6 +30,8 @@ describe("topBarFor", () => {
     ["/results/summary", "Results", null],
     ["/quizzes", "Quizzes", null],
     ["/candidates", "Math", null],
+    ["/questions", "Questions", null],
+    ["/media", "Media", null],
     ["/unknown", "Admin", null],
   ])("%s has title %s and back %s", (path, title, back) => {
     expect(topBarFor(path)).toEqual({ title, back })

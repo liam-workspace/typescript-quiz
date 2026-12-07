@@ -1,8 +1,4 @@
-import type {
-  AdminAttemptDetail,
-  AdminQuestion,
-  DraftQuestionPatch,
-} from "@pp/common"
+import type { AdminAttemptDetail, AdminQuestion } from "@pp/common"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   getAdminAttempt,
@@ -13,7 +9,6 @@ import {
   listAdminQuestions,
   listAdminResults,
   listAdminTests,
-  patchDraftQuestion,
 } from "./admin-api.js"
 import { ApiError } from "./api-client.js"
 import type { AdminResultRollups } from "./api-types.js"
@@ -252,30 +247,6 @@ describe("admin-api", () => {
     )
   })
 
-  it("patches the selected draft version question with the exact editable payload", async () => {
-    const patch: DraftQuestionPatch = {
-      prompt: "Updated prompt",
-      choices: [
-        { id: "choice-1", label: "A", isCorrect: false },
-        { id: "choice-2", label: "B", isCorrect: true },
-      ],
-    }
-    const updated = { id: "question/2?", ...patch }
-    const fetchMock = respondWith(updated)
-
-    expect(
-      await patchDraftQuestion("version/1+", "question/2?", patch),
-    ).toEqual(updated)
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      "/api/admin/drafts/version%2F1%2B/questions/question%2F2%3F",
-    )
-    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("PATCH")
-    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify(patch))
-    expect(
-      new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("content-type"),
-    ).toBe("application/json")
-  })
-
   it("propagates API problems without converting them to empty results", async () => {
     const problem = {
       type: "forbidden",
@@ -288,18 +259,5 @@ describe("admin-api", () => {
 
     expect(error).toBeInstanceOf(ApiError)
     expect((error as ApiError).problem).toEqual(problem)
-  })
-
-  it("propagates draft mutation conflicts from apiFetch", async () => {
-    const problem = {
-      type: "draft_not_editable",
-      title: "Only drafts can be edited",
-      status: 409,
-    }
-    respondWith(problem, 409)
-
-    await expect(
-      patchDraftQuestion("version-1", "question-1", { prompt: "Updated" }),
-    ).rejects.toMatchObject({ problem })
   })
 })

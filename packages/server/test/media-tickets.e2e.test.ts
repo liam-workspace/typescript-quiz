@@ -222,4 +222,16 @@ describe("media library and upload tickets over HTTP", () => {
     expect(body(await post("not-a-uuid").expect(404)).type).toBe("upload_ticket_not_found")
     expect(body(await post("00000000-0000-4000-8000-000000000000").expect(404)).type).toBe("upload_ticket_not_found")
   })
+
+  it("an expired or used ticket is refused before the body is read: an oversized file still gets 410 or 409, not 413", async () => {
+    const huge = Buffer.alloc(5000, "x")
+    const expired = await ticket()
+    const used = await ticket()
+
+    await sql().query(`UPDATE media_upload_ticket SET expires_at = now() - interval '1 minute' WHERE id = $1`, [expired.id])
+    await send(used.token, Buffer.from(`used-first-${Date.now()}`)).expect(201)
+
+    expect(body(await send(expired.token, huge).expect(410)).type).toBe("upload_ticket_expired")
+    expect(body(await send(used.token, huge).expect(409)).type).toBe("upload_ticket_used")
+  })
 })

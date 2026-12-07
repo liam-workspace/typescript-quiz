@@ -70,10 +70,6 @@ export class MediaUploadService {
 
     const config = loadServerConfig()
 
-    if (file.buffer.length > config.mediaMaxBytes) {
-      throw problem(HttpStatus.PAYLOAD_TOO_LARGE, "file_too_large", "File too large.")
-    }
-
     const checksum = checksumOf(file.buffer)
     const filename = storedNameFor(checksum, rules.extension)
     const root = resolve(config.mediaRoot)

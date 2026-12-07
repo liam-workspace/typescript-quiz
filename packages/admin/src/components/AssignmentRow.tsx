@@ -1,0 +1,69 @@
+import type { AdminAssignmentState } from "@pp/common"
+import type { JSX, ReactNode } from "react"
+import { stateChip } from "../lib/assignment-state.js"
+import { Chip } from "./Chip.js"
+import { Icon } from "./Icon.js"
+
+export interface AssignmentRowProps {
+  // The row's link (a typed router `Link`), supplied by the page.
+  readonly name: ReactNode
+  readonly state: AdminAssignmentState
+  // Extra chips, e.g. "Paused".
+  readonly chips?: ReactNode
+  readonly dueDate: string | null
+  readonly dueInputId: string
+  // `null` when the date is cleared: never an empty string.
+  readonly onDueChange: (value: string | null) => void
+  readonly removeLabel: string
+  readonly onRemove: () => void
+  readonly disabled?: boolean
+}
+
+export function AssignmentRow({
+  name,
+  state,
+  chips,
+  dueDate,
+  dueInputId,
+  onDueChange,
+  removeLabel,
+  onRemove,
+  disabled = false,
+}: AssignmentRowProps): JSX.Element {
+  const chip = stateChip(state)
+
+  return (
+    <div className="item noicon">
+      <strong className="name">{name}</strong>
+      <button
+        type="button"
+        className="iconbtn"
+        aria-label={removeLabel}
+        disabled={disabled}
+        onClick={onRemove}
+      >
+        <Icon name="x" />
+      </button>
+      <div className="cols">
+        <Chip tone={chip.tone === "" ? undefined : chip.tone}>
+          {chip.label}
+        </Chip>
+        {chips}
+        <label className="row meta" htmlFor={dueInputId}>
+          Due
+          <input
+            className="input"
+            type="date"
+            id={dueInputId}
+            style={{ width: "auto" }}
+            value={dueDate ?? ""}
+            disabled={disabled}
+            onChange={(event) => {
+              onDueChange(event.target.value === "" ? null : event.target.value)
+            }}
+          />
+        </label>
+      </div>
+    </div>
+  )
+}

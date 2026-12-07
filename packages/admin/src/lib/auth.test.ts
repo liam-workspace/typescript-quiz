@@ -360,3 +360,38 @@ describe("a refresh response", () => {
     expect(tokenStore.get("refresh_token")).toBeNull()
   })
 })
+
+describe("a sign-in in flight when this tab signs out", () => {
+  it("does not complete", async () => {
+    tokenStore.set("pkce_verifier", "verifier")
+
+    let answer: (response: Response) => void = () => undefined
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            answer = resolve
+          }),
+      ),
+    )
+
+    const signingIn = getAuthClient()
+      .handleCallback(`${globalThis.location.origin}/callback?code=c`)
+      .catch(() => null)
+
+    signOut()
+    answer(
+      Response.json({
+        access_token: "access-1",
+        id_token: idTokenFor("admin-1"),
+        refresh_token: "refresh-1",
+      }),
+    )
+
+    expect(await signingIn).toBeNull()
+    expect(tokenStore.get("access_token")).toBeNull()
+    expect(tokenStore.get("sub")).toBeNull()
+  })
+})

@@ -4,12 +4,15 @@ import type pg from "pg"
 import { insertAdminAudit, type AuditActor } from "./admin-audit.repository.js"
 import { lockDraft } from "./draft-lock.repository.js"
 import {
+  DraftExistsError,
   DraftVersionNotFoundError,
+  NoPublishedVersionError,
   OnlyVersionError,
   QuizNotFoundError,
   QuizPublishedError,
   SlugTakenError,
 } from "./draft-errors.js"
+import { isOneDraftViolation } from "./test-import.repository.js"
 
 export function createQuiz(
   pool: pg.Pool,
@@ -189,5 +192,144 @@ export function deleteNeverPublishedQuiz(
     })
 
     return { testId: input.testId, releasedCandidates }
+  })
+}
+
+/**
+ * Clones one version's rows into another, in SQL, through a map from old ids to
+ * new ids. Everything is copied by column (so a column added later must be added
+ * here): sections, instructions, stimuli, groups, questions with the SAME
+ * `question_key`, choices, tags and `question_math` (worked solutions). The
+ * `after_test_solution_hash` stays valid because it hashes content, not ids.
+ * $1 is the source version id and $2 the new one; a statement that needs
+ * neither carries no parameter.
+ */
+const CLONE_SQL: readonly string[] = [
+  `CREATE TEMP TABLE clone_map (kind text NOT NULL, old_id uuid NOT NULL, new_id uuid NOT NULL) ON COMMIT DROP`,
+  `INSERT INTO clone_map SELECT 'section', id, gen_random_uuid() FROM test_section WHERE test_version_id = $1`,
+  `INSERT INTO clone_map SELECT 'stimulus', id, gen_random_uuid() FROM stimulus WHERE test_version_id = $1`,
+  `INSERT INTO clone_map SELECT 'group', id, gen_random_uuid() FROM question_group WHERE test_version_id = $1`,
+  `INSERT INTO clone_map SELECT 'question', id, gen_random_uuid() FROM question WHERE test_version_id = $1`,
+  `INSERT INTO test_section (id, test_version_id, ordinal, title, type, duration_seconds, navigation,
+                            allow_answer_change, default_max_plays, default_allow_pause, default_allow_seek)
+   SELECT m.new_id, $2::uuid, s.ordinal, s.title, s.type, s.duration_seconds, s.navigation,
+          s.allow_answer_change, s.default_max_plays, s.default_allow_pause, s.default_allow_seek
+     FROM test_section s JOIN clone_map m ON m.kind = 'section' AND m.old_id = s.id
+    WHERE s.test_version_id = $1`,
+  `INSERT INTO section_instruction (test_section_id, ordinal, text)
+   SELECT m.new_id, i.ordinal, i.text
+     FROM section_instruction i JOIN clone_map m ON m.kind = 'section' AND m.old_id = i.test_section_id`,
+  `INSERT INTO stimulus (id, test_version_id, type, title, body_text, media_asset_id, image_svg,
+                         max_plays, allow_pause, allow_seek)
+   SELECT m.new_id, $2::uuid, st.type, st.title, st.body_text, st.media_asset_id, st.image_svg,
+          st.max_plays, st.allow_pause, st.allow_seek
+     FROM stimulus st JOIN clone_map m ON m.kind = 'stimulus' AND m.old_id = st.id
+    WHERE st.test_version_id = $1`,
+  `INSERT INTO question_group (id, test_version_id, test_section_id, stimulus_id, ordinal)
+   SELECT gm.new_id, $2::uuid, sm.new_id, stm.new_id, g.ordinal
+     FROM question_group g
+     JOIN clone_map gm ON gm.kind = 'group' AND gm.old_id = g.id
+     JOIN clone_map sm ON sm.kind = 'section' AND sm.old_id = g.test_section_id
+LEFT JOIN clone_map stm ON stm.kind = 'stimulus' AND stm.old_id = g.stimulus_id
+    WHERE g.test_version_id = $1`,
+  `INSERT INTO question (id, test_version_id, question_group_id, question_key, ordinal, prompt,
+                         type, points, prompt_blocks, figure)
+   SELECT qm.new_id, $2::uuid, gm.new_id, q.question_key, q.ordinal, q.prompt, q.type, q.points,
+          q.prompt_blocks, q.figure
+     FROM question q
+     JOIN clone_map qm ON qm.kind = 'question' AND qm.old_id = q.id
+     JOIN clone_map gm ON gm.kind = 'group' AND gm.old_id = q.question_group_id
+    WHERE q.test_version_id = $1`,
+  `INSERT INTO choice (question_id, ordinal, label, is_correct, image_svg, label_blocks)
+   SELECT m.new_id, c.ordinal, c.label, c.is_correct, c.image_svg, c.label_blocks
+     FROM choice c JOIN clone_map m ON m.kind = 'question' AND m.old_id = c.question_id`,
+  `INSERT INTO question_tag (question_id, ordinal, tag)
+   SELECT m.new_id, t.ordinal, t.tag
+     FROM question_tag t JOIN clone_map m ON m.kind = 'question' AND m.old_id = t.question_id`,
+  `INSERT INTO question_math (question_id, source_candidate_id, canonical_spec, answer_spec,
+                             solution_blocks, after_test_solution_hash, verification_version, content_hash)
+   SELECT m.new_id, qm.source_candidate_id, qm.canonical_spec, qm.answer_spec,
+          qm.solution_blocks, qm.after_test_solution_hash, qm.verification_version, qm.content_hash
+     FROM question_math qm JOIN clone_map m ON m.kind = 'question' AND m.old_id = qm.question_id`,
+]
+
+function cloneParams(statement: string, fromVersionId: string, versionId: string): string[] {
+  if (statement.includes("$2")) {
+    return [fromVersionId, versionId]
+  }
+
+  return statement.includes("$1") ? [fromVersionId] : []
+}
+
+/**
+ * Opens a new draft as a copy of the published version. Lock order is the
+ * global one: the version rows first (ORDER BY id), the test row last. Two
+ * concurrent revisions queue on the version rows; the second then sees the
+ * first one's draft and gets DraftExistsError (the one-draft unique index is
+ * the backstop).
+ */
+export function reviseQuiz(
+  pool: pg.Pool,
+  input: { testId: string; actor: AuditActor },
+): Promise<{ testId: string; versionId: string; version: number; revision: 1 }> {
+  return withTransaction(pool, async (tx) => {
+    const exists = await tx.query(`SELECT 1 FROM test WHERE id = $1`, [input.testId])
+
+    if (exists.rows.length === 0) {
+      throw new QuizNotFoundError(input.testId)
+    }
+
+    const versions = await tx.query<{ published_at: Date | null }>(
+      `SELECT published_at FROM test_version WHERE test_id = $1 ORDER BY id FOR UPDATE`,
+      [input.testId],
+    )
+
+    if (!versions.rows.some((v) => v.published_at !== null)) {
+      throw new NoPublishedVersionError(input.testId)
+    }
+
+    if (versions.rows.some((v) => v.published_at === null)) {
+      throw new DraftExistsError(input.testId)
+    }
+
+    const test = await tx.query<{ current_version_id: string | null }>(
+      `SELECT current_version_id FROM test WHERE id = $1 FOR UPDATE`,
+      [input.testId],
+    )
+    const fromVersionId = test.rows[0]?.current_version_id ?? null
+
+    if (fromVersionId === null) {
+      throw new NoPublishedVersionError(input.testId)
+    }
+
+    const created = await tx
+      .query<{ id: string; version: number }>(
+        `INSERT INTO test_version (test_id, version, title, level, duration_seconds)
+         SELECT test_id, (SELECT max(version) + 1 FROM test_version WHERE test_id = $2),
+                title, level, duration_seconds
+           FROM test_version WHERE id = $1
+         RETURNING id, version`,
+        [fromVersionId, input.testId],
+      )
+      .catch((error: unknown) => {
+        throw isOneDraftViolation(error) ? new DraftExistsError(input.testId) : error
+      })
+    const [{ id: versionId, version }] = created.rows
+
+    for (const statement of CLONE_SQL) {
+      // Each statement reads the id map the previous ones filled: strictly in order.
+      // eslint-disable-next-line no-await-in-loop
+      await tx.query(statement, cloneParams(statement, fromVersionId, versionId))
+    }
+
+    await tx.query(`UPDATE test SET updated_at = now() WHERE id = $1`, [input.testId])
+    await insertAdminAudit(tx, input.actor, {
+      action: "draft_revised",
+      resourceType: "test_version",
+      resourceId: versionId,
+      metadata: { testId: input.testId, fromVersionId, version },
+    })
+
+    return { testId: input.testId, versionId, version, revision: 1 as const }
   })
 }

@@ -154,5 +154,6 @@ export {
   deleteDraft,
   deleteNeverPublishedQuiz,
   removeVersionRows,
+  reviseQuiz,
   setQuizArchived,
 } from "./repositories/quiz-lifecycle.repository.js"

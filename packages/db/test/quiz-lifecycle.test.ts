@@ -13,7 +13,9 @@ import {
   patchDraftQuestion,
   PublishedVersionMutationError,
   QuizNotFoundError,
+  NoPublishedVersionError,
   QuizPublishedError,
+  reviseQuiz,
   setQuizArchived,
   SlugTakenError,
 } from "../src/admin.js"
@@ -346,6 +348,144 @@ describe("create, archive, delete", () => {
       expect(rest).toEqual([])
       expect(audit).toMatchObject({ action: "draft_deleted", resource_type: "test", resource_id: first.testId, admin_subject: ACTOR.subject })
       expect(audit.metadata).toMatchObject({ version: 2, releasedCandidates: 1, clientId: ACTOR.clientId })
+    })
+  }, 120_000)
+})
+
+describe("revise by cloning", () => {
+  async function publishedWithSolution(pool: pg.Pool) {
+    const doc = simpleDoc(undefined, 2)
+    const { testId, versionId } = await importDraft(pool, doc)
+    const { questionIds } = await idsOf(pool, versionId)
+    const solution = '[{"kind":"text","value":"Because"}]'
+
+    await pool.query(`UPDATE question SET figure = '{"kind":"rect","w":8,"h":5}' WHERE id = $1`, [questionIds[1]])
+    await pool.query(
+      `INSERT INTO question_math (question_id, canonical_spec, answer_spec, solution_blocks, verification_version, content_hash, after_test_solution_hash)
+       SELECT q.id, '{"a":1}', '{}', $2::jsonb, 'v1', 'h', math_question_solution_hash(q, $2::jsonb)
+         FROM question q WHERE q.id = $1`,
+      [questionIds[0], solution],
+    )
+    await publish(pool, testId)
+
+    return { testId, versionId, questionIds }
+  }
+
+  it("copies every row, keeps question keys and worked solutions, and leaves the published version alone", async () => {
+    await withDatabase(async (pool) => {
+      const old = await publishedWithSolution(pool)
+      const before = await loadVersionDetail(pool, old.versionId)
+      const revised = await reviseQuiz(pool, { testId: old.testId, actor: ACTOR })
+
+      expect(revised).toMatchObject({ testId: old.testId, version: 2, revision: 1 })
+
+      const after = await loadVersionDetail(pool, revised.versionId)
+
+      expect(after).toMatchObject({ published: false, revision: 1, title: before!.title, level: before!.level, durationSeconds: before!.durationSeconds })
+      const strip = (d: typeof before) =>
+        d!.sections.map((s) => ({
+          ...s, id: undefined,
+          groups: s.groups.map((g) => ({
+            ...g, id: undefined, stimulus: g.stimulus && { ...g.stimulus, id: undefined },
+            questions: g.questions.map((q) => ({ ...q, id: undefined, choices: q.choices.map((c) => ({ ...c, id: undefined })) })),
+          })),
+        }))
+
+      expect(strip(after)).toEqual(strip(before))
+      expect(after!.sections[0].groups[0].questions.map((q) => q.id)).not.toContain(old.questionIds[0])
+      expect(after!.sections[0].groups[0].questions[0]).toMatchObject({ locked: true, questionKey: "q1" })
+      expect(after!.sections[0].groups[0].questions[1].figure).toEqual({ kind: "rect", w: 8, h: 5 })
+
+      const hash = await pool.query<{ ok: boolean }>(
+        `SELECT math_question_solution_hash(q, qm.solution_blocks) = qm.after_test_solution_hash AS ok
+           FROM question_math qm JOIN question q ON q.id = qm.question_id WHERE q.test_version_id = $1`,
+        [revised.versionId],
+      )
+      expect(hash.rows).toEqual([{ ok: true }])
+
+      await expect(
+        pool.query(`UPDATE question SET prompt = 'changed' WHERE id = $1`, [old.questionIds[0]]),
+      ).rejects.toThrow(/immutable/)
+      expect((await pool.query<{ current_version_id: string }>(`SELECT current_version_id FROM test WHERE id = $1`, [old.testId])).rows[0].current_version_id).toBe(old.versionId)
+      expect((await audits(pool)).at(-1)).toMatchObject({ action: "draft_revised", metadata: { fromVersionId: old.versionId, version: 2, clientId: ACTOR.clientId } })
+    })
+  }, 120_000)
+
+  it("a second revise is draft_exists, a never-published quiz is no_published_version", async () => {
+    await withDatabase(async (pool) => {
+      const old = await publishedWithSolution(pool)
+
+      await reviseQuiz(pool, { testId: old.testId, actor: ACTOR })
+      await expect(reviseQuiz(pool, { testId: old.testId, actor: ACTOR })).rejects.toBeInstanceOf(DraftExistsError)
+
+      const fresh = await importDraft(pool)
+
+      await expect(reviseQuiz(pool, { testId: fresh.testId, actor: ACTOR })).rejects.toBeInstanceOf(NoPublishedVersionError)
+      await expect(
+        reviseQuiz(pool, { testId: "00000000-0000-4000-8000-000000000000", actor: ACTOR }),
+      ).rejects.toBeInstanceOf(QuizNotFoundError)
+    })
+  }, 120_000)
+
+  it("two concurrent revises produce one draft; the loser is draft_exists and writes no audit", async () => {
+    await withDatabase(async (pool) => {
+      const old = await publishedWithSolution(pool)
+      const results = await Promise.allSettled([
+        reviseQuiz(pool, { testId: old.testId, actor: ACTOR }),
+        reviseQuiz(pool, { testId: old.testId, actor: ACTOR }),
+      ])
+      const lost = results.filter((r): r is PromiseRejectedResult => r.status === "rejected")
+
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1)
+      expect(lost).toHaveLength(1)
+      expect(lost[0].reason).toBeInstanceOf(DraftExistsError)
+      expect((await pool.query(`SELECT version FROM test_version WHERE test_id = $1 ORDER BY version`, [old.testId])).rows).toEqual([{ version: 1 }, { version: 2 }])
+      expect((await audits(pool)).filter((a) => a.action === "draft_revised")).toHaveLength(1)
+    })
+  }, 120_000)
+
+  it("keeps a stimulus media link and every ordinal when cloning", async () => {
+    await withDatabase(async (pool) => {
+      const { testId, versionId } = await importDraft(pool, simpleDoc(undefined, 3))
+      const asset = await pool.query<{ id: string }>(
+        `INSERT INTO media_asset (kind, filename, mime_type, byte_size, checksum)
+         VALUES ('audio', 'clone.mp3', 'audio/mpeg', 10, 'sum') RETURNING id`,
+      )
+
+      await pool.query(`UPDATE stimulus SET type = 'audio', body_text = NULL, media_asset_id = $2 WHERE test_version_id = $1`, [versionId, asset.rows[0].id])
+      await pool.query(`UPDATE test_section SET type = 'listening', default_max_plays = 2, default_allow_pause = true, default_allow_seek = false WHERE test_version_id = $1`, [versionId])
+      await publish(pool, testId)
+
+      const revised = await reviseQuiz(pool, { testId, actor: ACTOR })
+      const rows = (id: string) =>
+        pool.query<{ media_asset_id: string | null }>(
+          `SELECT s.ordinal AS s, g.ordinal AS g, q.ordinal AS q, q.question_key, st.media_asset_id, st.max_plays
+             FROM question q
+             JOIN question_group g ON g.id = q.question_group_id
+             JOIN test_section s ON s.id = g.test_section_id
+        LEFT JOIN stimulus st ON st.id = g.stimulus_id
+            WHERE q.test_version_id = $1 ORDER BY q.ordinal`,
+          [id],
+        )
+
+      expect((await rows(revised.versionId)).rows).toEqual((await rows(versionId)).rows)
+      expect((await rows(revised.versionId)).rows[0].media_asset_id).toBe(asset.rows[0].id)
+    })
+  }, 120_000)
+
+  it("deleting the revised draft releases its candidates and keeps the published version", async () => {
+    await withDatabase(async (pool) => {
+      const old = await publishedWithSolution(pool)
+      const revised = await reviseQuiz(pool, { testId: old.testId, actor: ACTOR })
+      const candidateId = await candidateFor(pool, revised.versionId)
+
+      await expect(deleteDraft(pool, { testId: old.testId, revision: 5, actor: ACTOR })).rejects.toBeInstanceOf(DraftChangedError)
+      expect(await deleteDraft(pool, { testId: old.testId, revision: 1, actor: ACTOR })).toEqual({
+        testId: old.testId, deletedVersion: 2, releasedCandidates: 1,
+      })
+      expect((await pool.query(`SELECT version FROM test_version WHERE test_id = $1`, [old.testId])).rows).toEqual([{ version: 1 }])
+      expect((await pool.query<{ test_version_id: string | null }>(`SELECT test_version_id FROM ai_generation_candidate WHERE id = $1`, [candidateId])).rows[0].test_version_id).toBeNull()
+      expect((await loadVersionDetail(pool, old.versionId))?.sections[0].groups[0].questions).toHaveLength(2)
     })
   }, 120_000)
 })

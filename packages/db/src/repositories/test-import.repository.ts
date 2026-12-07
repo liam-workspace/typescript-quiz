@@ -55,7 +55,7 @@ export function importTestDocument(
 }
 
 /** A concurrent writer committed a draft between our check and our insert. */
-function isOneDraftViolation(error: unknown): boolean {
+export function isOneDraftViolation(error: unknown): boolean {
   const { code, constraint } = error as { code?: string; constraint?: string }
 
   return code === "23505" && constraint === "test_version_one_draft"

@@ -9,11 +9,11 @@ import {
   DraftExistsError,
   DraftVersionNotFoundError,
   importTestDocument,
+  NoPublishedVersionError,
   OnlyVersionError,
   patchDraftQuestion,
   PublishedVersionMutationError,
   QuizNotFoundError,
-  NoPublishedVersionError,
   QuizPublishedError,
   reviseQuiz,
   setQuizArchived,
@@ -353,22 +353,66 @@ describe("create, archive, delete", () => {
 })
 
 describe("revise by cloning", () => {
+  const TREE_SQL: Record<string, string> = {
+    sections: `SELECT to_jsonb(t) - 'id' - 'test_version_id' AS r FROM test_section t WHERE t.test_version_id = $1 ORDER BY t.ordinal`,
+    instructions: `SELECT to_jsonb(i) - 'test_section_id' AS r FROM section_instruction i JOIN test_section s ON s.id = i.test_section_id WHERE s.test_version_id = $1 ORDER BY s.ordinal, i.ordinal`,
+    stimuli: `SELECT to_jsonb(t) - 'id' - 'test_version_id' AS r FROM stimulus t WHERE t.test_version_id = $1 ORDER BY t.title, t.type`,
+    groups: `SELECT to_jsonb(g) - 'id' - 'test_version_id' - 'test_section_id' - 'stimulus_id' AS r FROM question_group g JOIN test_section s ON s.id = g.test_section_id WHERE g.test_version_id = $1 ORDER BY s.ordinal, g.ordinal`,
+    questions: `SELECT to_jsonb(q) - 'id' - 'test_version_id' - 'question_group_id' AS r FROM question q WHERE q.test_version_id = $1 ORDER BY q.ordinal`,
+    choices: `SELECT to_jsonb(c) - 'id' - 'question_id' AS r FROM choice c JOIN question q ON q.id = c.question_id WHERE q.test_version_id = $1 ORDER BY q.ordinal, c.ordinal`,
+    tags: `SELECT to_jsonb(t) - 'question_id' AS r FROM question_tag t JOIN question q ON q.id = t.question_id WHERE q.test_version_id = $1 ORDER BY q.ordinal, t.ordinal`,
+    math: `SELECT to_jsonb(m) - 'question_id' AS r FROM question_math m JOIN question q ON q.id = m.question_id WHERE q.test_version_id = $1 ORDER BY q.ordinal`,
+  }
+
+  /** Every column except row ids and foreign keys, so a column the clone drops shows up as a diff. */
+  async function tree(pool: pg.Pool, versionId: string) {
+    const out: Record<string, unknown[]> = {}
+
+    for (const [name, sql] of Object.entries(TREE_SQL)) {
+      // eslint-disable-next-line no-await-in-loop
+      out[name] = (await pool.query<{ r: unknown }>(sql, [versionId])).rows.map((row) => row.r)
+    }
+
+    return out
+  }
+
+  /** Publishes a quiz in which every nullable cloned column holds a value. */
   async function publishedWithSolution(pool: pg.Pool) {
     const doc = simpleDoc(undefined, 2)
     const { testId, versionId } = await importDraft(pool, doc)
-    const { questionIds } = await idsOf(pool, versionId)
+    const { questionIds, sectionIds } = await idsOf(pool, versionId)
     const solution = '[{"kind":"text","value":"Because"}]'
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>'
+    const asset = await pool.query<{ id: string }>(
+      `INSERT INTO media_asset (kind, filename, mime_type, byte_size, checksum)
+       VALUES ('audio', 'clone.mp3', 'audio/mpeg', 10, 'sum') RETURNING id`,
+    )
+    const candidateId = await candidateFor(pool, versionId)
 
     await pool.query(`UPDATE question SET figure = '{"kind":"rect","w":8,"h":5}' WHERE id = $1`, [questionIds[1]])
+    await pool.query(`UPDATE question SET prompt_blocks = '[{"kind":"text","value":"Blocks"}]'::jsonb`)
+    await pool.query(`UPDATE choice SET label_blocks = '[{"kind":"text","value":"Lbl"}]'::jsonb, image_svg = $1`, [svg])
     await pool.query(
-      `INSERT INTO question_math (question_id, canonical_spec, answer_spec, solution_blocks, verification_version, content_hash, after_test_solution_hash)
-       SELECT q.id, '{"a":1}', '{}', $2::jsonb, 'v1', 'h', math_question_solution_hash(q, $2::jsonb)
+      `UPDATE stimulus SET type = 'audio', media_asset_id = $2, image_svg = $3,
+              max_plays = 1, allow_pause = false, allow_seek = false WHERE test_version_id = $1`,
+      [versionId, asset.rows[0].id, svg],
+    )
+    await pool.query(
+      `UPDATE test_section SET type = 'listening', default_max_plays = 2, default_allow_pause = true, default_allow_seek = false
+        WHERE test_version_id = $1`,
+      [versionId],
+    )
+    await pool.query(`INSERT INTO section_instruction (test_section_id, ordinal, text) VALUES ($1, 2, 'Second instruction')`, [sectionIds[0]])
+    await pool.query(`INSERT INTO question_tag (question_id, ordinal, tag) SELECT id, 2, 'tag-b' FROM question WHERE test_version_id = $1`, [versionId])
+    await pool.query(
+      `INSERT INTO question_math (question_id, source_candidate_id, canonical_spec, answer_spec, solution_blocks, verification_version, content_hash, after_test_solution_hash)
+       SELECT q.id, $3, '{"a":1}', '{}', $2::jsonb, 'v1', 'h', math_question_solution_hash(q, $2::jsonb)
          FROM question q WHERE q.id = $1`,
-      [questionIds[0], solution],
+      [questionIds[0], solution, candidateId],
     )
     await publish(pool, testId)
 
-    return { testId, versionId, questionIds }
+    return { testId, versionId, questionIds, assetId: asset.rows[0].id }
   }
 
   it("copies every row, keeps question keys and worked solutions, and leaves the published version alone", async () => {
@@ -392,6 +436,7 @@ describe("revise by cloning", () => {
         }))
 
       expect(strip(after)).toEqual(strip(before))
+      expect(await tree(pool, revised.versionId)).toEqual(await tree(pool, old.versionId))
       expect(after!.sections[0].groups[0].questions.map((q) => q.id)).not.toContain(old.questionIds[0])
       expect(after!.sections[0].groups[0].questions[0]).toMatchObject({ locked: true, questionKey: "q1" })
       expect(after!.sections[0].groups[0].questions[1].figure).toEqual({ kind: "rect", w: 8, h: 5 })
@@ -444,32 +489,52 @@ describe("revise by cloning", () => {
     })
   }, 120_000)
 
-  it("keeps a stimulus media link and every ordinal when cloning", async () => {
+  it("keeps every nullable column, the media link, two tags and two instructions", async () => {
     await withDatabase(async (pool) => {
-      const { testId, versionId } = await importDraft(pool, simpleDoc(undefined, 3))
-      const asset = await pool.query<{ id: string }>(
-        `INSERT INTO media_asset (kind, filename, mime_type, byte_size, checksum)
-         VALUES ('audio', 'clone.mp3', 'audio/mpeg', 10, 'sum') RETURNING id`,
-      )
+      const old = await publishedWithSolution(pool)
+      const revised = await reviseQuiz(pool, { testId: old.testId, actor: ACTOR })
+      const cloned = await tree(pool, revised.versionId)
 
-      await pool.query(`UPDATE stimulus SET type = 'audio', body_text = NULL, media_asset_id = $2 WHERE test_version_id = $1`, [versionId, asset.rows[0].id])
-      await pool.query(`UPDATE test_section SET type = 'listening', default_max_plays = 2, default_allow_pause = true, default_allow_seek = false WHERE test_version_id = $1`, [versionId])
-      await publish(pool, testId)
+      expect(cloned).toEqual(await tree(pool, old.versionId))
+      expect(cloned.instructions).toHaveLength(2)
+      expect(cloned.tags).toHaveLength(4)
+      expect(cloned.stimuli[0]).toMatchObject({ media_asset_id: old.assetId, max_plays: 1, allow_pause: false, allow_seek: false })
+      expect(cloned.sections[0]).toMatchObject({ default_max_plays: 2, default_allow_pause: true, default_allow_seek: false })
+      expect((cloned.math[0] as { source_candidate_id: string | null }).source_candidate_id).not.toBeNull()
+      expect(cloned.questions[0]).toMatchObject({ prompt_blocks: [{ kind: "text", value: "Blocks" }] })
+      expect(cloned.choices[0]).toMatchObject({ label_blocks: [{ kind: "text", value: "Lbl" }] })
+      expect((cloned.choices[0] as { image_svg: string | null }).image_svg).toContain("<svg")
+    })
+  }, 120_000)
 
-      const revised = await reviseQuiz(pool, { testId, actor: ACTOR })
-      const rows = (id: string) =>
-        pool.query<{ media_asset_id: string | null }>(
-          `SELECT s.ordinal AS s, g.ordinal AS g, q.ordinal AS q, q.question_key, st.media_asset_id, st.max_plays
-             FROM question q
-             JOIN question_group g ON g.id = q.question_group_id
-             JOIN test_section s ON s.id = g.test_section_id
-        LEFT JOIN stimulus st ON st.id = g.stimulus_id
-            WHERE q.test_version_id = $1 ORDER BY q.ordinal`,
-          [id],
+  it("a competing uncommitted draft makes the backstop map to draft_exists", async () => {
+    await withDatabase(async (pool) => {
+      const old = await publishedWithSolution(pool)
+      const rival = await pool.connect()
+
+      try {
+        await rival.query("BEGIN")
+        await rival.query(
+          `INSERT INTO test_version (test_id, version, title, duration_seconds) VALUES ($1, 2, 'Rival', 60)`,
+          [old.testId],
         )
 
-      expect((await rows(revised.versionId)).rows).toEqual((await rows(versionId)).rows)
-      expect((await rows(revised.versionId)).rows[0].media_asset_id).toBe(asset.rows[0].id)
+        const revising = reviseQuiz(pool, { testId: old.testId, actor: ACTOR }).then(
+          () => "revised",
+          (error: unknown) => error,
+        )
+
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 500)
+        })
+        await rival.query("COMMIT")
+
+        expect(await revising).toBeInstanceOf(DraftExistsError)
+      } finally {
+        rival.release()
+      }
+
+      expect((await pool.query(`SELECT version FROM test_version WHERE test_id = $1 ORDER BY version`, [old.testId])).rows).toEqual([{ version: 1 }, { version: 2 }])
     })
   }, 120_000)
 

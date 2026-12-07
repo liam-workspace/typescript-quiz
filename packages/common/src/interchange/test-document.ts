@@ -66,7 +66,7 @@ const SVG_TAG_PATTERN = /<\/?([a-zA-Z][\w-]*)/gu
 const SVG_ATTR_PATTERN =
   /([a-zA-Z_:][-\w:.]*)\s*=\s*("[^"]*"|'[^']*'|[^\s"'=<>`]+)/gu
 
-function isSafeInlineSvg(svg: string): boolean {
+export function isSafeInlineSvg(svg: string): boolean {
   if (/<!|<\?/u.test(svg)) {
     return false
   }

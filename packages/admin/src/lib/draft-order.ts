@@ -24,7 +24,7 @@ export function findNode(detail: VersionDetail, ref: NodeRef): FoundNode | null 
     }
 
     for (const group of section.groups) {
-      if (ref.kind === "g" && group.id === ref.id) {
+      if ((ref.kind === "g" || ref.kind === "nq") && group.id === ref.id) {
         return { section, group }
       }
 

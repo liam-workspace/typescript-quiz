@@ -1,6 +1,7 @@
 import type { VersionDetail } from "@pp/common"
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
 import { useEffect, useRef, useState, type JSX } from "react"
+import { flushSync } from "react-dom"
 import { ConfirmDialog } from "../components/ConfirmDialog.js"
 import { ConflictBanner } from "../components/ConflictBanner.js"
 import { Icon } from "../components/Icon.js"
@@ -147,7 +148,15 @@ export function DraftEditorScreen({
       if (made) {
         onNode({ kind: "g", id: made.id })
       }
+    } else {
+      onNode({ kind: "nq", id: parentId })
     }
+  }
+
+  // What an editor does after finishing (add, remove) leaves nothing unsaved behind it.
+  const afterAction = (ref: NodeRef | null): void => {
+    flushSync(() => setDirty(false))
+    onNode(ref)
   }
 
   const status = `Draft v${String(detail.version)} · revision ${String(detail.revision)} · ${dirty ? "unsaved changes" : "saved"}`
@@ -186,13 +195,13 @@ export function DraftEditorScreen({
                 onLoadLatest={() => void loadLatest()}
               />
             ) : null}
-            {editor.error ? (
+            {editor.error && node?.kind !== "q" && node?.kind !== "nq" ? (
               <p className="notice bad" role="alert">
                 <Icon name="alert" />
                 {editor.error}
               </p>
             ) : null}
-            <NodeEditor key={loads} editor={editor} node={node} onDirty={setDirty} onNode={onNode} />
+            <NodeEditor key={loads} editor={editor} node={node} onDirty={setDirty} onNode={afterAction} />
           </div>
         </section>
       </div>

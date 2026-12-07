@@ -1,5 +1,6 @@
 import "katex/dist/katex.min.css"
 import { renderInlineHtml } from "../lib/formula.js"
+import { isSafeChoiceSvg } from "../lib/safe-svg.js"
 import { FigureView } from "./FigureView.js"
 
 export interface PreviewStimulus {
@@ -12,7 +13,10 @@ export interface LearnerPreviewProps {
   readonly prompt: string
   readonly type: "single_choice" | "multi_choice"
   readonly figure: unknown
-  readonly choices: ReadonlyArray<{ readonly text: string }>
+  readonly choices: ReadonlyArray<{
+    readonly text: string
+    readonly imageSvg?: string | null
+  }>
   readonly stimulus?: PreviewStimulus
 }
 
@@ -35,6 +39,27 @@ function Rich({
       // KaTeX output with trust disabled, or escaped text.
       // eslint-disable-next-line react/no-danger
       dangerouslySetInnerHTML={{ __html: out.html }}
+    />
+  )
+}
+
+/** A choice's picture, drawn only after the server's SVG allowlist accepts it. */
+function ChoicePicture({ svg }: { readonly svg: string }) {
+  if (!isSafeChoiceSvg(svg)) {
+    return (
+      <span className="err">
+        The picture on this choice cannot be shown because it is not a safe SVG.
+      </span>
+    )
+  }
+
+  return (
+    <span
+      aria-hidden="true"
+      className="choice-image"
+      // Checked above against the allowlist the server enforces.
+      // eslint-disable-next-line react/no-danger
+      dangerouslySetInnerHTML={{ __html: svg }}
     />
   )
 }
@@ -71,6 +96,7 @@ export function LearnerPreview({
       {choices.map((choice, index) => (
         <div className="lchoice" key={index}>
           <b>{"ABCDEFGH"[index] ?? index + 1}</b>
+          {choice.imageSvg ? <ChoicePicture svg={choice.imageSvg} /> : null}
           <Rich source={choice.text} className="break" />
         </div>
       ))}

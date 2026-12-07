@@ -19,6 +19,7 @@ import { FileInterceptor } from "@nestjs/platform-express"
 import type {
   AdminAttemptDetail,
   AdminLearnerPage,
+  AdminMediaPage,
   AdminOverview,
   AdminQuestion,
   AdminQuestionPage,
@@ -27,6 +28,8 @@ import type {
   AdminTestDetail,
   AdminTestPage,
   TestDocument,
+  UploadTicketCreated,
+  UploadTicketStatus,
 } from "@pp/common"
 import type { AuditActor } from "@pp/db/admin"
 import { AdminGuard } from "../auth/admin.guard.js"
@@ -39,6 +42,8 @@ import {
   type PublishResult,
   type UploadMediaResult,
 } from "./admin.service.js"
+import { MediaLibraryService } from "./media-library.service.js"
+import { MediaUploadService, type TicketUploadResult } from "./media-upload.service.js"
 import { MulterPayloadTooLargeFilter } from "./multer-payload-too-large.filter.js"
 
 export interface AdminRequest { claims: JwtClaims & { sub: string } }
@@ -185,16 +190,49 @@ export class AdminController {
 @UseGuards(JwksGuard, AdminGuard)
 @UseFilters(ProblemExceptionFilter, MulterPayloadTooLargeFilter)
 export class AdminMediaController {
-  constructor(private readonly admin: AdminService) {}
+  constructor(
+    private readonly admin: AdminService,
+    private readonly library: MediaLibraryService,
+    private readonly tickets: MediaUploadService,
+  ) {}
+
+  @Get()
+  list(@Query() query: Record<string, unknown>): Promise<AdminMediaPage> {
+    return this.library.list(query)
+  }
+
+  @Post("upload-tickets")
+  @HttpCode(201)
+  createTicket(
+    @Body() body: unknown,
+    @Req() request: AdminRequest,
+  ): Promise<UploadTicketCreated> {
+    return this.library.createTicket(body, actorOf(request))
+  }
+
+  @Get("upload-tickets/:ticketId")
+  ticket(@Param("ticketId") ticketId: string): Promise<UploadTicketStatus> {
+    return this.library.ticket(ticketId)
+  }
+
+  @Get(":id/preview-url")
+  preview(@Param("id") id: string): Promise<{ url: string; expiresAt: string }> {
+    return this.library.previewUrl(id)
+  }
 
   @Post()
   @HttpCode(201)
   @UseInterceptors(FileInterceptor("file"))
   upload(
     @Body("kind") kind: unknown,
+    @Body("ticketId") ticketId: unknown,
     @UploadedFile() file: MulterFile | undefined,
     @Req() request: AdminRequest,
-  ): Promise<UploadMediaResult> {
-    return this.admin.uploadMedia(kind, file, actorOf(request))
+  ): Promise<UploadMediaResult | TicketUploadResult> {
+    const actor = actorOf(request)
+
+    return typeof ticketId === "string" && ticketId !== ""
+      ? this.tickets.redeem({ ticketId, file, actor, requireSubject: actor.subject })
+      : this.admin.uploadMedia(kind, file, actor)
   }
 }

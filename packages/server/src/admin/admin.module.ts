@@ -9,6 +9,10 @@ import {
 import { loadServerConfig } from "../config.js"
 import { AdminController, AdminMediaController } from "./admin.controller.js"
 import { AdminService } from "./admin.service.js"
+import { MediaLibraryService } from "./media-library.service.js"
+import { MediaUploadController } from "./media-upload.controller.js"
+import { MediaUploadService } from "./media-upload.service.js"
+import { UploadTicketGuard } from "../auth/upload-ticket.guard.js"
 import { DraftsController } from "./drafts.controller.js"
 import { DraftsService } from "./drafts.service.js"
 
@@ -41,12 +45,16 @@ import { DraftsService } from "./drafts.service.js"
   controllers: [
     AdminController,
     AdminMediaController,
+    MediaUploadController,
     DraftsController,
     MathGenerationController,
   ],
   providers: [
     AdminService,
     DraftsService,
+    MediaLibraryService,
+    MediaUploadService,
+    UploadTicketGuard,
     MathGenerationService,
     { provide: MATH_WORDING_PROVIDER, useValue: templateWordingProvider },
   ],

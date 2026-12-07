@@ -143,7 +143,16 @@ export async function loadUploadTicket(
   return { ticket, media: media.rows.length === 0 ? null : toMedia(media.rows[0]) }
 }
 
+export const TICKET_LOCK_WAIT_MS = 3_000
+
+/**
+ * A redeemer queued behind another holds a pool connection while it waits.
+ * Bounding the wait (SQLSTATE 55P03 when it runs out) keeps a stuck holder from
+ * pinning the small job pool; the caller maps it to a retryable 503.
+ */
 async function lockPendingTicket(tx: PgQueryable, id: string, now: Date): Promise<UploadTicketRow> {
+  await tx.query(`SELECT set_config('lock_timeout', $1, true)`, [`${TICKET_LOCK_WAIT_MS}ms`])
+
   const found = await tx.query<TicketDbRow>(
     `SELECT ${COLUMNS} FROM media_upload_ticket WHERE id = $1 FOR UPDATE`,
     [id],

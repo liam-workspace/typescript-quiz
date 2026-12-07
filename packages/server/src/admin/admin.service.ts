@@ -1,6 +1,4 @@
-import { createHash } from "node:crypto"
-import { mkdir, writeFile } from "node:fs/promises"
-import { resolve, sep } from "node:path"
+import { resolve } from "node:path"
 import { withTransaction, type PgPool } from "@liam-workspace/node-postgres"
 import { HttpStatus, Inject, Injectable } from "@nestjs/common"
 import {
@@ -48,7 +46,14 @@ import {
 import { ProblemException } from "../attempts/problem.exception.js"
 import { CLOCK, JOB_POOL, REQUEST_POOL } from "../database/tokens.js"
 import { loadServerConfig } from "../config.js"
-import { mapErrors, parseBody, toProblem } from "./draft-problems.js"
+import { mapErrors, parseBody, toProblem, UUID_PATTERN } from "./draft-problems.js"
+import {
+  EXTENSION_BY_MIME,
+  checksumOf,
+  cleanOriginalName,
+  storedNameFor,
+  writeMediaFile,
+} from "../media/media-files.js"
 
 const mathImportText = z
   .string()
@@ -91,6 +96,7 @@ export interface UploadMediaResult {
   mimeType: string
   byteSize: number
   checksum: string
+  originalName: string | null
 }
 
 /**
@@ -104,43 +110,6 @@ export interface MulterFile {
   originalname: string
   mimetype: string
   buffer: Buffer
-}
-
-/**
- * One rule set per accepted `media_kind` value, in one object literal so
- * the enum's members are stated exactly once here rather than restated
- * across a kind check, a MIME-prefix check and an extension table: the
- * keys double as the "is this a legal kind" set, and each entry supplies
- * both the accepted MIME prefix and the on-disk extension.
- *
- * The extension is the kind name itself, not sniffed from the upload's
- * MIME subtype -- a `.audio`/`.image` file on disk never claims a format
- * more specific than what this route actually validated. Nothing
- * downstream needs a real extension either: `/media` (plan 3) pins its
- * served Content-Type from `kind`, never from the filename or the
- * upload's declared MIME type.
- */
-/**
- * The inverse of `media.controller.ts`'s MIME_TYPES, and it has to stay that
- * way: the serving route picks a Content-Type from the stored file's
- * EXTENSION, so an extension it does not know is served as
- * application/octet-stream and an `<audio>` element silently refuses to play
- * it. Storing a placeholder extension (`.audio`, `.image`) produced exactly
- * that -- a file that uploaded fine, served 200, and would not play.
- *
- * Whitelisting here also sharpens the 415: a `mimePrefix` check alone accepts
- * `audio/flac`, which then stores as something unplayable rather than being
- * refused up front.
- */
-const EXTENSION_BY_MIME: Record<
-  string,
-  { kind: MediaKind; extension: string } | undefined
-> = {
-  "audio/mpeg": { kind: "audio", extension: "mp3" },
-  "audio/wav": { kind: "audio", extension: "wav" },
-  "image/png": { kind: "image", extension: "png" },
-  "image/jpeg": { kind: "image", extension: "jpg" },
-  "image/webp": { kind: "image", extension: "webp" },
 }
 
 const MEDIA_KINDS: readonly MediaKind[] = ["audio", "image"]
@@ -183,31 +152,8 @@ function toUploadResult(row: MediaAssetRow): UploadMediaResult {
     mimeType: row.mimeType,
     byteSize: row.byteSize,
     checksum: row.checksum,
+    originalName: row.originalName,
   }
-}
-
-/**
- * The stored path is derived only from the server-generated `id` plus a
- * whitelisted extension -- never from the client-supplied `filename` --
- * so a traversing name (`../../etc/passwd`, an absolute path, a name with
- * a NUL byte) never reaches the filesystem; `filename` is stored as
- * metadata only (media.repository.ts). Resolving and prefix-checking the
- * final path is insurance against a future change to that derivation, not
- * the primary defense.
- */
-async function writeMediaFile(
-  mediaRootResolved: string,
-  storedName: string,
-  buffer: Buffer,
-): Promise<void> {
-  const target = resolve(mediaRootResolved, storedName)
-
-  if (!target.startsWith(mediaRootResolved + sep)) {
-    throw new Error(`resolved media path escaped mediaRoot: ${target}`)
-  }
-
-  await mkdir(mediaRootResolved, { recursive: true })
-  await writeFile(target, buffer)
 }
 
 /**
@@ -230,10 +176,7 @@ function parseVersion(raw: string | undefined): number | undefined {
   return Number.isInteger(value) && value > 0 ? value : UNRESOLVABLE_VERSION
 }
 
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-const pageQueryShape = {
+export const pageQueryShape = {
   limit: z
     .string()
     .regex(/^\d+$/)
@@ -242,6 +185,7 @@ const pageQueryShape = {
     .default(20),
   cursor: adminPaginationSchema.shape.cursor.default(null),
 }
+
 const testQuerySchema = adminTestFilterSchema.extend(pageQueryShape)
 const questionQuerySchema = adminTestFilterSchema
   .pick({ search: true })
@@ -260,7 +204,7 @@ const learnerQuerySchema = adminTestFilterSchema
   .pick({ search: true })
   .extend(pageQueryShape)
 
-function parseAdminQuery<T>(schema: z.ZodType<T>, query: unknown): T {
+export function parseAdminQuery<T>(schema: z.ZodType<T>, query: unknown): T {
   const parsed = schema.safeParse(query)
 
   if (!parsed.success) {
@@ -275,7 +219,7 @@ function parseAdminQuery<T>(schema: z.ZodType<T>, query: unknown): T {
   return parsed.data
 }
 
-async function readAdminPage<T>(read: () => Promise<T>): Promise<T> {
+export async function readAdminPage<T>(read: () => Promise<T>): Promise<T> {
   try {
     return await read()
   } catch (error) {
@@ -566,9 +510,9 @@ export class AdminService {
 
     // Computed server-side. A client-supplied checksum is trusted by
     // nobody -- it is the one thing this route exists to make trustworthy.
-    const checksum = createHash("sha256").update(file.buffer).digest("hex")
+    const checksum = checksumOf(file.buffer)
     const mediaRootResolved = resolve(loadServerConfig().mediaRoot)
-    const storedName = `${checksum}.${rules.extension}`
+    const storedName = storedNameFor(checksum, rules.extension)
 
     try {
       const row = await withTransaction(this.pool, async (tx) => {
@@ -593,6 +537,7 @@ export class AdminService {
             mimeType: file.mimetype,
             byteSize: file.buffer.length,
             checksum,
+            originalName: cleanOriginalName(file.originalname),
           },
           actor,
         )

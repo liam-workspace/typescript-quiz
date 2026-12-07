@@ -10,7 +10,7 @@ const GUARDS_METADATA = "__guards__"
 const PATH_METADATA = "path"
 const METHOD_METADATA = "method"
 
-type Decision = "student" | "admin" | "public" | "none"
+type Decision = "student" | "admin" | "public" | "upload" | "none"
 
 interface RouteDecision {
   route: string
@@ -35,6 +35,10 @@ function guardNames(target: object): string[] {
 }
 
 function decide(guards: string[], isPublic: boolean): Decision {
+  if (guards.includes("UploadTicketGuard")) {
+    return "upload"
+  }
+
   if (guards.includes("AdminGuard")) {
     return "admin"
   }
@@ -119,7 +123,7 @@ describe("route inventory", () => {
   })
 
   it("puts exactly one role guard on a guarded route, behind JwksGuard", () => {
-    for (const route of inventory(app!).filter((r) => r.decision !== "public")) {
+    for (const route of inventory(app!).filter((r) => r.decision !== "public" && r.decision !== "upload")) {
       const roleGuards = route.guards.filter(
         (name) => name === "StudentGuard" || name === "AdminGuard",
       )
@@ -145,5 +149,12 @@ describe("route inventory", () => {
         .map((route) => route.route)
         .sort(),
     ).toEqual(["GET health", "GET media/:filename"])
+  })
+
+  it("lists the one route authenticated by an upload ticket, which has no JwksGuard", () => {
+    const upload = inventory(app!).filter((route) => route.decision === "upload")
+
+    expect(upload.map((route) => route.route)).toEqual(["POST media-uploads"])
+    expect(upload[0].guards).toEqual(["UploadTicketGuard"])
   })
 })

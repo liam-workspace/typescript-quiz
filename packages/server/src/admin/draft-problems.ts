@@ -9,6 +9,7 @@ import {
   DraftVersionNotFoundError,
   InvalidDraftChoicesError,
   InvalidOrderError,
+  MediaAssetVanishedError,
   MathQuestionLockedError,
   MediaNotFoundError,
   NoPublishedVersionError,
@@ -71,8 +72,19 @@ const SIMPLE_PROBLEMS: ReadonlyArray<readonly [ErrorClass, number, string, strin
   [QuizPublishedError, HttpStatus.CONFLICT, "quiz_published", "A published quiz keeps its results. Archive it instead."],
   [MediaNotFoundError, HttpStatus.BAD_REQUEST, "media_not_found", "No media file has this filename."],
   [InvalidDraftChoicesError, HttpStatus.BAD_REQUEST, "invalid_draft_choices", "Each choice id must belong to this question and appear once."],
+  [MediaAssetVanishedError, HttpStatus.SERVICE_UNAVAILABLE, "media_busy", "The media file changed while it was being recorded. Try again."],
   [AmbiguousDraftTextError, HttpStatus.CONFLICT, "ambiguous_draft_text", "Flat editing cannot safely modify rich content with multiple text blocks."],
 ]
+
+const LOCK_NOT_AVAILABLE = "55P03"
+const QUERY_CANCELED = "57014"
+
+/** A statement or lock wait that ran out of time: the work did not happen and may be retried. */
+function isWaitTimeout(error: unknown): boolean {
+  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined
+
+  return code === LOCK_NOT_AVAILABLE || code === QUERY_CANCELED
+}
 
 /** The one place a database error becomes an API problem. Null: not one of ours. */
 export function toProblem(error: unknown): ProblemException | null {
@@ -92,6 +104,10 @@ export function toProblem(error: unknown): ProblemException | null {
 
   if (error instanceof DraftNodeNotFoundError) {
     return notFound(`${error.kind}_not_found`, `No such ${error.kind} exists in this draft.`)
+  }
+
+  if (isWaitTimeout(error)) {
+    return problem(HttpStatus.SERVICE_UNAVAILABLE, "busy_try_again", "The server was busy with this resource. Try again.")
   }
 
   const hit = SIMPLE_PROBLEMS.find(([type]) => error instanceof type)

@@ -6,6 +6,7 @@ import { JournalStore } from "../src/lib/attempt/journal-store.js"
 import {
   createJournalSync,
   MAX_REQUEST_BYTES,
+  postOfflineSync,
   purgeSyncedAttempts,
   type OfflineSyncBody,
   type OfflineSyncResponse,
@@ -590,5 +591,53 @@ describe("purgeSyncedAttempts (sign-out, spec D8)", () => {
     expect(
       (await journal.listAttempts()).map((a) => a.attemptId).sort(),
     ).toEqual(["never-sent", "refused", "unsynced"])
+  })
+})
+
+describe("an error that is not our API's problem document (real apiFetch)", () => {
+  it.each([403, 404, 408])(
+    "keeps the journal retryable on an intermediary's HTML %i",
+    async (status) => {
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockImplementation(() =>
+          Promise.resolve(new Response("<html>blocked</html>", { status })),
+        )
+
+      vi.stubGlobal("fetch", fetchMock)
+
+      const { sync, journal } = await setup(postOfflineSync)
+
+      expect((await sync.syncNow("att-1")).kind).toBe("offline")
+      expect((await journal.getAttempt("att-1"))?.syncError).toBeNull()
+
+      const sent = fetchMock.mock.calls.length
+
+      await sync.syncNow("att-1")
+
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(sent)
+      expect(await journal.pendingCount("att-1")).toBe(3)
+      vi.unstubAllGlobals()
+    },
+  )
+
+  it("still treats a real problem document from the API as a verdict", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockImplementation(() =>
+        Promise.resolve(
+          Response.json(
+            { type: "forbidden", title: "No", status: 403 },
+            { status: 403 },
+          ),
+        ),
+      ),
+    )
+
+    const { sync, journal } = await setup(postOfflineSync)
+
+    expect((await sync.syncNow("att-1")).kind).toBe("terminal")
+    expect((await journal.getAttempt("att-1"))?.syncError).toBe("forbidden")
+    vi.unstubAllGlobals()
   })
 })

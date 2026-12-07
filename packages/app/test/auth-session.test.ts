@@ -135,6 +135,95 @@ describe("session storage", () => {
     })
   })
 
+  describe("a refresh response", () => {
+    function refreshWith(body: Record<string, unknown>): void {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => Promise.resolve(Response.json(body))),
+      )
+    }
+
+    it("without an id token keeps the stored account and signs nobody out", async () => {
+      seedSession("sub-1", { refresh: "r1" })
+      refreshWith({ access_token: tokenFor("sub-1"), refresh_token: "r2" })
+
+      await getAuthClient().refresh()
+
+      expect(hasSession()).toBe(true)
+      expect(tokenStore.get("sub")).toBe("sub-1")
+      expect(tokenStore.get("id_token")).toBe(tokenFor("sub-1"))
+      expect(tokenStore.get("refresh_token")).toBe("r2")
+      expect(sessionSub()).toBe("sub-1")
+    })
+
+    it("without an id token but with an access token of another account replaces everything", async () => {
+      seedSession("sub-1", { refresh: "r1" })
+      refreshWith({ access_token: tokenFor("sub-2"), refresh_token: "r2" })
+
+      await getAuthClient().refresh()
+
+      expect(hasSession()).toBe(false)
+      expect(tokenStore.get("sub")).toBeNull()
+      expect(tokenStore.get("refresh_token")).toBeNull()
+    })
+
+    it("with an id token of another account replaces everything", async () => {
+      seedSession("sub-1", { refresh: "r1" })
+      refreshWith({
+        access_token: tokenFor("sub-2"),
+        id_token: tokenFor("sub-2"),
+        refresh_token: "r2",
+      })
+
+      await getAuthClient().refresh()
+
+      expect(tokenStore.get("sub")).toBe("sub-2")
+      expect(tokenStore.get("access_token")).toBe(tokenFor("sub-2"))
+      expect(tokenStore.get("refresh_token")).toBe("r2")
+    })
+
+    it("that lands after another tab signed out does not write the session back", async () => {
+      seedSession("sub-1", { refresh: "r1" })
+
+      const answer = deferred<Response>()
+
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => answer.promise),
+      )
+
+      const refreshing = getAuthClient().refresh().catch(() => null)
+
+      tokenStore.clear()
+      answer.resolve(tokenResponse("sub-1", "r2"))
+
+      expect(await refreshing).toBeNull()
+      expect(hasSession()).toBe(false)
+      expect(tokenStore.get("refresh_token")).toBeNull()
+      expect(tokenStore.get("sub")).toBeNull()
+    })
+
+    it("that lands after another tab switched account does not overwrite it", async () => {
+      seedSession("sub-1", { refresh: "r1" })
+
+      const answer = deferred<Response>()
+
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => answer.promise),
+      )
+
+      const refreshing = getAuthClient().refresh().catch(() => null)
+
+      seedSession("sub-2")
+      answer.resolve(tokenResponse("sub-1", "r2"))
+      await refreshing
+
+      expect(tokenStore.get("sub")).toBe("sub-2")
+      expect(tokenStore.get("refresh_token")).toBe("refresh-of-sub-2")
+    })
+  })
+
   describe("across tabs", () => {
     it("reloads when another tab signs out", () => {
       seedSession("sub-1")

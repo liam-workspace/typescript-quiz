@@ -140,9 +140,12 @@ const toWire = (
 /**
  * A refusal that is a verdict on the journal itself (or on who sent it).
  * 401 is not: `apiFetch` sends the student to sign in, and the journal must
- * go out after that sign-in, not be marked failed. 429/5xx are retried.
+ * go out after that sign-in, not be marked failed. 429/5xx are retried, and so
+ * is an error that is not a problem document from our API (a proxy's, WAF's
+ * or CDN's HTML page): that says nothing about the journal.
  */
 const isVerdict = (error: ApiError): boolean =>
+  error.readable &&
   error.problem.status >= 400 &&
   error.problem.status < 500 &&
   error.problem.status !== 401 &&

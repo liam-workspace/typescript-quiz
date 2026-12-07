@@ -8,14 +8,21 @@ import {
 } from "./auth.js"
 import { getDevBearerToken } from "./dev-auth.js"
 import { networkStore } from "./network.js"
-import { readProblem, type Problem } from "./problem.js"
+import { parseProblem, unreadableProblem, type Problem } from "./problem.js"
 
 export class ApiError extends Error {
   public readonly problem: Problem
+  /**
+   * Whether `problem` is a document our API sent. False for an error that
+   * only carries a status (an intermediary's HTML page, an empty body): such
+   * a response is no verdict on the request and must not be treated as one.
+   */
+  public readonly readable: boolean
 
-  public constructor(problem: Problem) {
+  public constructor(problem: Problem, readable = true) {
     super(problem.type)
     this.problem = problem
+    this.readable = readable
   }
 
   public get status(): number {
@@ -131,7 +138,12 @@ export async function apiFetch<T>(
   const body: unknown = await response.json().catch(() => null)
 
   if (!response.ok || body === null) {
-    throw new ApiError(readProblem(body, response.status))
+    const problem = parseProblem(body, response.status)
+
+    throw new ApiError(
+      problem ?? unreadableProblem(response.status),
+      problem !== null,
+    )
   }
 
   return body as T

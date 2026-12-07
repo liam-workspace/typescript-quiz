@@ -32,18 +32,18 @@ function readAttempt(value: unknown): FinalizedAttempt | null {
 }
 
 /**
- * A problem body is checked, never cast: whatever the response held (a
- * proxy's HTML page, an empty 502, JSON of another shape) yields a problem
- * that carries the HTTP status. The HTTP status wins over any `status` the
- * body claims, so retry classification cannot be steered by the body.
+ * Strict reading: the problem document our API sends, or null for anything
+ * else (a proxy's HTML page, an empty 502, JSON of another shape). The HTTP
+ * status always wins over any `status` the body claims, so retry
+ * classification cannot be steered by the body.
  */
-export function readProblem(body: unknown, status: number): Problem {
+export function parseProblem(body: unknown, status: number): Problem | null {
   if (
     !isRecord(body) ||
     typeof body.type !== "string" ||
     typeof body.title !== "string"
   ) {
-    return { type: "about:blank", title: `HTTP ${String(status)}`, status }
+    return null
   }
 
   const attempt = readAttempt(body.attempt)
@@ -55,4 +55,14 @@ export function readProblem(body: unknown, status: number): Problem {
     ...(typeof body.detail === "string" ? { detail: body.detail } : {}),
     ...(attempt ? { attempt } : {}),
   }
+}
+
+/** The problem for a response that carried none of ours. */
+export function unreadableProblem(status: number): Problem {
+  return { type: "about:blank", title: `HTTP ${String(status)}`, status }
+}
+
+/** A problem body is checked, never cast; see parseProblem. */
+export function readProblem(body: unknown, status: number): Problem {
+  return parseProblem(body, status) ?? unreadableProblem(status)
 }

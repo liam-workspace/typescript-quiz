@@ -83,10 +83,15 @@ function readAuthConfig(): AuthClientConfig {
     // library: a token refresh that was in flight when the child signed out
     // would otherwise write a fresh session back over the sign-out.
     fetchFn: async (input, init) => {
-      const started = generation
+      const started = { generation, sub: tokenStore.get("sub") }
       const response = await globalThis.fetch(input, init)
 
-      if (generation !== started) {
+      // Another tab signing out or switching account changes the stored sub
+      // without touching this tab's generation; its answer is dropped too.
+      if (
+        generation !== started.generation ||
+        tokenStore.get("sub") !== started.sub
+      ) {
         throw new Error("The session ended while the request was in flight.")
       }
 
@@ -101,8 +106,38 @@ let generation = 0
 // The sub this tab's session belongs to, as last stored by this tab.
 let knownSub: string | null = tokenStore.get("sub")
 
+// A refresh response may carry no id token (OIDC Core 12.2 makes it optional):
+// the account is then the one already stored, unless the access token names
+// another, and nothing is signed out.
+function adoptWithoutIdToken(tokens: AuthTokens): void {
+  const stored = tokenStore.get("sub")
+  const accessSub = decodeIdToken(tokens.accessToken)?.sub
+
+  if (
+    stored === null ||
+    (typeof accessSub === "string" && accessSub !== stored)
+  ) {
+    tokenStore.clear()
+    knownSub = null
+
+    return
+  }
+
+  tokenStore.set("access_token", tokens.accessToken)
+
+  if (tokens.refreshToken) {
+    tokenStore.set("refresh_token", tokens.refreshToken)
+  }
+}
+
 // A new sub replaces everything the previous account left behind.
 function adoptTokens(tokens: AuthTokens): void {
+  if (typeof tokens.idToken !== "string" || tokens.idToken === "") {
+    adoptWithoutIdToken(tokens)
+
+    return
+  }
+
   const sub = decodeIdToken(tokens.idToken)?.sub
 
   if (typeof sub !== "string" || sub === "") {

@@ -450,6 +450,7 @@ describe("admin routes", () => {
     const f = await draftFixture("draft-edit-published")
     await request(ready().http.getHttpServer() as App)
       .post(`/api/admin/tests/${f.testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${f.token}`)
       .expect(200)
     const response = await request(ready().http.getHttpServer() as App)
@@ -767,6 +768,7 @@ describe("admin routes", () => {
 
     await request(a.http.getHttpServer() as App)
       .post(`/api/admin/tests/${testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${token}`)
       .expect(200)
     const afterPublish = await request(a.http.getHttpServer() as App)
@@ -1103,6 +1105,7 @@ describe("admin routes", () => {
     const http = a.http.getHttpServer() as App
     await request(http)
       .post(`/api/admin/tests/${f.testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${f.token}`)
       .expect(200)
     const student = await provisionStudent(a, `${SUB}-rollup-owner`)
@@ -1539,6 +1542,7 @@ describe("admin routes", () => {
 
     await request(a.http.getHttpServer() as App)
       .post(`/api/admin/tests/${testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${nonAdminToken}`)
       .expect(403)
   })
@@ -1562,6 +1566,7 @@ describe("admin routes", () => {
 
     const res = await request(a.http.getHttpServer() as App)
       .post(`/api/admin/tests/${testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${token}`)
       .expect(200)
 
@@ -1612,6 +1617,7 @@ describe("admin routes", () => {
 
     const res = await request(a.http.getHttpServer() as App)
       .post(`/api/admin/tests/${testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${token}`)
       .expect(422)
 
@@ -1641,6 +1647,7 @@ describe("admin routes", () => {
 
     await request(a.http.getHttpServer() as App)
       .post("/api/admin/tests/00000000-0000-0000-0000-000000000000/publish")
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${token}`)
       .expect(404)
   })
@@ -1708,6 +1715,7 @@ describe("admin routes", () => {
 
     await request(a.http.getHttpServer() as App)
       .post(`/api/admin/tests/${testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${token}`)
       .expect(200)
 

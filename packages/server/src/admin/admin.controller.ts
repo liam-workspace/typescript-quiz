@@ -41,9 +41,9 @@ import {
 } from "./admin.service.js"
 import { MulterPayloadTooLargeFilter } from "./multer-payload-too-large.filter.js"
 
-interface AdminRequest { claims: JwtClaims & { sub: string } }
+export interface AdminRequest { claims: JwtClaims & { sub: string } }
 
-function actorOf(request: AdminRequest): AuditActor {
+export function actorOf(request: AdminRequest): AuditActor {
   return { subject: request.claims.sub, clientId: request.claims.clientId }
 }
 
@@ -161,9 +161,10 @@ export class AdminController {
   @HttpCode(200)
   publish(
     @Param("testId") testId: string,
+    @Body() body: unknown,
     @Req() request: AdminRequest,
   ): Promise<PublishResult> {
-    return this.admin.publish(testId, actorOf(request))
+    return this.admin.publish(testId, body, actorOf(request))
   }
 
   @Get("tests/:testId/export")

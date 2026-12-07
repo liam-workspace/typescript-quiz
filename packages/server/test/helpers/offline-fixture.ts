@@ -123,6 +123,7 @@ export async function seedOfflineFixture(
 
   await request(app.http.getHttpServer() as App)
     .post(`/api/admin/tests/${testId}/publish`)
+    .send({ revision: 1 })
     .set("Authorization", `Bearer ${adminToken}`)
     .expect(200)
 

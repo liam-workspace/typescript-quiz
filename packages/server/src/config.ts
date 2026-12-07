@@ -32,6 +32,8 @@ export interface ServerConfig {
   adminSpaRoot: string | null
   /** Hostname the admin app answers on. */
   adminHost: string
+  /** Public origin of the learner site, without a trailing slash. */
+  publicBaseUrl: string
   push: PushConfig | null
   /** Extra push-service host suffixes, on top of the built-in vendors. */
   pushEndpointHosts: readonly string[]
@@ -133,6 +135,7 @@ export function loadServerConfig(
     spaRoot: env.SPA_ROOT ?? null,
     adminSpaRoot: env.ADMIN_SPA_ROOT ?? null,
     adminHost: nonEmpty(env.ADMIN_HOST, "quiz-admin.icovn.me"),
+    publicBaseUrl: nonEmpty(env.PUBLIC_BASE_URL, "https://quiz.icovn.me").replace(/\/+$/u, ""),
     push: loadPushConfig(env),
     // Default empty. Only for a push vendor the built-in list lacks.
     pushEndpointHosts: loadPushEndpointHosts(env),

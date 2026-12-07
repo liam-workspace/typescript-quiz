@@ -107,6 +107,7 @@ describe("admin audit rows over HTTP", () => {
     const bearerB = `Bearer ${await tokenFor("admin-B", "quiz-admin-web")}`
     await request(http())
       .post(`/api/admin/tests/${testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", bearerB)
       .expect(200)
     const publishAudits = (await rows("test_published")).filter(
@@ -148,10 +149,15 @@ describe("admin audit rows over HTTP", () => {
 
     await request(http())
       .post(`/api/admin/tests/${testId}/publish`)
+      .set("Authorization", bearer)
+      .send({ revision: 1, ...spoof })
+      .expect(400)
+    await request(http())
+      .post(`/api/admin/tests/${testId}/publish`)
       .query({ adminSubject: "evil", clientId: "evil-client" })
       .set(headers)
       .set("Authorization", bearer)
-      .send(spoof)
+      .send({ revision: 1 })
       .expect(200)
 
     const media = await request(http())
@@ -188,6 +194,7 @@ describe("admin audit rows over HTTP", () => {
 
     await request(http())
       .post("/api/admin/tests/00000000-0000-4000-8000-000000000000/publish")
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${await token()}`)
       .expect(404)
 

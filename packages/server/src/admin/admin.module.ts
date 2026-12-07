@@ -9,6 +9,8 @@ import {
 import { loadServerConfig } from "../config.js"
 import { AdminController, AdminMediaController } from "./admin.controller.js"
 import { AdminService } from "./admin.service.js"
+import { DraftsController } from "./drafts.controller.js"
+import { DraftsService } from "./drafts.service.js"
 
 @Module({
   imports: [
@@ -39,10 +41,12 @@ import { AdminService } from "./admin.service.js"
   controllers: [
     AdminController,
     AdminMediaController,
+    DraftsController,
     MathGenerationController,
   ],
   providers: [
     AdminService,
+    DraftsService,
     MathGenerationService,
     { provide: MATH_WORDING_PROVIDER, useValue: templateWordingProvider },
   ],

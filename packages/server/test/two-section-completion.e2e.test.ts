@@ -141,6 +141,7 @@ describe("two-section completion journey", () => {
 
       await request(http)
         .post(`/api/admin/tests/${testId}/publish`)
+        .send({ revision: 1 })
         .set("Authorization", `Bearer ${adminToken}`)
         .expect(200)
 

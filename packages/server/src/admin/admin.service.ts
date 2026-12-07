@@ -7,6 +7,7 @@ import {
   adminPaginationSchema,
   adminTestFilterSchema,
   draftQuestionPatchSchema,
+  publishSchema,
   testDocumentSchema,
   type AdminAttemptDetail,
   type AdminLearnerPage,
@@ -53,6 +54,7 @@ import {
 import { ProblemException } from "../attempts/problem.exception.js"
 import { CLOCK, JOB_POOL, REQUEST_POOL } from "../database/tokens.js"
 import { loadServerConfig } from "../config.js"
+import { mapErrors, parseBody, toProblem } from "./draft-problems.js"
 
 const mathImportText = z
   .string()
@@ -78,6 +80,7 @@ export interface ImportResult {
   testId: string
   versionId: string
   version: number
+  revision: number
 }
 
 export interface PublishResult {
@@ -538,7 +541,10 @@ export class AdminService {
       })
     }
 
-    return importTestDocument(this.pool, parsed.data, actor)
+    return mapErrors(async () => ({
+      ...(await importTestDocument(this.pool, parsed.data, actor)),
+      revision: 1,
+    }))
   }
 
   async importApprovedMathCandidates(
@@ -557,10 +563,12 @@ export class AdminService {
     }
 
     try {
-      return await importApprovedMathCandidates(this.pool, {
+      const result = await importApprovedMathCandidates(this.pool, {
         ...parsed.data,
         actor,
       })
+
+      return { ...result, revision: 1 }
     } catch (error) {
       if (error instanceof InvalidMathCandidateImportError) {
         throw new ProblemException({
@@ -570,12 +578,22 @@ export class AdminService {
         })
       }
 
-      throw error
+      throw toProblem(error) ?? error
     }
   }
 
-  async publish(testId: string, actor: AuditActor): Promise<PublishResult> {
-    const result = await this.runPublish(testId, actor)
+  async publish(
+    testId: string,
+    body: unknown,
+    actor: AuditActor,
+  ): Promise<PublishResult> {
+    const { revision } = parseBody(
+      publishSchema,
+      body,
+      "invalid_publish",
+      "Publishing needs the draft revision you read.",
+    )
+    const result = await this.runPublish(testId, revision, actor)
 
     if (!result.ok) {
       throw new ProblemException({
@@ -589,6 +607,7 @@ export class AdminService {
           rule: v.code,
           ...(v.questionId ? { questionId: v.questionId } : {}),
           ...(v.sectionId ? { sectionId: v.sectionId } : {}),
+          ...(v.groupId ? { groupId: v.groupId } : {}),
           detail: v.detail,
         })),
       })
@@ -715,6 +734,7 @@ export class AdminService {
 
   private async runPublish(
     testId: string,
+    revision: number,
     actor: AuditActor,
   ): Promise<Awaited<ReturnType<typeof publishDraftVersion>>> {
     try {
@@ -722,6 +742,7 @@ export class AdminService {
         testId,
         now: this.clock.now(),
         actor,
+        revision,
       })
     } catch (error) {
       if (error instanceof DraftNotFoundError) {
@@ -732,7 +753,7 @@ export class AdminService {
         })
       }
 
-      throw error
+      throw toProblem(error) ?? error
     }
   }
 }

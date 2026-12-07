@@ -228,6 +228,7 @@ describe("GET /attempts/:id", () => {
     const { testId } = imported.body as { testId: string }
     await request(a.http.getHttpServer() as App)
       .post(`/api/admin/tests/${testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${adminToken}`)
       .expect(200)
 
@@ -391,6 +392,7 @@ describe("GET /attempts/:id", () => {
       )
       await request(server)
         .post(`/api/admin/tests/${testId}/publish`)
+        .send({ revision: 1 })
         .set("Authorization", admin)
         .expect(200)
       const id = await startAttempt(a, token, slug)
@@ -505,6 +507,7 @@ describe("GET /attempts/:id", () => {
     const { testId } = imported.body as { testId: string }
     await request(a.http.getHttpServer() as App)
       .post(`/api/admin/tests/${testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${adminToken}`)
       .expect(200)
 
@@ -605,6 +608,7 @@ describe("GET /attempts/:id", () => {
     const { testId } = imported.body as { testId: string }
     await request(a.http.getHttpServer() as App)
       .post(`/api/admin/tests/${testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${adminToken}`)
       .expect(200)
 

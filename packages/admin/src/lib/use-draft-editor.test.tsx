@@ -61,6 +61,20 @@ describe("useDraftEditor", () => {
     expect(result.current.conflict).toBeNull()
   })
 
+  it("a later change that succeeds clears both a conflict and an earlier error", async () => {
+    vi.mocked(quizApi.getVersion).mockResolvedValue(versionDetail({ revision: 6 }))
+    const { result } = renderHook(() => useDraftEditor(versionDetail()))
+
+    await act(async () => { await result.current.apply(vi.fn().mockRejectedValue(conflict(5))) })
+    expect(result.current.conflict).toBe(5)
+    await act(async () => { await result.current.apply(vi.fn().mockRejectedValue(new Error("x"))) })
+    expect(result.current.error).not.toBeNull()
+    await act(async () => { await result.current.apply(vi.fn().mockResolvedValue({ revision: 6 })) })
+
+    expect(result.current.conflict).toBeNull()
+    expect(result.current.error).toBeNull()
+  })
+
   describe("a busy server", () => {
     const busy = () =>
       Object.assign(Object.create(ApiError.prototype) as ApiError, { problem: { type: "busy_try_again", title: "The server was busy with this resource. Try again.", status: 503 } })

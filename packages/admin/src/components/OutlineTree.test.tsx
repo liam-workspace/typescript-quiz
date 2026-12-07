@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { IDS, questionOf, versionDetail } from "../test/fixtures.js"
@@ -47,5 +47,57 @@ describe("OutlineTree", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add section" }))
     expect(p.onAdd).toHaveBeenCalledWith("s", "")
     expect(within(screen.getByRole("navigation", { name: "Draft outline" })).getAllByRole("link").length).toBeGreaterThan(3)
+  })
+
+  it("marks only the selected node, and the settings link when that is selected", () => {
+    const { rerender } = render(<OutlineTree {...props()} selected={{ kind: "q", id: IDS.q2 }} />)
+
+    expect(screen.getByRole("link", { name: /1\. What is the area/ })).not.toHaveAttribute("aria-current")
+    expect(screen.getByRole("link", { name: "Quiz title and level" })).not.toHaveAttribute("aria-current")
+    rerender(<OutlineTree {...props()} selected={{ kind: "settings" }} />)
+    expect(screen.getByRole("link", { name: "Quiz title and level" })).toHaveAttribute("aria-current", "true")
+  })
+
+  it("selecting a link reports the node and keeps the browser from following the href", () => {
+    const p = props()
+
+    render(<OutlineTree {...p} />)
+
+    expect(fireEvent.click(screen.getByRole("link", { name: /2\. Which picture/ }))).toBe(false)
+    expect(p.onSelect).toHaveBeenCalledWith({ kind: "q", id: IDS.q2 })
+    expect(fireEvent.click(screen.getByRole("link", { name: "Quiz title and level" }))).toBe(false)
+    expect(p.onSelect).toHaveBeenLastCalledWith({ kind: "settings" })
+  })
+
+  it("moving up reports -1 and a locked question shows a different icon from an open one", async () => {
+    const p = props()
+    const d = versionDetail()
+
+    d.sections[0].groups[0].questions[0] = questionOf({ locked: true })
+    render(<OutlineTree {...p} detail={d} />)
+
+    await userEvent.click(screen.getByRole("button", { name: /Move 2\. Which picture.* up/ }))
+    expect(p.onMove).toHaveBeenCalledWith("q", IDS.q2, -1)
+    expect(screen.getByRole("link", { name: /1\./ }).querySelector("svg")?.innerHTML).not.toBe(screen.getByRole("link", { name: /2\./ }).querySelector("svg")?.innerHTML)
+  })
+
+  it("gives each kind of material and each section type its own icon", () => {
+    const d = versionDetail()
+    const [base] = d.sections
+    const stim = (type: string) => ({ id: type, type, title: type, bodyText: null, mediaFilename: null, mediaKind: null, imageSvg: null, maxPlays: null, allowPause: null, allowSeek: null }) as never
+
+    d.sections = [
+      { ...base, groups: [{ ...base.groups[0], id: "g-a", stimulus: stim("audio"), questions: [] }, { ...base.groups[0], id: "g-i", stimulus: stim("image"), questions: [] }, { ...base.groups[0], id: "g-n", stimulus: null, questions: [] }] },
+      { ...base, id: "s-g", title: "grammar", type: "grammar", groups: [] },
+      { ...base, id: "s-w", title: "weird", type: "weird" as never, groups: [] },
+    ]
+    render(<OutlineTree {...props()} detail={d} />)
+    const icon = (name: RegExp) => screen.getByRole("link", { name }).querySelector("svg")?.innerHTML
+
+    expect(icon(/audio/)).not.toBe(icon(/image/))
+    expect(icon(/image/)).not.toBe(icon(/Questions without material/))
+    expect(icon(/audio/)).not.toBe(icon(/Questions without material/))
+    expect(icon(/^Geometry/)).not.toBe(icon(/weird/))
+    expect(icon(/weird/)).toBe(icon(/grammar/))
   })
 })

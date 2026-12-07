@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { IDS, versionDetail } from "../test/fixtures.js"
-import { findNode, moveInOrder } from "./draft-order.js"
+import { findNode, moveInOrder, outlineLabel } from "./draft-order.js"
 import { nodeText, parseNode } from "./node-ref.js"
 
 const two = () => {
@@ -34,6 +34,7 @@ describe("node references", () => {
     expect(parseNode("settings")).toEqual({ kind: "settings" })
     expect(parseNode(`q:${IDS.q1}`)).toEqual({ kind: "q", id: IDS.q1 })
     expect(nodeText({ kind: "g", id: "x" })).toBe("g:x")
+    expect(nodeText({ kind: "settings" })).toBe("settings")
     for (const bad of [undefined, "", "q:", "x:1", "q", "q:a b"]) {
       expect(parseNode(bad)).toBeNull()
     }
@@ -46,5 +47,18 @@ describe("node references", () => {
     expect(findNode(d, { kind: "s", id: IDS.section })).toMatchObject({ section: { id: IDS.section } })
     expect(findNode(d, { kind: "q", id: "gone" })).toBeNull()
     expect(findNode(d, { kind: "settings" })).toEqual({})
+    expect(findNode(d, { kind: "s", id: IDS.group })).toBeNull()
+    expect(findNode(d, { kind: "q", id: IDS.section })).toBeNull()
+    expect(findNode(d, { kind: "g", id: IDS.q1 })).toBeNull()
+    expect(findNode(d, { kind: "q", id: IDS.group })).toBeNull()
+  })
+
+  it("numbers the questions across the draft and flattens whitespace in their labels", () => {
+    const d = versionDetail()
+
+    d.sections[0].groups[0].questions[0].prompt = "  What   is\nthis?  "
+
+    expect(outlineLabel(d).get(IDS.q1)).toBe("1. What is this?")
+    expect(outlineLabel(d).get(IDS.q2)).toBe("2. Which picture shows a triangle?")
   })
 })

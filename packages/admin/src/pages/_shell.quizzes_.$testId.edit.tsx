@@ -105,8 +105,7 @@ export function DraftEditorScreen({
   }, [detail.versionId, detail.revision])
 
   const dirty =
-    node?.kind === "settings" &&
-    (settings.title !== saved.title || settings.level !== saved.level)
+    settings.title !== saved.title || settings.level !== saved.level
   const prompt = useUnsavedPrompt(dirty)
   const found = node ? findNode(detail, node) : null
 

@@ -36,6 +36,7 @@ describe("useUnsavedPrompt", () => {
     expect(router.state.location.pathname).toBe("/quizzes")
 
     await userEvent.click(screen.getByText("stay"))
+    await act(() => router.load())
     expect(screen.getByTestId("state")).toHaveTextContent("free")
     expect(router.state.location.pathname).toBe("/quizzes")
   })

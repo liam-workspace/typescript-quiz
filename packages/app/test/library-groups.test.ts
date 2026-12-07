@@ -93,8 +93,24 @@ describe("due dates", () => {
   })
 
   it("uses the phone's local calendar day, not UTC", () => {
-    expect(localToday(new Date(2026, 11, 2, 23, 30))).toBe("2026-12-02")
-    expect(localToday(new Date(2026, 0, 5, 0, 5))).toBe("2026-01-05")
+    // Pin a zone ahead of UTC so the answer differs from UTC whatever the host
+    // TZ is: 23:30 on 2 Dec in Tokyo is 14:30 UTC on the same day, 00:05 on
+    // 5 Jan in Tokyo is 15:05 UTC on 4 Jan.
+    const previous = process.env.TZ
+
+    process.env.TZ = "Asia/Tokyo"
+
+    try {
+      expect(localToday(new Date("2026-12-02T14:30:00Z"))).toBe("2026-12-02")
+      expect(localToday(new Date("2026-12-02T15:30:00Z"))).toBe("2026-12-03")
+      expect(localToday(new Date("2026-01-04T15:05:00Z"))).toBe("2026-01-05")
+    } finally {
+      if (previous === undefined) {
+        delete process.env.TZ
+      } else {
+        process.env.TZ = previous
+      }
+    }
   })
 
   it("formats a day without shifting it, and returns unreadable input unchanged", () => {

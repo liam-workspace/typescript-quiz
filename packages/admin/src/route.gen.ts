@@ -27,6 +27,7 @@ import { Route as ShellCandidatesCandidateIdRouteImport } from './pages/_shell.c
 import { Route as ShellResultsAttemptsAttemptIdRouteImport } from './pages/_shell.results.attempts.$attemptId'
 import { Route as ShellQuizzesTestIdExportRouteImport } from './pages/_shell.quizzes_.$testId.export'
 import { Route as ShellQuizzesTestIdEditRouteImport } from './pages/_shell.quizzes_.$testId.edit'
+import { Route as ShellQuizzesTestIdCheckRouteImport } from './pages/_shell.quizzes_.$testId.check'
 
 const SignInRoute = SignInRouteImport.update({
   id: '/sign-in',
@@ -120,6 +121,11 @@ const ShellQuizzesTestIdEditRoute = ShellQuizzesTestIdEditRouteImport.update({
   path: '/quizzes/$testId/edit',
   getParentRoute: () => ShellRoute,
 } as any)
+const ShellQuizzesTestIdCheckRoute = ShellQuizzesTestIdCheckRouteImport.update({
+  id: '/quizzes_/$testId/check',
+  path: '/quizzes/$testId/check',
+  getParentRoute: () => ShellRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof ShellIndexRoute
@@ -136,6 +142,7 @@ export interface FileRoutesByFullPath {
   '/learners/': typeof ShellLearnersIndexRoute
   '/quizzes/': typeof ShellQuizzesIndexRoute
   '/results/': typeof ShellResultsIndexRoute
+  '/quizzes/$testId/check': typeof ShellQuizzesTestIdCheckRoute
   '/quizzes/$testId/edit': typeof ShellQuizzesTestIdEditRoute
   '/quizzes/$testId/export': typeof ShellQuizzesTestIdExportRoute
   '/results/attempts/$attemptId': typeof ShellResultsAttemptsAttemptIdRoute
@@ -155,6 +162,7 @@ export interface FileRoutesByTo {
   '/learners': typeof ShellLearnersIndexRoute
   '/quizzes': typeof ShellQuizzesIndexRoute
   '/results': typeof ShellResultsIndexRoute
+  '/quizzes/$testId/check': typeof ShellQuizzesTestIdCheckRoute
   '/quizzes/$testId/edit': typeof ShellQuizzesTestIdEditRoute
   '/quizzes/$testId/export': typeof ShellQuizzesTestIdExportRoute
   '/results/attempts/$attemptId': typeof ShellResultsAttemptsAttemptIdRoute
@@ -176,6 +184,7 @@ export interface FileRoutesById {
   '/_shell/learners/': typeof ShellLearnersIndexRoute
   '/_shell/quizzes/': typeof ShellQuizzesIndexRoute
   '/_shell/results/': typeof ShellResultsIndexRoute
+  '/_shell/quizzes_/$testId/check': typeof ShellQuizzesTestIdCheckRoute
   '/_shell/quizzes_/$testId/edit': typeof ShellQuizzesTestIdEditRoute
   '/_shell/quizzes_/$testId/export': typeof ShellQuizzesTestIdExportRoute
   '/_shell/results/attempts/$attemptId': typeof ShellResultsAttemptsAttemptIdRoute
@@ -197,6 +206,7 @@ export interface FileRouteTypes {
     | '/learners/'
     | '/quizzes/'
     | '/results/'
+    | '/quizzes/$testId/check'
     | '/quizzes/$testId/edit'
     | '/quizzes/$testId/export'
     | '/results/attempts/$attemptId'
@@ -216,6 +226,7 @@ export interface FileRouteTypes {
     | '/learners'
     | '/quizzes'
     | '/results'
+    | '/quizzes/$testId/check'
     | '/quizzes/$testId/edit'
     | '/quizzes/$testId/export'
     | '/results/attempts/$attemptId'
@@ -236,6 +247,7 @@ export interface FileRouteTypes {
     | '/_shell/learners/'
     | '/_shell/quizzes/'
     | '/_shell/results/'
+    | '/_shell/quizzes_/$testId/check'
     | '/_shell/quizzes_/$testId/edit'
     | '/_shell/quizzes_/$testId/export'
     | '/_shell/results/attempts/$attemptId'
@@ -376,6 +388,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellQuizzesTestIdEditRouteImport
       parentRoute: typeof ShellRoute
     }
+    '/_shell/quizzes_/$testId/check': {
+      id: '/_shell/quizzes_/$testId/check'
+      path: '/quizzes/$testId/check'
+      fullPath: '/quizzes/$testId/check'
+      preLoaderRoute: typeof ShellQuizzesTestIdCheckRouteImport
+      parentRoute: typeof ShellRoute
+    }
   }
 }
 
@@ -391,6 +410,7 @@ interface ShellRouteChildren {
   ShellLearnersIndexRoute: typeof ShellLearnersIndexRoute
   ShellQuizzesIndexRoute: typeof ShellQuizzesIndexRoute
   ShellResultsIndexRoute: typeof ShellResultsIndexRoute
+  ShellQuizzesTestIdCheckRoute: typeof ShellQuizzesTestIdCheckRoute
   ShellQuizzesTestIdEditRoute: typeof ShellQuizzesTestIdEditRoute
   ShellQuizzesTestIdExportRoute: typeof ShellQuizzesTestIdExportRoute
   ShellResultsAttemptsAttemptIdRoute: typeof ShellResultsAttemptsAttemptIdRoute
@@ -408,6 +428,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellLearnersIndexRoute: ShellLearnersIndexRoute,
   ShellQuizzesIndexRoute: ShellQuizzesIndexRoute,
   ShellResultsIndexRoute: ShellResultsIndexRoute,
+  ShellQuizzesTestIdCheckRoute: ShellQuizzesTestIdCheckRoute,
   ShellQuizzesTestIdEditRoute: ShellQuizzesTestIdEditRoute,
   ShellQuizzesTestIdExportRoute: ShellQuizzesTestIdExportRoute,
   ShellResultsAttemptsAttemptIdRoute: ShellResultsAttemptsAttemptIdRoute,

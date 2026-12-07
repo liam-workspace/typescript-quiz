@@ -6,9 +6,9 @@ import { ApiError } from "../lib/api-client.js"
 import type { AdminTestDetail } from "../lib/api-types.js"
 import * as quizApi from "../lib/quiz-api.js"
 import { renderWithRouter } from "../test/renderWithRouter.js"
-import { AdminQuizDetailScreen } from "./_shell.quizzes.$testId.js"
+import { QuizDetailScreen } from "./_shell.quizzes.$testId.js"
 
-vi.mock("../lib/quiz-api.js", () => ({ reviseQuiz: vi.fn(), setArchived: vi.fn(), deleteDraft: vi.fn(), deleteQuiz: vi.fn() }))
+vi.mock("../lib/quiz-api.js", () => ({ validateDraft: vi.fn().mockResolvedValue({ versionId: "v2", revision: 3, valid: true, violations: [] }), publishQuiz: vi.fn(), reviseQuiz: vi.fn(), setArchived: vi.fn(), deleteDraft: vi.fn(), deleteQuiz: vi.fn() }))
 
 afterEach(cleanup)
 beforeEach(() => {
@@ -35,7 +35,7 @@ const published: AdminTestDetail = {
 }
 
 const show = (quiz: AdminTestDetail) =>
-  renderWithRouter(<AdminQuizDetailScreen initialData={{ quiz, questions: [], nextCursor: null }} />, "/quizzes/t1")
+  renderWithRouter(<QuizDetailScreen quiz={quiz} tab="content" />, "/quizzes/t1")
 
 describe("the quiz page actions", () => {
   it("a published quiz with no draft offers Revise, which asks first and then opens the editor", async () => {

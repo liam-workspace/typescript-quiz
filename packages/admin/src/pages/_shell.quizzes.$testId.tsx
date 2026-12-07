@@ -1,234 +1,166 @@
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
-import { useRef, useState } from "react"
-import { useTranslation } from "react-i18next"
-import { AdminQuestionEditor } from "../components/AdminQuestionEditor.js"
+import type { DraftViolation } from "@pp/common"
+import {
+  Link,
+  createFileRoute,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router"
+import { useEffect, useRef, useState, type JSX } from "react"
 import { EmptyState } from "../components/EmptyState.js"
 import { Icon } from "../components/Icon.js"
+import { PublishPanel } from "../components/PublishPanel.js"
 import { QuizActionDialogs } from "../components/QuizActionDialogs.js"
 import { QuizActions } from "../components/QuizActions.js"
-import { QuizHeader } from "../components/QuizHeader.js"
 import { SectionList } from "../components/SectionList.js"
 import { Sheet } from "../components/Sheet.js"
-import {
-  getAdminTest,
-  listAllAdminQuestions,
-  patchDraftQuestion,
-} from "../lib/admin-api.js"
-import type { AdminQuestion, AdminTestDetail } from "../lib/api-types.js"
+import { VersionsList } from "../components/VersionsList.js"
+import { getAdminTest } from "../lib/admin-api.js"
+import type { AdminTestDetail } from "../lib/api-types.js"
+import { plural } from "../lib/format.js"
 import { orNotFound } from "../lib/load.js"
+import { problemOf } from "../lib/problem.js"
+import { publishQuiz, validateDraft } from "../lib/quiz-api.js"
+import { showToast } from "../lib/toast.js"
 import { actionQuizOf, useQuizActions } from "../lib/use-quiz-actions.js"
+import { violationHref } from "./_shell.quizzes_.$testId.check.js"
 
-interface AdminQuizDetailData {
-  readonly quiz: AdminTestDetail
-  readonly questions: AdminQuestion[]
-  readonly nextCursor: null
-  // The quiz has more questions than one screen reads (QUESTION_PAGES).
-  readonly truncated?: boolean
+type Tab = "content" | "versions"
+type Publishing = {
+  readonly state: "checking" | "ready" | "blocked" | "conflict"
+  readonly violations: DraftViolation[]
+} | null
+
+const LEVELS: Record<string, string> = {
+  "primary-step-1": "Step 1",
+  "primary-step-2": "Step 2",
 }
 
-const QUESTION_PAGES = 50
-
-export async function loadAdminQuizDetail(
-  testId: string,
-): Promise<AdminQuizDetailData> {
-  const [quiz, questions] = await Promise.all([
-    getAdminTest(testId),
-    listAllAdminQuestions(testId, QUESTION_PAGES),
-  ])
-
-  return {
-    quiz,
-    questions: questions.items,
-    nextCursor: null,
-    truncated: !questions.complete,
-  }
-}
-
-function hasQuestionChanges(original: AdminQuestion, edited: AdminQuestion) {
-  return (
-    original.prompt !== edited.prompt ||
-    original.choices.length !== edited.choices.length ||
-    original.choices.some((choice, index) => {
-      const editedChoice = edited.choices[index]
-
-      return (
-        choice.id !== editedChoice.id ||
-        choice.label !== editedChoice.label ||
-        choice.isCorrect !== editedChoice.isCorrect
-      )
-    })
-  )
-}
-
-export function AdminQuizDetailScreen({
-  initialData,
+export function QuizDetailScreen({
+  quiz,
+  tab,
 }: {
-  readonly initialData: AdminQuizDetailData
-}) {
-  const { t } = useTranslation("runner")
-  const [data, setData] = useState(() => ({
-    ...initialData,
-    questionEdits: new Map<string, AdminQuestion>(),
-  }))
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [saved, setSaved] = useState(false)
-  const editable = data.quiz.status === "draft"
+  readonly quiz: AdminTestDetail
+  readonly tab: Tab
+}): JSX.Element {
   const navigate = useNavigate()
-  const action = actionQuizOf(data.quiz)
+  const router = useRouter()
+  const action = actionQuizOf(quiz)
   const actions = useQuizActions(action)
+  const [problems, setProblems] = useState<DraftViolation[] | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [publishing, setPublishing] = useState<Publishing>(null)
   const moreButton = useRef<HTMLButtonElement>(null)
   const returnTo = useRef<HTMLElement | null>(null)
+  const draftVersionId = quiz.draftVersionId ?? null
 
-  function updateQuestion(question: AdminQuestion) {
-    setData((current) => {
-      const original = current.questions.find((item) => item.id === question.id)
-      const questionEdits = new Map(current.questionEdits)
+  useEffect(() => {
+    const stale = new AbortController()
 
-      if (original && hasQuestionChanges(original, question)) {
-        questionEdits.set(question.id, question)
-      } else {
-        questionEdits.delete(question.id)
-      }
+    if (draftVersionId !== null) {
+      void (async () => {
+        try {
+          const out = await validateDraft(draftVersionId)
 
-      return { ...current, questionEdits }
-    })
-    setError(null)
-    setSaved(false)
-  }
+          if (!stale.signal.aborted) {
+            setProblems(out.violations)
+          }
+        } catch {
+          // No notice is better than a wrong one; Check draft says why.
+        }
+      })()
+    }
 
-  async function saveQuestion(question: AdminQuestion) {
-    if (!editable || saving) {
+    return () => {
+      stale.abort()
+    }
+  }, [draftVersionId, action.draftRevision])
+
+  async function openPublish(): Promise<void> {
+    if (draftVersionId === null) {
       return
     }
 
-    setSaved(false)
-    setError(null)
-
-    if (!question.prompt.trim() || question.prompt.trim().length > 20_000) {
-      setError(
-        t("admin.editor.invalidPrompt", {
-          defaultValue: "Enter a question prompt of up to 20,000 characters.",
-        }),
-      )
-
-      return
-    }
-
-    if (
-      question.choices.length < 2 ||
-      question.choices.length > 100 ||
-      question.choices.some(
-        (choice) => !choice.label.trim() || choice.label.trim().length > 2_000,
-      )
-    ) {
-      setError(
-        t("admin.editor.invalidChoices", {
-          defaultValue:
-            "Provide 2–100 choices with a label of up to 2,000 characters each.",
-        }),
-      )
-
-      return
-    }
-
-    if (!question.choices.some((choice) => choice.isCorrect)) {
-      setError(
-        t("admin.editor.invalidAnswer", {
-          defaultValue: "Select at least one correct choice.",
-        }),
-      )
-
-      return
-    }
-
-    setSaving(true)
-    let committed = false
+    setPublishing({ state: "checking", violations: [] })
 
     try {
-      await patchDraftQuestion(data.quiz.versionId, question.id, {
-        prompt: question.prompt.trim(),
-        choices: question.choices.map((choice) => ({
-          ...choice,
-          label: choice.label.trim(),
-        })),
-      })
-      committed = true
-      const refreshed = await loadAdminQuizDetail(data.quiz.id)
-      setData((current) => {
-        const questionEdits = new Map<string, AdminQuestion>()
+      const out = await validateDraft(draftVersionId)
 
-        if (
-          refreshed.quiz.versionId === current.quiz.versionId &&
-          refreshed.quiz.status === "draft"
-        ) {
-          for (const item of refreshed.questions) {
-            const edited = current.questionEdits.get(item.id)
-
-            if (
-              item.id !== question.id &&
-              edited &&
-              hasQuestionChanges(item, edited)
-            ) {
-              questionEdits.set(item.id, edited)
-            }
-          }
-        }
-
-        return { ...refreshed, questionEdits }
-      })
-      setSaved(true)
+      if (out.revision !== action.draftRevision) {
+        // The draft moved on since this page loaded: what was checked is not what is shown.
+        setPublishing({ state: "conflict", violations: [] })
+      } else {
+        setPublishing({
+          state: out.violations.length === 0 ? "ready" : "blocked",
+          violations: out.violations,
+        })
+      }
     } catch {
-      setError(
-        committed
-          ? t("admin.editor.refreshError", {
-              defaultValue:
-                "The question was saved, but the latest quiz could not be loaded. Refresh before editing again.",
-            })
-          : t("admin.editor.saveError", {
-              defaultValue:
-                "Could not save the question. Your edits are still here. Please try again.",
-            }),
-      )
-    } finally {
-      setSaving(false)
+      setPublishing(null)
+      showToast("The draft could not be checked. Try again.", "alert")
     }
   }
 
-  let description = t("admin.editor.readOnly", {
-    defaultValue: "This version is read-only.",
-  })
+  async function publish(): Promise<void> {
+    if (action.draftRevision === null) {
+      return
+    }
 
-  if (editable) {
-    description = t("admin.editor.draft", {
-      defaultValue:
-        "Draft · Preview each question, then edit its text, choice order and answer key.",
-    })
-  } else if (data.quiz.status === "published") {
-    description = t("admin.editor.published", {
-      defaultValue:
-        "Published version · Read-only. Create a draft to make changes.",
-    })
+    try {
+      const out = await publishQuiz(quiz.id, action.draftRevision)
+
+      setPublishing(null)
+      showToast(`Version ${out.version} is live.`)
+      await router.invalidate()
+    } catch (error) {
+      const problem = problemOf(error)
+
+      if (problem?.type === "draft_changed") {
+        setPublishing({ state: "conflict", violations: [] })
+      } else if (problem?.violations?.length) {
+        setPublishing({ state: "blocked", violations: problem.violations })
+      } else {
+        setPublishing(null)
+        showToast(problem?.title ?? "Could not publish. Try again.", "alert")
+      }
+    }
   }
+
+  const minutes = Math.round(quiz.durationSeconds / 60)
+  const facts = [
+    LEVELS[quiz.level ?? ""] ?? "No level",
+    plural(quiz.questionCount ?? 0, "question"),
+    ...(minutes > 0 ? [`${minutes} ${minutes === 1 ? "minute" : "minutes"}`] : []),
+  ].join(" · ")
 
   return (
     <div className="wrap stack lg">
-      <QuizHeader
-        quiz={data.quiz}
-        questionCount={data.questions.length}
-        note={description}
-        actions={
-          <>
+      <div className="stack">
+        <div className="pagehead">
+          <div className="grow">
+            <h1 className="title break" tabIndex={-1} data-title>
+              {quiz.title}
+            </h1>
+            <p className="sub">{facts}</p>
+          </div>
+          <div className="actions">
             {action.hasDraft ? (
-              <Link
-                className="btn"
-                to="/quizzes/$testId/edit"
-                params={{ testId: action.id }}
-              >
-                <Icon name="pen" size="sm" />
-                Edit draft
-              </Link>
+              <>
+                <Link
+                  className="btn"
+                  to="/quizzes/$testId/edit"
+                  params={{ testId: quiz.id }}
+                >
+                  <Icon name="pen" size="sm" />
+                  Edit draft
+                </Link>
+                <button
+                  className="btn sec"
+                  type="button"
+                  onClick={() => void openPublish()}
+                >
+                  Publish…
+                </button>
+              </>
             ) : null}
             {!action.hasDraft && action.published ? (
               <button
@@ -255,9 +187,27 @@ export function AdminQuizDetailScreen({
               <Icon name="dots" />
               More
             </button>
-          </>
-        }
-      />
+          </div>
+        </div>
+        <div className="chips">
+          {action.archived ? (
+            <span className="chip">
+              <Icon name="archive" size="sm" />
+              Archived
+            </span>
+          ) : null}
+          {!action.archived && action.published ? (
+            <span className="chip good">Published v{action.publishedVersion}</span>
+          ) : null}
+          {!action.archived && !action.published ? (
+            <span className="chip warn">Never published</span>
+          ) : null}
+          {action.hasDraft ? (
+            <span className="chip clay">Draft v{action.draftVersion}</span>
+          ) : null}
+        </div>
+      </div>
+
       {actions.draftExists ? (
         <p className="notice" role="status">
           <Icon name="alert" />
@@ -265,13 +215,65 @@ export function AdminQuizDetailScreen({
           <Link
             className="btn sec"
             to="/quizzes/$testId/edit"
-            params={{ testId: action.id }}
+            params={{ testId: quiz.id }}
           >
             Open the draft
           </Link>
         </p>
       ) : null}
-      <Sheet open={menuOpen} onOpenChange={setMenuOpen} title={action.title}>
+
+      <nav className="seg" aria-label="Quiz sections">
+        <Link
+          to="/quizzes/$testId"
+          params={{ testId: quiz.id }}
+          aria-current={tab === "content" ? "page" : undefined}
+        >
+          Content
+        </Link>
+        <Link
+          to="/quizzes/$testId"
+          params={{ testId: quiz.id }}
+          search={{ tab: "versions" }}
+          aria-current={tab === "versions" ? "page" : undefined}
+        >
+          Versions
+        </Link>
+      </nav>
+
+      {tab === "versions" ? (
+        <VersionsList
+          versions={quiz.versions ?? []}
+          currentVersionId={quiz.currentVersionId}
+        />
+      ) : (
+        <>
+          {problems !== null && problems.length > 0 ? (
+            <div className="notice">
+              <Icon name="alert" />
+              <span className="grow">
+                The draft has {plural(problems.length, "problem")}. Fix{" "}
+                {problems.length === 1 ? "it" : "them"} before publishing.
+              </span>
+              <Link
+                className="btn sec"
+                to="/quizzes/$testId/check"
+                params={{ testId: quiz.id }}
+              >
+                Show
+              </Link>
+            </div>
+          ) : null}
+          {action.hasDraft && action.published ? (
+            <p className="meta">
+              Showing draft v{action.draftVersion}. Learners still see v
+              {action.publishedVersion}.
+            </p>
+          ) : null}
+          <SectionList sections={quiz.sections} />
+        </>
+      )}
+
+      <Sheet open={menuOpen} onOpenChange={setMenuOpen} title={quiz.title}>
         <QuizActions
           quiz={action}
           onAsk={(pending) => {
@@ -283,10 +285,42 @@ export function AdminQuizDetailScreen({
             setMenuOpen(false)
             void navigate({
               to: "/quizzes/$testId/export",
-              params: { testId: action.id },
+              params: { testId: quiz.id },
             })
           }}
         />
+      </Sheet>
+      <Sheet
+        open={publishing !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPublishing(null)
+          }
+        }}
+        title={`Publish version ${action.draftVersion ?? ""}`}
+      >
+        {publishing ? (
+          <PublishPanel
+            test={{
+              title: quiz.title,
+              draftVersion: action.draftVersion,
+              draftRevision: action.draftRevision,
+              questionCount: quiz.questionCount,
+              durationSeconds: quiz.durationSeconds,
+            }}
+            violations={publishing.violations}
+            state={publishing.state}
+            onPublish={() => void publish()}
+            onCancel={() => {
+              setPublishing(null)
+            }}
+            onReload={() => {
+              setPublishing(null)
+              void router.invalidate()
+            }}
+            hrefFor={(v) => violationHref(quiz.id, v)}
+          />
+        ) : null}
       </Sheet>
       <QuizActionDialogs
         quiz={action}
@@ -298,50 +332,11 @@ export function AdminQuizDetailScreen({
         }}
         returnFocusTo={returnTo}
       />
-      <SectionList sections={data.quiz.sections} />
-      {data.truncated ? (
-        <p role="status" className="notice">
-          Showing the first {data.questions.length} questions of this quiz.
-        </p>
-      ) : null}
-      {saved ? (
-        <p role="status" className="text-teal mt-4 font-semibold">
-          {t("admin.editor.saved", {
-            defaultValue: "Question saved. The preview is up to date.",
-          })}
-        </p>
-      ) : null}
-      {error ? (
-        <p role="alert" className="text-bad mt-4 font-semibold">
-          {error}
-        </p>
-      ) : null}
-      {data.questions.length === 0 ? (
-        <EmptyState
-          icon="list"
-          title="No questions yet"
-          text="This quiz has no questions."
-        />
-      ) : null}
-      {data.questions.map((item) => {
-        const question = data.questionEdits.get(item.id) ?? item
-
-        return (
-          <AdminQuestionEditor
-            key={question.id}
-            question={question}
-            editable={editable}
-            saving={saving}
-            onChange={updateQuestion}
-            onSave={() => saveQuestion(question)}
-          />
-        )
-      })}
     </div>
   )
 }
 
-function QuizNotFound() {
+function QuizNotFound(): JSX.Element {
   return (
     <div className="wrap stack lg">
       <EmptyState
@@ -359,14 +354,18 @@ function QuizNotFound() {
 }
 
 export const Route = createFileRoute("/_shell/quizzes/$testId")({
-  loader: ({ params }) => orNotFound(loadAdminQuizDetail(params.testId)),
+  validateSearch: (search: Record<string, unknown>): { tab?: "versions" } =>
+    search.tab === "versions" ? { tab: "versions" } : {},
+  loader: ({ params }) => orNotFound(getAdminTest(params.testId)),
   component: function QuizDetailRoute() {
-    const data = Route.useLoaderData()
+    const quiz = Route.useLoaderData()
+    const { tab } = Route.useSearch()
 
-    return data ? (
-      <AdminQuizDetailScreen
-        key={`${data.quiz.id}:${data.quiz.versionId}:${String(data.quiz.revision ?? "")}:${String(data.quiz.archived ?? false)}`}
-        initialData={data}
+    return quiz ? (
+      <QuizDetailScreen
+        key={`${quiz.id}:${quiz.versionId}:${String(quiz.revision ?? "")}:${String(quiz.archived ?? false)}`}
+        quiz={quiz}
+        tab={tab ?? "content"}
       />
     ) : (
       <QuizNotFound />

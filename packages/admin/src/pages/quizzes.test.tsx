@@ -184,7 +184,7 @@ describe("quiz detail", () => {
     vi.unstubAllGlobals()
   })
 
-  it("shows the quiz, its sections and its questions", async () => {
+  it("shows the quiz and its sections", async () => {
     answer({
       "/api/admin/tests/quiz-1": detail,
       "/api/admin/questions?limit=20&testId=quiz-1": page([
@@ -208,9 +208,6 @@ describe("quiz detail", () => {
         "Listening",
       ),
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole("textbox", { name: "Question prompt" }),
-    ).toHaveValue("Which number is even?")
   })
 
   it("offers New quiz and Import, and the new quiz and import pages open", async () => {

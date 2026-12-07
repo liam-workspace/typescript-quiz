@@ -8,6 +8,7 @@ import {
   DraftChangedError,
   DraftExistsError,
   DraftVersionNotFoundError,
+  importTestDocument,
   OnlyVersionError,
   patchDraftQuestion,
   PublishedVersionMutationError,
@@ -232,7 +233,7 @@ describe("create, archive, delete", () => {
     })
   }, 120_000)
 
-  it("archives and unarchives idempotently, keeping the first archive time", async () => {
+  it("archives and unarchives idempotently, keeping the first archive time and auditing only real changes", async () => {
     await withDatabase(async (pool) => {
       const { testId } = await importDraft(pool)
       const first = await setQuizArchived(pool, { testId, archived: true, actor: ACTOR })
@@ -241,7 +242,7 @@ describe("create, archive, delete", () => {
       expect(first.archived).toBe(true)
       expect(second.archivedAt).toEqual(first.archivedAt)
       expect(await setQuizArchived(pool, { testId, archived: false, actor: ACTOR })).toEqual({ testId, archived: false, archivedAt: null })
-      expect((await audits(pool)).map((a) => a.action)).toEqual(["test_archived", "test_archived", "test_unarchived"])
+      expect((await audits(pool)).map((a) => a.action)).toEqual(["test_archived", "test_unarchived"])
       await expect(
         setQuizArchived(pool, { testId: "00000000-0000-4000-8000-000000000000", archived: true, actor: ACTOR }),
       ).rejects.toBeInstanceOf(QuizNotFoundError)
@@ -298,6 +299,53 @@ describe("create, archive, delete", () => {
       await expect(
         deleteDraft(pool, { testId: "00000000-0000-4000-8000-000000000000", revision: 1, actor: ACTOR }),
       ).rejects.toBeInstanceOf(QuizNotFoundError)
+    })
+  }, 120_000)
+
+  it("deletes the draft beside a published version: values, audit, survivors, released candidates, stale revision", async () => {
+    await withDatabase(async (pool) => {
+      const first = await importDraft(pool)
+
+      await publish(pool, first.testId)
+
+      const second = await importTestDocument(pool, simpleDoc(first.slug))
+      const candidateId = await candidateFor(pool, second.versionId)
+      const before = await pool.query(`SELECT current_version_id FROM test WHERE id = $1`, [first.testId])
+
+      await expect(
+        deleteDraft(pool, { testId: first.testId, revision: 7, actor: ACTOR }),
+      ).rejects.toMatchObject({ revision: 1 })
+      await expect(
+        deleteDraft(pool, { testId: first.testId, revision: 7, actor: ACTOR }),
+      ).rejects.toBeInstanceOf(DraftChangedError)
+      expect((await pool.query(`SELECT 1 FROM test_version`)).rowCount).toBe(2)
+      expect(await audits(pool)).toEqual([])
+
+      expect(await deleteDraft(pool, { testId: first.testId, revision: 1, actor: ACTOR })).toEqual({
+        testId: first.testId,
+        deletedVersion: 2,
+        releasedCandidates: 1,
+      })
+
+      const versions = await pool.query<{ id: string }>(`SELECT id FROM test_version`)
+
+      expect(versions.rows.map((r) => r.id)).toEqual([first.versionId])
+      expect((await pool.query(`SELECT 1 FROM question WHERE test_version_id = $1`, [second.versionId])).rowCount).toBe(0)
+      expect((await pool.query(`SELECT 1 FROM question WHERE test_version_id = $1`, [first.versionId])).rowCount).toBe(2)
+      expect((await pool.query(`SELECT current_version_id FROM test WHERE id = $1`, [first.testId])).rows).toEqual(before.rows)
+
+      const cand = await pool.query<{ test_version_id: string | null }>(
+        `SELECT test_version_id FROM ai_generation_candidate WHERE id = $1`,
+        [candidateId],
+      )
+
+      expect(cand.rows[0].test_version_id).toBeNull()
+
+      const [audit, ...rest] = await audits(pool)
+
+      expect(rest).toEqual([])
+      expect(audit).toMatchObject({ action: "draft_deleted", resource_type: "test", resource_id: first.testId, admin_subject: ACTOR.subject })
+      expect(audit.metadata).toMatchObject({ version: 2, releasedCandidates: 1, clientId: ACTOR.clientId })
     })
   }, 120_000)
 })

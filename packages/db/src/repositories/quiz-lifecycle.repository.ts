@@ -49,17 +49,26 @@ export function setQuizArchived(
   input: { testId: string; archived: boolean; actor: AuditActor },
 ): Promise<{ testId: string; archived: boolean; archivedAt: Date | null }> {
   return withTransaction(pool, async (tx) => {
+    const current = await tx.query<{ archived_at: Date | null }>(
+      `SELECT archived_at FROM test WHERE id = $1 FOR UPDATE`,
+      [input.testId],
+    )
+
+    if (current.rows.length === 0) {
+      throw new QuizNotFoundError(input.testId)
+    }
+
+    const [{ archived_at: archivedAt }] = current.rows
+
+    if ((archivedAt !== null) === input.archived) {
+      return { testId: input.testId, archived: input.archived, archivedAt }
+    }
+
     const { rows } = await tx.query<{ archived_at: Date | null }>(
-      `UPDATE test
-          SET archived_at = CASE WHEN $2::boolean THEN COALESCE(archived_at, now()) ELSE NULL END,
-              updated_at = now()
+      `UPDATE test SET archived_at = CASE WHEN $2::boolean THEN now() ELSE NULL END, updated_at = now()
         WHERE id = $1 RETURNING archived_at`,
       [input.testId, input.archived],
     )
-
-    if (rows.length === 0) {
-      throw new QuizNotFoundError(input.testId)
-    }
 
     await insertAdminAudit(tx, input.actor, {
       action: input.archived ? "test_archived" : "test_unarchived",
@@ -99,6 +108,7 @@ export async function removeVersionRows(
 
 // Both deletes take the version rows' locks first and the test row last (the
 // order publication uses), so a concurrent publish and a delete cannot deadlock.
+// The test row is deliberately not locked until the end for that reason.
 export function deleteDraft(
   pool: pg.Pool,
   input: { testId: string; revision: number; actor: AuditActor },
@@ -111,7 +121,7 @@ export function deleteDraft(
     }
 
     const versions = await tx.query<{ id: string; published_at: Date | null }>(
-      `SELECT id, published_at FROM test_version WHERE test_id = $1 FOR UPDATE`,
+      `SELECT id, published_at FROM test_version WHERE test_id = $1 ORDER BY id FOR UPDATE`,
       [input.testId],
     )
     const draft = versions.rows.find((v) => v.published_at === null)
@@ -154,7 +164,7 @@ export function deleteNeverPublishedQuiz(
     }
 
     const versions = await tx.query<{ id: string; published_at: Date | null; title: string }>(
-      `SELECT id, published_at, title FROM test_version WHERE test_id = $1 FOR UPDATE`,
+      `SELECT id, published_at, title FROM test_version WHERE test_id = $1 ORDER BY id FOR UPDATE`,
       [input.testId],
     )
 

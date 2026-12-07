@@ -17,6 +17,7 @@ import {
 } from "@liam-workspace/node-postgres"
 import type pg from "pg"
 import { loadForScoring } from "../scoring.js"
+import { visibleToStudentSql } from "./access.repository.js"
 import { SectionExpiredError } from "./section-expired.error.js"
 
 export interface AttemptRow {
@@ -1151,19 +1152,24 @@ export async function startOrResumeAttempt(
 }
 
 /**
- * Archiving takes the test row FOR UPDATE, so reading `archived_at` here
- * FOR SHARE makes a start that races an archive wait for it and then see
- * the committed answer, instead of inserting an attempt behind it. Only
- * the test row is locked here, after no version row, which keeps the
- * version-then-test lock order.
+ * A NEW attempt is refused for an archived quiz and for a quiz hidden from this
+ * learner; a hidden quiz reads like a missing one. Archiving takes the test row
+ * FOR UPDATE, so reading it FOR SHARE makes a start that races an archive wait
+ * and then see the committed answer. Archived and visible come from the same
+ * locked read. Only the test row is locked, after no version row, which keeps
+ * the version-then-test lock order. Resuming never gets here.
  */
-async function refuseIfArchived(tx: PgQueryable, slug: string): Promise<void> {
-  const { rows } = await tx.query<{ archived: boolean }>(
-    `SELECT (archived_at IS NOT NULL) AS archived FROM test WHERE slug = $1 FOR SHARE`,
-    [slug],
+async function refuseIfArchived(tx: PgQueryable, slug: string, studentId: string): Promise<void> {
+  const { rows } = await tx.query<{ archived: boolean; visible: boolean }>(
+    `SELECT (t.archived_at IS NOT NULL) AS archived,
+            ${visibleToStudentSql("t", "$2")} AS visible
+       FROM test t
+      WHERE t.slug = $1
+        FOR SHARE OF t`,
+    [slug, studentId],
   )
 
-  if (rows.length === 0 || rows[0].archived) {
+  if (rows.length === 0 || rows[0].archived || rows[0].visible !== true) {
     throw new TestNotFoundError(slug)
   }
 }
@@ -1200,7 +1206,7 @@ async function startOrResumeInTransaction(
       now: input.now,
     })
 
-    await refuseIfArchived(tx, input.slug)
+    await refuseIfArchived(tx, input.slug, input.studentId)
 
     return createAttempt(tx, input, {
       id: finalized.id,
@@ -1208,7 +1214,7 @@ async function startOrResumeInTransaction(
     })
   }
 
-  await refuseIfArchived(tx, input.slug)
+  await refuseIfArchived(tx, input.slug, input.studentId)
 
   return createAttempt(tx, input, null)
 }

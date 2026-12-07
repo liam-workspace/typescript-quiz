@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto"
 import { describe, expect, it } from "vitest"
+import { startOrResumeAttempt, TestNotFoundError } from "../src/repositories/attempt.repository.js"
 import { listPublishedTests, loadTestBrief } from "../src/repositories/catalog.repository.js"
 import { loadOfflineBundle } from "../src/repositories/offline-bundle.repository.js"
 import { addHiddenQuiz, addStudent, assignRow, setVisibility } from "./helpers/access.js"
@@ -78,6 +80,77 @@ describe("who sees a quiz: library list, brief, offline bundle", () => {
       expect(theirs.tests).toHaveLength(0)
       expect(await loadTestBrief(pool, { slug: fx.slug, studentId: other })).toBeNull()
       expect(await loadTestBrief(pool, { slug: "quiz-b", studentId: fx.studentId })).toBeNull()
+    })
+  }, 120_000)
+})
+
+describe("starting and resuming under a hidden quiz", () => {
+  const start = (pool: import("pg").Pool, studentId: string, slug: string) =>
+    startOrResumeAttempt(pool, { studentId, slug, now: new Date() })
+  const attempts = async (pool: import("pg").Pool) => (await pool.query(`SELECT count(*)::int AS n FROM attempt`)).rows[0].n
+
+  it("refuses a new attempt on a hidden quiz, allows it once assigned", async () => {
+    await withDatabase(async (pool) => {
+      const fx = await seedPublishedTest(pool)
+      await setVisibility(pool, fx.testId, "assigned")
+      await expect(start(pool, fx.studentId, fx.slug)).rejects.toBeInstanceOf(TestNotFoundError)
+      expect(await attempts(pool)).toBe(0)
+      await assignRow(pool, fx.testId, fx.studentId)
+      expect((await start(pool, fx.studentId, fx.slug)).resumed).toBe(false)
+    })
+  }, 120_000)
+
+  it("pins the learner and the quiz: another learner's or another quiz's assignment does not unlock", async () => {
+    await withDatabase(async (pool) => {
+      const fx = await seedPublishedTest(pool)
+      const other = await addStudent(pool, "Other")
+      const quizB = await addHiddenQuiz(pool, "quiz-b")
+      await setVisibility(pool, fx.testId, "assigned")
+      await assignRow(pool, fx.testId, other)
+      await assignRow(pool, quizB.testId, fx.studentId)
+      await expect(start(pool, fx.studentId, fx.slug)).rejects.toBeInstanceOf(TestNotFoundError)
+      await expect(start(pool, other, "quiz-b")).rejects.toBeInstanceOf(TestNotFoundError)
+      expect((await start(pool, other, fx.slug)).resumed).toBe(false)
+      expect((await start(pool, fx.studentId, "quiz-b")).resumed).toBe(false)
+    })
+  }, 120_000)
+
+  it("refuses an archived quiz even when it is visible, and an unknown slug", async () => {
+    await withDatabase(async (pool) => {
+      const fx = await seedPublishedTest(pool)
+      const quizB = await addHiddenQuiz(pool, "quiz-b")
+      await assignRow(pool, quizB.testId, fx.studentId)
+      await pool.query(`UPDATE test SET archived_at = now() WHERE id = $1`, [quizB.testId])
+      await expect(start(pool, fx.studentId, "quiz-b")).rejects.toBeInstanceOf(TestNotFoundError)
+      await expect(start(pool, fx.studentId, "nope")).rejects.toBeInstanceOf(TestNotFoundError)
+      expect((await start(pool, fx.studentId, fx.slug)).resumed).toBe(false)
+    })
+  }, 120_000)
+
+  it("RESUMES a live attempt after the quiz is hidden and the learner unassigned", async () => {
+    await withDatabase(async (pool) => {
+      const fx = await seedPublishedTest(pool)
+      const first = await start(pool, fx.studentId, fx.slug)
+      await setVisibility(pool, fx.testId, "assigned")
+      const again = await start(pool, fx.studentId, fx.slug)
+      expect(again.resumed).toBe(true)
+      expect(again.attempt.id).toBe(first.attempt.id)
+    })
+  }, 120_000)
+
+  it("does not replace a timed-out attempt by a new one on a hidden quiz", async () => {
+    await withDatabase(async (pool) => {
+      const fx = await seedPublishedTest(pool)
+      const stale = randomUUID()
+      await pool.query(
+        `INSERT INTO attempt (id, student_id, test_version_id, status, started_at, expires_at)
+         VALUES ($1, $2, $3, 'in_progress', now() - interval '2 hours', now() - interval '1 hour')`,
+        [stale, fx.studentId, fx.versionId],
+      )
+      await setVisibility(pool, fx.testId, "assigned")
+      await expect(start(pool, fx.studentId, fx.slug)).rejects.toBeInstanceOf(TestNotFoundError)
+      expect((await pool.query(`SELECT status FROM attempt WHERE id = $1`, [stale])).rows[0].status).toBe("in_progress")
+      expect(await attempts(pool)).toBe(1)
     })
   }, 120_000)
 })

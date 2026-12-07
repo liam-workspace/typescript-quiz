@@ -26,6 +26,7 @@ import {
   exportTestDocument,
   importTestDocument,
   type AuditActor,
+  insertAdminAudit,
   importApprovedMathCandidates,
   InvalidMathCandidateImportError,
   listAdminLearners,
@@ -321,7 +322,7 @@ export class AdminService {
 
   async attemptDetail(
     attemptId: string,
-    adminSubject: string,
+    actor: AuditActor,
   ): Promise<AdminAttemptDetail> {
     const detail = UUID_PATTERN.test(attemptId)
       ? await loadAdminAttemptDetail(this.readPool, attemptId)
@@ -337,12 +338,11 @@ export class AdminService {
 
     // Await the immutable audit append before disclosing the retrieved answers.
     // A failed append fails the request; denied/missing reads never reach it.
-    await this.readPool.query(
-      `INSERT INTO admin_audit_log
-         (admin_subject, action, resource_type, resource_id)
-       VALUES ($1, 'attempt_detail_viewed', 'attempt', $2)`,
-      [adminSubject, attemptId],
-    )
+    await insertAdminAudit(this.readPool, actor, {
+      action: "attempt_detail_viewed",
+      resourceType: "attempt",
+      resourceId: attemptId,
+    })
 
     return detail
   }

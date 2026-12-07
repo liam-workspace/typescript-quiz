@@ -226,6 +226,18 @@ it.each<[string, CandidatePresentation["solutionBlocks"]]>([
       expect(
         (await pool.query("SELECT solution_blocks FROM question_math")).rows,
       ).toEqual([{ solution_blocks: solutionBlocks }])
+      expect(
+        (
+          await pool.query(
+            "SELECT admin_subject, metadata FROM admin_audit_log WHERE action = 'math_candidates_imported'",
+          )
+        ).rows,
+      ).toEqual([
+        {
+          admin_subject: "admin",
+          metadata: expect.objectContaining({ clientId: "quiz-admin-web" }),
+        },
+      ])
     })
   },
 )

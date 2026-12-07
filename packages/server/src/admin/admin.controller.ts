@@ -135,7 +135,7 @@ export class AdminController {
     @Param("id") attemptId: string,
     @Req() request: { claims: JwtClaims & { sub: string } },
   ): Promise<AdminAttemptDetail> {
-    return this.admin.attemptDetail(attemptId, request.claims.sub)
+    return this.admin.attemptDetail(attemptId, actorOf(request))
   }
 
   @Get("learners")

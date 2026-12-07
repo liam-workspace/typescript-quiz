@@ -8,11 +8,14 @@ import {
 import { z } from "zod"
 import { ApiError, type ApiClient } from "../api/client.js"
 import { adminTools } from "./admin-tools.js"
+import { adminWriteTools } from "./admin-write-tools.js"
 
 export const NOT_ADMIN_MESSAGE = "This account is not a quiz admin."
 
 /** What `tools/list` advertises: the registry minus the internal path mapping. */
-export const toolDefinitions = adminTools.map(
+const allTools = [...adminTools, ...adminWriteTools]
+
+export const toolDefinitions = allTools.map(
   ({ name, description, inputSchema, annotations }) => ({
     name,
     description,
@@ -85,15 +88,19 @@ export function buildMcpServer(scope: McpServerScope): Server {
   })
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    const tool = adminTools.find(({ name }) => name === request.params.name)
+    const tool = allTools.find(({ name }) => name === request.params.name)
 
     if (!tool) {
       throw new McpError(ErrorCode.InvalidParams, "Unknown tool.")
     }
 
     try {
+      const call = tool.requestFor(request.params.arguments ?? {})
+
       return textResult(
-        await scope.api.get(tool.pathFor(request.params.arguments ?? {})),
+        call.method === "GET"
+          ? await scope.api.get(call.path)
+          : await scope.api.send(call),
       )
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {

@@ -5,6 +5,7 @@ import { adminPaginationSchema } from "../../../common/src/admin-contract.js"
 import { describe, expect, it } from "vitest"
 import { ZodError } from "zod"
 import { ADMIN_LIST_LIMIT, adminTools } from "./admin-tools.js"
+import { adminWriteTools } from "./admin-write-tools.js"
 
 const UUID = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
 const byName = (name: string) => adminTools.find((tool) => tool.name === name)!
@@ -46,10 +47,36 @@ describe("admin tool surface", () => {
       "utf8",
     )
 
-    for (const tool of adminTools) {
+    for (const tool of [...adminTools, ...adminWriteTools]) {
       expect(tool.contractPath.startsWith("/admin/"), tool.name).toBe(true)
       expect(contract, tool.name).toContain(`\n  ${tool.contractPath}:\n`)
     }
+  })
+})
+
+describe("the registry can describe a write", () => {
+  it("every read tool still resolves to a GET with the same path", () => {
+    for (const tool of adminTools) {
+      expect(tool.method, tool.name).toBe("GET")
+    }
+
+    const create = adminWriteTools.find((tool) => tool.name === "create_quiz")!
+
+    expect(create.method).toBe("POST")
+    expect(create.annotations?.readOnlyHint).toBe(false)
+    expect(create.requestFor({ title: " Quiz ", level: null })).toEqual({
+      method: "POST",
+      path: "/api/admin/tests",
+      body: { title: "Quiz", level: null },
+    })
+    expect(() => create.requestFor({ title: "x", extra: 1 })).toThrow(ZodError)
+    expect(byName("get_quiz").requestFor({ testId: UUID })).toEqual({
+      method: "GET",
+      path: `/api/admin/tests/${UUID}`,
+    })
+    expect(byName("get_quiz").pathFor({ testId: UUID })).toBe(
+      `/api/admin/tests/${UUID}`,
+    )
   })
 })
 

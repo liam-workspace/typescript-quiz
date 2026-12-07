@@ -3,6 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
 import { describe, expect, it, vi } from "vitest"
 import { ApiError, type ApiClient } from "../api/client.js"
 import { adminTools } from "./admin-tools.js"
+import { adminWriteTools } from "./admin-write-tools.js"
 import {
   buildMcpServer,
   NOT_ADMIN_MESSAGE,
@@ -11,8 +12,12 @@ import {
 
 const UUID = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
 
-async function connect(get: ApiClient["get"], onChallenge = vi.fn()) {
-  const server = buildMcpServer({ api: { get, send: vi.fn() }, onChallenge })
+async function connect(
+  get: ApiClient["get"],
+  onChallenge = vi.fn(),
+  send: ApiClient["send"] = vi.fn(),
+) {
+  const server = buildMcpServer({ api: { get, send }, onChallenge })
   const client = new Client({ name: "test", version: "1.0.0" })
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
 
@@ -28,9 +33,12 @@ function textOf(result: unknown): string {
 }
 
 describe("admin MCP server", () => {
-  it("lists exactly the nine admin tools and no student tool", () => {
-    expect(toolDefinitions.map((tool) => tool.name)).toEqual(
-      adminTools.map((tool) => tool.name),
+  it("lists the read tools first, then the write tools, and no student tool", () => {
+    expect(
+      toolDefinitions.slice(0, adminTools.length).map((tool) => tool.name),
+    ).toEqual(adminTools.map((tool) => tool.name))
+    expect(toolDefinitions).toHaveLength(
+      adminTools.length + adminWriteTools.length,
     )
     for (const student of [
       "list_published_tests",
@@ -41,9 +49,9 @@ describe("admin MCP server", () => {
     ]) {
       expect(toolDefinitions.map((tool) => tool.name)).not.toContain(student)
     }
-    expect(
-      toolDefinitions.every((tool) => tool.annotations?.readOnlyHint === true),
-    ).toBe(true)
+    for (const tool of toolDefinitions) {
+      expect(typeof tool.annotations?.readOnlyHint, tool.name).toBe("boolean")
+    }
   })
 
   it("tools/list probes GET /api/admin/me and then lists the tools", async () => {
@@ -53,7 +61,7 @@ describe("admin MCP server", () => {
     const listed = await client.listTools()
 
     expect(get).toHaveBeenCalledWith("/api/admin/me")
-    expect(listed.tools).toHaveLength(9)
+    expect(listed.tools).toHaveLength(toolDefinitions.length)
   })
 
   it("tools/list on a 403 says the account is not a quiz admin", async () => {
@@ -190,5 +198,47 @@ describe("admin MCP server", () => {
 
     expect((result as { isError?: boolean }).isError).toBe(true)
     expect(textOf(result)).toBe("Tool result is too large.")
+  })
+
+  it("sends a write through api.send with its method and body, and reads through api.get", async () => {
+    const send = vi.fn().mockResolvedValue({ revision: 2 })
+    const get = vi.fn().mockResolvedValue({ items: [] })
+    const { client } = await connect(get, vi.fn(), send)
+    const tool = adminWriteTools.find((t) => t.name === "create_quiz")!
+
+    await client.callTool({ name: "list_quizzes", arguments: {} })
+    expect(get).toHaveBeenCalledWith("/api/admin/tests")
+    expect(send).not.toHaveBeenCalled()
+
+    const result = await client.callTool({
+      name: tool.name,
+      arguments: tool.sampleArguments,
+    })
+
+    expect(send).toHaveBeenCalledWith(tool.requestFor(tool.sampleArguments))
+    expect(textOf(result)).toBe('{"revision":2}')
+  })
+
+  it("surfaces a draft_changed problem with the current revision to Claude", async () => {
+    const problem = {
+      type: "draft_changed",
+      title: "The draft changed since you read it.",
+      revision: 5,
+    }
+    const tool = adminWriteTools.find((t) => t.name === "create_quiz")!
+    const { client } = await connect(
+      vi.fn(),
+      vi.fn(),
+      vi.fn().mockRejectedValue(new ApiError(409, problem)),
+    )
+    const result = await client.callTool({
+      name: tool.name,
+      arguments: tool.sampleArguments,
+    })
+
+    expect((result as { isError?: boolean }).isError).toBe(true)
+    expect(JSON.parse(textOf(result))).toEqual({
+      error: { status: 409, ...problem },
+    })
   })
 })

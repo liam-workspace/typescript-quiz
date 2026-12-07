@@ -1,5 +1,6 @@
 import type { Tool } from "@modelcontextprotocol/sdk/types.js"
 import { z } from "zod"
+import type { AdminCall, AdminMethod } from "../api/client.js"
 
 /**
  * The API's own list limits (`adminPaginationSchema` in `@pp/common`: 1..100,
@@ -13,43 +14,58 @@ export interface AdminTool {
   readonly description: string
   /** The key of the endpoint in docs/api/openapi.yaml (pinned by a test). */
   readonly contractPath: string
+  readonly method: AdminMethod
   readonly inputSchema: Tool["inputSchema"]
   readonly annotations: Tool["annotations"]
   readonly argumentNames: readonly string[]
+  /** Valid arguments for the tests; never advertised. */
+  readonly sampleArguments: Record<string, unknown>
   /** Validates the arguments (throws ZodError) and returns the API path. */
   pathFor(rawArguments: unknown): string
+  /** Validates the arguments (throws ZodError) and returns the whole API call. */
+  requestFor(rawArguments: unknown): AdminCall
 }
 
-const READ_ONLY: Tool["annotations"] = {
+export const READ_ONLY: Tool["annotations"] = {
   readOnlyHint: true,
   idempotentHint: true,
   openWorldHint: false,
 }
 
-const limit = z
+export const WRITE: Tool["annotations"] = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false,
+}
+
+/** Publish, delete, remove and archive: the client should ask the person before calling. */
+export const DESTRUCTIVE: Tool["annotations"] = { ...WRITE, destructiveHint: true }
+
+export const limit = z
   .number()
   .int()
   .min(ADMIN_LIST_LIMIT.minimum)
   .max(ADMIN_LIST_LIMIT.maximum)
   .optional()
-const cursor = z.string().min(1).max(2_000).optional()
-const search = z.string().trim().max(200).optional()
+export const cursor = z.string().min(1).max(2_000).optional()
+export const search = z.string().trim().max(200).optional()
 const id = z.uuid()
 
-const limitProperty = {
+export const limitProperty = {
   type: "integer",
   minimum: ADMIN_LIST_LIMIT.minimum,
   maximum: ADMIN_LIST_LIMIT.maximum,
   description: "Page size. The API default is 20.",
 }
-const cursorProperty = {
+export const cursorProperty = {
   type: "string",
   description: "nextCursor from the previous page.",
 }
-const searchProperty = { type: "string", maxLength: 200 }
-const uuidProperty = { type: "string", format: "uuid" }
+export const searchProperty = { type: "string", maxLength: 200 }
+export const uuidProperty = { type: "string", format: "uuid" }
 
-function withQuery(
+export function withQuery(
   path: string,
   params: Record<string, string | number | undefined>,
 ): string {
@@ -64,28 +80,45 @@ function withQuery(
   return query.size > 0 ? `${path}?${query}` : path
 }
 
-function defineTool<Shape extends z.ZodRawShape>(spec: {
+export function defineTool<Shape extends z.ZodRawShape>(spec: {
   name: string
   description: string
   contractPath: string
+  method?: AdminMethod
+  annotations?: Tool["annotations"]
   schema: z.ZodObject<Shape>
   properties: Record<string, object>
   required?: string[]
+  sample?: Record<string, unknown>
   path: (args: z.infer<z.ZodObject<Shape>>) => string
+  body?: (args: z.infer<z.ZodObject<Shape>>) => unknown
 }): AdminTool {
+  const requestFor = (rawArguments: unknown): AdminCall => {
+    const parsed = spec.schema.parse(rawArguments)
+
+    return {
+      method: spec.method ?? "GET",
+      path: spec.path(parsed),
+      ...(spec.body ? { body: spec.body(parsed) } : {}),
+    }
+  }
+
   return {
     name: spec.name,
     description: spec.description,
     contractPath: spec.contractPath,
+    method: spec.method ?? "GET",
     inputSchema: {
       type: "object",
       properties: spec.properties,
       required: spec.required ?? [],
       additionalProperties: false,
     },
-    annotations: READ_ONLY,
+    annotations: spec.annotations ?? READ_ONLY,
     argumentNames: Object.keys(spec.schema.shape),
-    pathFor: (rawArguments) => spec.path(spec.schema.parse(rawArguments)),
+    sampleArguments: spec.sample ?? {},
+    pathFor: (rawArguments) => requestFor(rawArguments).path,
+    requestFor,
   }
 }
 

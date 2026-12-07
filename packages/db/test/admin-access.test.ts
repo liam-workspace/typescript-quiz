@@ -7,8 +7,9 @@ import { seedPublishedTest } from "./helpers/fixtures.js"
 
 const NOBODY = "00000000-0000-4000-8000-000000000000"
 const BAD_ACTOR = { subject: " ", clientId: null }
+interface AuditRow { action: string; resource_type: string; resource_id: string; admin_subject: string; metadata: Record<string, unknown> }
 const audits = async (pool: pg.Pool) =>
-  (await pool.query(`SELECT action, resource_type, resource_id, admin_subject, metadata FROM admin_audit_log ORDER BY created_at, id`)).rows
+  (await pool.query<AuditRow>(`SELECT action, resource_type, resource_id, admin_subject, metadata FROM admin_audit_log ORDER BY created_at, id`)).rows
 
 describe("test visibility", () => {
   it("changes once and audits once; a repeat or an unknown quiz writes nothing", async () => {
@@ -26,7 +27,7 @@ describe("test visibility", () => {
     await withDatabase(async (pool) => {
       const fx = await seedPublishedTest(pool)
       await expect(setTestVisibility(pool, { testId: fx.testId, visibility: "assigned" }, BAD_ACTOR)).rejects.toThrow()
-      expect((await pool.query(`SELECT visibility FROM test WHERE id = $1`, [fx.testId])).rows[0].visibility).toBe("everyone")
+      expect((await pool.query<{ visibility: string }>(`SELECT visibility FROM test WHERE id = $1`, [fx.testId])).rows[0].visibility).toBe("everyone")
     })
   }, 120_000)
 })
@@ -51,7 +52,7 @@ describe("assignments", () => {
       expect(await upsertAssignment(pool, { testId: NOBODY, studentId: fx.studentId, dueDate: null }, ACTOR)).toEqual({ kind: "test_not_found" })
       expect(await upsertAssignment(pool, { testId: fx.testId, studentId: NOBODY, dueDate: null }, ACTOR)).toEqual({ kind: "learner_not_found" })
       await expect(upsertAssignment(pool, { testId: fx.testId, studentId: fx.studentId, dueDate: null }, BAD_ACTOR)).rejects.toThrow()
-      expect((await pool.query(`SELECT count(*)::int AS n FROM test_assignment`)).rows[0].n).toBe(0)
+      expect((await pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM test_assignment`)).rows[0].n).toBe(0)
       expect(await audits(pool)).toEqual([])
     })
   }, 120_000)
@@ -64,7 +65,7 @@ describe("assignments", () => {
       await finishAttempt(pool, fx.studentId, fx.versionId)
       expect([await removeAssignment(pool, ids, ACTOR), await removeAssignment(pool, ids, ACTOR)]).toEqual([true, false])
       expect((await audits(pool)).map((r) => r.action)).toEqual(["quiz_assigned", "quiz_unassigned"])
-      expect((await pool.query(`SELECT count(*)::int AS n FROM attempt WHERE status <> 'in_progress'`)).rows[0].n).toBe(1)
+      expect((await pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM attempt WHERE status <> 'in_progress'`)).rows[0].n).toBe(1)
     })
   }, 120_000)
 
@@ -110,22 +111,29 @@ describe("correlations across quizzes and learners", () => {
       expect(await state(fx.testId)).toEqual({ Tom: "overdue", Ann: "overdue" })
       expect(await state(other.testId)).toEqual({ Tom: "done", Ann: "overdue" })
 
-      const before = (await pool.query(`SELECT updated_at FROM test_assignment WHERE test_id = $1 AND student_id = $2`, [fx.testId, ann])).rows[0].updated_at
+      const [{ updated_at: before }] = (await pool.query<{ updated_at: Date }>(`SELECT updated_at FROM test_assignment WHERE test_id = $1 AND student_id = $2`, [fx.testId, ann])).rows
       await upsertAssignment(pool, { testId: fx.testId, studentId: ann, dueDate: "2026-12-31" }, ACTOR)
-      const rows = (await pool.query(`SELECT test_id, student_id, due_date::text AS due, updated_at FROM test_assignment`)).rows
-      const row = (t: string, s: string) => rows.find((r) => r.test_id === t && r.student_id === s)
+      const { rows } = (await pool.query<{ test_id: string; student_id: string; due: string | null; updated_at: Date }>(`SELECT test_id, student_id, due_date::text AS due, updated_at FROM test_assignment`))
+      const row = (t: string, s: string) => rows.find((r) => r.test_id === t && r.student_id === s) ?? { due: "missing", updated_at: new Date(0) }
       expect(row(fx.testId, ann).due).toBe("2026-12-31")
       expect(row(fx.testId, ann).updated_at.getTime()).toBeGreaterThan(before.getTime())
       expect(row(other.testId, ann).due).toBe(past)
       expect(row(fx.testId, fx.studentId).due).toBe(past)
 
       expect(await removeAssignment(pool, { testId: fx.testId, studentId: ann }, ACTOR)).toBe(true)
-      expect((await pool.query(`SELECT count(*)::int AS n FROM test_assignment`)).rows[0].n).toBe(3)
+      expect((await pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM test_assignment`)).rows[0].n).toBe(3)
       expect(await removeAssignment(pool, { testId: other.testId, studentId: NOBODY }, ACTOR)).toBe(false)
 
+      const stamp = async () => (await pool.query<{ updated_at: Date }>(`SELECT updated_at FROM test WHERE id = $1`, [fx.testId])).rows[0].updated_at.getTime()
+      const stampBefore = await stamp()
       await setVisibility(pool, other.testId, "everyone")
       await setTestVisibility(pool, { testId: fx.testId, visibility: "assigned" }, ACTOR)
-      expect((await pool.query(`SELECT visibility FROM test WHERE id = $1`, [other.testId])).rows[0].visibility).toBe("everyone")
+      expect((await pool.query<{ visibility: string }>(`SELECT visibility FROM test WHERE id = $1`, [other.testId])).rows[0].visibility).toBe("everyone")
+      expect(await stamp()).toBeGreaterThan(stampBefore)
+
+      // A due date of today is not overdue yet.
+      await upsertAssignment(pool, { testId: other.testId, studentId: ann, dueDate: "2026-12-02" }, ACTOR)
+      expect((await state(other.testId)).Ann).toBe("not_started")
     })
   }, 120_000)
 })

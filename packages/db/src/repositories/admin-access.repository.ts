@@ -65,7 +65,7 @@ export async function loadTestAccess(
   }
 }
 
-export async function setTestVisibility(
+export function setTestVisibility(
   db: PgPool,
   input: { testId: string; visibility: AdminTestVisibility },
   actor: AuditActor,
@@ -102,7 +102,7 @@ export type AssignOutcome =
   | { kind: "learner_not_found" }
   | { kind: "ok"; id: string; created: boolean; changed: boolean; dueDate: string | null }
 
-export async function upsertAssignment(
+export function upsertAssignment(
   db: PgPool,
   input: { testId: string; studentId: string; dueDate: string | null },
   actor: AuditActor,
@@ -155,7 +155,7 @@ export async function upsertAssignment(
   })
 }
 
-export async function removeAssignment(
+export function removeAssignment(
   db: PgPool,
   input: { testId: string; studentId: string },
   actor: AuditActor,

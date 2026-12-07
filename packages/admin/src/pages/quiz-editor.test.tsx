@@ -213,6 +213,7 @@ describe("the draft editor", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /Move 1\. What is the area.* down/ }))
     expect(screen.getByRole("button", { name: /Move 2\. Which picture.* up/ })).toBeDisabled()
+    expect(screen.getByRole("button", { name: /Move 1\. What is the area.* down/ })).toBeDisabled()
     await userEvent.click(screen.getByRole("button", { name: /Move 2\. Which picture.* up/ }))
 
     expect(quizApi.reorderDraft).toHaveBeenCalledTimes(1)
@@ -236,23 +237,21 @@ describe("the draft editor", () => {
 
   it("keeps focus on the same button while the item can still move that way", async () => {
     const d = versionDetail()
-    const [first] = d.sections[0].groups[0].questions
+    const [first, second] = d.sections[0].groups[0].questions
     const third = { ...first, id: "00000000-0000-4000-8000-0000000000d3", prompt: "Third?" }
 
     d.sections[0].groups[0].questions.push(third)
     const after = versionDetail({ revision: 4 })
 
-    after.sections[0].groups[0].questions.push(third)
-    after.sections[0].groups[0].questions.reverse()
-    after.sections[0].groups[0].questions.splice(0, 3, third, ...after.sections[0].groups[0].questions.filter((q) => q.id !== third.id))
+    after.sections[0].groups[0].questions = [first, third, second]
     vi.mocked(quizApi.reorderDraft).mockResolvedValue({ revision: 4 })
     vi.mocked(quizApi.getVersion).mockResolvedValue(after)
     renderWithRouter(<DraftEditorScreen test={test} initial={d} node={null} onNode={vi.fn()} />, "/quizzes")
 
     await userEvent.click(screen.getByRole("button", { name: /Move 3\. Third\? up/ }))
 
-    await waitFor(() => expect(screen.getByRole("button", { name: /Move 1\. Third\? up/ })).toBeDisabled())
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: /Move 1\. Third\? down/ }))
+    await waitFor(() => expect(screen.getByRole("button", { name: /Move 2\. Third\? up/ })).toHaveFocus())
+    expect(screen.getByRole("button", { name: /Move 2\. Third\? down/ })).toBeEnabled()
   })
 })
 

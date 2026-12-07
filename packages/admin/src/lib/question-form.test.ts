@@ -31,6 +31,11 @@ describe("figure fields", () => {
   it("accepts decimals and spaces", () => {
     expect(figureFromForm({ kind: "rect", w: " 2.5 ", h: "4" })).toEqual({ kind: "rect", w: 2.5, h: 4 })
   })
+
+  it("does not read blanks or whitespace as zero", () => {
+    expect(figureFromForm({ kind: "angle", deg: "  " })).toBeNull()
+    expect(figureFromForm({ kind: "angle", deg: " ? " })).toEqual({ kind: "angle", deg: "?" })
+  })
 })
 
 describe("checkQuestionForm", () => {
@@ -46,6 +51,8 @@ describe("checkQuestionForm", () => {
     expect(checkQuestionForm({ ...f, choices: [f.choices[0]] }).map((p) => p.message)).toContain("Add at least 2 choices.")
     expect(checkQuestionForm({ ...f, choices: [f.choices[0], { ...f.choices[1], text: " " }] }).map((p) => p.message)).toContain("Every choice needs text.")
     expect(checkQuestionForm({ ...f, choices: f.choices.map((c) => ({ ...c, isCorrect: false })) }).map((p) => p.message)).toContain("Mark exactly one correct answer.")
+    expect(checkQuestionForm({ ...f, choices: f.choices.map((c) => ({ ...c, isCorrect: true })) }).map((p) => p.message)).toContain("Mark exactly one correct answer.")
+    expect(checkQuestionForm({ ...f, points: "1.5" }).map((p) => p.message)).toContain("Points must be 1 or more.")
     expect(checkQuestionForm({ ...f, type: "multi_choice", choices: f.choices.map((c) => ({ ...c, isCorrect: false })) }).map((p) => p.message)).toContain("Mark at least one correct answer.")
   })
 
@@ -64,6 +71,10 @@ describe("checkQuestionForm", () => {
       { field: "figure", message: "The marked answer does not match the figure. It should be 40 cm²." },
     ])
     expect(checkQuestionForm({ ...f, figure: { kind: "rect", w: "13", h: "1" } })).toEqual([])
+
+    const math = { ...f, prompt: "What is the $\\text{area}$ of this rectangle?", choices: [{ text: "$40$ cm²", isCorrect: true, imageSvg: null }, { text: "13 cm²", isCorrect: false, imageSvg: null }] }
+
+    expect(checkQuestionForm({ ...math, figure: { kind: "rect", w: "8", h: "5" } })).toEqual([])
   })
 })
 
@@ -80,6 +91,13 @@ describe("payloads", () => {
     const plain = toAddBody({ ...valid(), prompt: "Plain?", choices: [{ text: "a", isCorrect: true, imageSvg: null }, { text: "b", isCorrect: false, imageSvg: null }] }, "g1", 1)
     expect("promptBlocks" in plain).toBe(false)
     expect(plain.choices[0]).toEqual({ label: "a", isCorrect: true })
+    expect("tags" in toAddBody({ ...valid(), tags: " , " }, "g1", 1)).toBe(false)
+    expect(body.choices[0]).toHaveProperty("labelBlocks")
+
+    const full = toAddBody({ ...valid(), figure: { kind: "circle", r: "6" }, choices: [{ text: "x", isCorrect: true, imageSvg: "<svg></svg>" }, { text: "y", isCorrect: false, imageSvg: null }] }, "g1", 1)
+    expect(full.figure).toEqual({ kind: "circle", r: 6 })
+    expect(full.choices[0]).toEqual({ label: "x", isCorrect: true, imageSvg: "<svg></svg>" })
+    expect(full.choices[1]).toEqual({ label: "y", isCorrect: false })
   })
 
   it("patch: whole choice list with ids kept, blocks cleared when no formula is left, figure null removes it", () => {
@@ -92,6 +110,14 @@ describe("payloads", () => {
       { id: q.choices[0].id, label: "40 cm²", labelBlocks: [], isCorrect: true },
       { id: q.choices[1].id, label: "13 cm²", labelBlocks: [], isCorrect: false },
     ])
+  })
+
+  it("patch keeps an image and sends a figure; an unreadable text is sent trimmed", () => {
+    const body = toPatchBody({ ...valid(), prompt: "  Costs 5$ ", figure: { kind: "circle", r: "6" }, choices: [{ id: "c1", text: "a", isCorrect: true, imageSvg: "<svg></svg>" }, { text: "b", isCorrect: false, imageSvg: null }] }, 2)
+
+    expect(body.prompt).toBe("Costs 5$")
+    expect(body.figure).toEqual({ kind: "circle", r: 6 })
+    expect(body.choices).toEqual([{ id: "c1", label: "a", labelBlocks: [], isCorrect: true, imageSvg: "<svg></svg>" }, { label: "b", labelBlocks: [], isCorrect: false }])
   })
 
   it("formFromQuestion shows formulas as $...$ text and keeps ids and svg", () => {

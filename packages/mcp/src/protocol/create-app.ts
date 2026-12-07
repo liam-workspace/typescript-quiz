@@ -6,6 +6,9 @@ import { createOriginGuard, extractBearer, sendChallenge } from "./edge.js"
 import { METADATA_PATHS, protectedResourceMetadata } from "./metadata.js"
 import { buildMcpServer, NOT_ADMIN_MESSAGE } from "./mcp-server.js"
 
+const UNAVAILABLE_MESSAGE =
+  "The quiz API is unavailable, so the session was not opened. Try again shortly."
+
 function toWebRequest(req: Request, config: GatewayConfig): globalThis.Request {
   const headers = new Headers()
   for (const [name, value] of Object.entries(req.headers)) {
@@ -115,6 +118,14 @@ export function createGatewayApp(config: GatewayConfig): Express {
 
             return
           }
+
+          res.status(503).json({
+            jsonrpc: "2.0",
+            id: requestId(req.body),
+            error: { code: -32002, message: UNAVAILABLE_MESSAGE },
+          })
+
+          return
         }
       }
 

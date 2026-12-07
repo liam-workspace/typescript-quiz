@@ -91,4 +91,32 @@ describe("createGatewayApp", () => {
     })
     expect(JSON.stringify(res.body)).not.toContain("aaa.bbb.ccc")
   })
+
+  it.each([
+    ["a 500", () => new Response(null, { status: 500 })],
+    ["a 503", () => new Response(null, { status: 503 })],
+    ["a redirect", () => new Response(null, { status: 302, headers: { location: "https://evil.example.test/" } })],
+  ])("fails closed on initialize when the probe gets %s", async (_name, make) => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(make())))
+
+    const res = await request(createGatewayApp(config))
+      .post("/mcp")
+      .set("Host", "mcp.example.test")
+      .set("Authorization", "Bearer aaa.bbb.ccc")
+      .send({ jsonrpc: "2.0", id: 9, method: "initialize", params: {} })
+      .expect(503)
+
+    expect(res.body).toMatchObject({ jsonrpc: "2.0", id: 9, error: { code: -32002 } })
+  })
+
+  it("fails closed on initialize when the probe cannot reach the API", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")))
+
+    await request(createGatewayApp(config))
+      .post("/mcp")
+      .set("Host", "mcp.example.test")
+      .set("Authorization", "Bearer aaa.bbb.ccc")
+      .send({ jsonrpc: "2.0", id: 9, method: "initialize", params: {} })
+      .expect(503)
+  })
 })

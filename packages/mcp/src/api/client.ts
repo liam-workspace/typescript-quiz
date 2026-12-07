@@ -1,5 +1,14 @@
+export type AdminMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
+
+export interface AdminCall {
+  readonly method: AdminMethod
+  readonly path: string
+  readonly body?: unknown
+}
+
 export interface ApiClient {
   get(path: string): Promise<unknown>
+  send(call: AdminCall): Promise<unknown>
 }
 
 export interface ProblemSummary {
@@ -12,6 +21,7 @@ export interface ProblemSummary {
     sectionId?: string
   }>
   readonly issues?: ReadonlyArray<{ path: string; message: string }>
+  readonly revision?: number
 }
 
 export class ApiError extends Error {
@@ -31,6 +41,8 @@ interface ApiConfig {
 const MAX_TEXT = 300
 const MAX_ITEMS = 50
 const MAX_BODY_CHARS = 65_536
+const METHODS: readonly string[] = ["GET", "POST", "PUT", "PATCH", "DELETE"]
+const MAX_BODY_CHARS_OUT = 262_144
 const ADMIN_PREFIX = "/api/admin/"
 const PLACEHOLDER_ORIGIN = "http://gateway.invalid"
 
@@ -118,6 +130,9 @@ export function summarizeProblem(body: unknown): ProblemSummary | null {
     title,
     ...(violations.length > 0 ? { violations } : {}),
     ...(issues.length > 0 ? { issues } : {}),
+    ...(Number.isInteger(record.revision)
+      ? { revision: record.revision as number }
+      : {}),
   }
 }
 
@@ -214,26 +229,45 @@ export function createApiClient(
   bearer: string,
   fetchFn: typeof fetch = globalThis.fetch,
 ): ApiClient {
-  return {
-    async get(path: string): Promise<unknown> {
-      const target = adminTarget(path)
-      const controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(), config.apiTimeoutMs)
+  async function send(call: AdminCall): Promise<unknown> {
+    if (!METHODS.includes(call.method)) {
+      throw new Error("MCP API path is not allowlisted")
+    }
 
-      try {
-        const response = await fetchFn(`${config.apiBaseUrl}${target}`, {
-          headers: { Authorization: `Bearer ${bearer}` },
-          signal: controller.signal,
-        })
+    const target = adminTarget(call.path)
+    const payload =
+      call.body === undefined ? undefined : JSON.stringify(call.body)
 
-        if (!response.ok) {
-          throw new ApiError(response.status, await readProblem(response))
-        }
+    if (payload !== undefined && payload.length > MAX_BODY_CHARS_OUT) {
+      throw new Error("MCP request body is too large")
+    }
 
-        return await response.json()
-      } finally {
-        clearTimeout(timeout)
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), config.apiTimeoutMs)
+
+    try {
+      const response = await fetchFn(`${config.apiBaseUrl}${target}`, {
+        method: call.method,
+        headers: {
+          Authorization: `Bearer ${bearer}`,
+          ...(payload === undefined
+            ? {}
+            : { "Content-Type": "application/json" }),
+        },
+        ...(payload === undefined ? {} : { body: payload }),
+        redirect: "error",
+        signal: controller.signal,
+      })
+
+      if (!response.ok) {
+        throw new ApiError(response.status, await readProblem(response))
       }
-    },
+
+      return await response.json()
+    } finally {
+      clearTimeout(timeout)
+    }
   }
+
+  return { send, get: (path: string) => send({ method: "GET", path }) }
 }

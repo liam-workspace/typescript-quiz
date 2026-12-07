@@ -12,7 +12,7 @@ import {
 const UUID = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
 
 async function connect(get: ApiClient["get"], onChallenge = vi.fn()) {
-  const server = buildMcpServer({ api: { get }, onChallenge })
+  const server = buildMcpServer({ api: { get, send: vi.fn() }, onChallenge })
   const client = new Client({ name: "test", version: "1.0.0" })
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
 

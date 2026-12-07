@@ -7,6 +7,7 @@ import type {
 } from "./ids.js"
 
 import type { ContentBlock } from "../interchange/test-document.js"
+import type { Figure } from "../figure.js"
 
 export type SectionType =
   | "listening"
@@ -14,6 +15,7 @@ export type SectionType =
   | "vocabulary"
   | "grammar"
   | "math"
+  | "geometry"
 
 export type NavigationMode = "free" | "forward_only"
 
@@ -44,6 +46,7 @@ export interface RunnerQuestion {
   type: QuestionType
   prompt: string
   promptBlocks?: ContentBlock[]
+  figure?: Figure
   choices: RunnerChoice[]
 }
 

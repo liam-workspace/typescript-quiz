@@ -29,6 +29,7 @@ const SECTION_ICON: Record<AttemptSectionScore["type"], IconName> = {
   listening: "headphones",
   reading: "book",
   math: "calc",
+  geometry: "calc",
   vocabulary: "book",
   grammar: "book",
 }

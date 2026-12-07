@@ -42,6 +42,7 @@ const SECTION_LABEL_KEY: Record<SectionKind, string> = {
   vocabulary: "navigator.sectionVocabulary",
   grammar: "navigator.sectionGrammar",
   math: "library.section.math",
+  geometry: "library.section.math",
   other: "navigator.sectionOther",
 }
 

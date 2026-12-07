@@ -10,12 +10,48 @@ export interface ProblemInfo {
   issues?: Array<{ message: string }>
 }
 
-export function problemOf(error: unknown): ProblemInfo | null {
-  if (!(error instanceof ApiError)) {
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
+const objectsWith = (value: unknown, key: string): Array<Record<string, unknown>> | null => {
+  if (!Array.isArray(value)) {
     return null
   }
 
-  return (error.problem as unknown as ProblemInfo | undefined) ?? null
+  const items = value.filter(
+    (item): item is Record<string, unknown> =>
+      isRecord(item) && typeof item[key] === "string",
+  )
+
+  return items.length > 0 ? items : null
+}
+
+// A problem body is checked, not cast: anything else yields null.
+export function readProblem(value: unknown): ProblemInfo | null {
+  if (
+    !isRecord(value) ||
+    typeof value.type !== "string" ||
+    typeof value.title !== "string" ||
+    typeof value.status !== "number"
+  ) {
+    return null
+  }
+
+  const violations = objectsWith(value.violations, "detail")
+  const issues = objectsWith(value.issues, "message")
+
+  return {
+    type: value.type,
+    title: value.title,
+    status: value.status,
+    ...(typeof value.revision === "number" ? { revision: value.revision } : {}),
+    ...(violations ? { violations: violations as unknown as DraftViolation[] } : {}),
+    ...(issues ? { issues: issues as unknown as Array<{ message: string }> } : {}),
+  }
+}
+
+export function problemOf(error: unknown): ProblemInfo | null {
+  return error instanceof ApiError ? readProblem(error.problem) : null
 }
 
 export const isDraftChanged = (error: unknown): boolean => problemOf(error)?.type === "draft_changed"

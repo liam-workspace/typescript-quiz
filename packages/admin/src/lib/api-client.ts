@@ -6,16 +6,14 @@ import {
 } from "./auth.js"
 
 export class ApiError extends Error {
-  public readonly problem: {
-    type: string
-    title: string
-    status: number
-    detail?: string
-  }
+  public readonly status: number
+  // The parsed response body, unchecked: read it with problemOf().
+  public readonly problem: unknown
 
-  public constructor(problem: ApiError["problem"]) {
-    super(problem.type)
+  public constructor(problem: unknown, status: number, message?: string) {
+    super(message ?? `HTTP ${String(status)}`)
     this.problem = problem
+    this.status = status
   }
 }
 
@@ -49,6 +47,19 @@ export async function apiFetch<T>(
     ? authedFetch()(`/api${path}`, request)
     : fetch(`/api${path}`, request))
 
+  return parseResponse<T>(response)
+}
+
+export type ErrorFactory = (body: unknown, status: number) => Error
+
+const defaultError: ErrorFactory = (body, status) => new ApiError(body, status)
+
+// One reading of a response for every caller: an error body that is not JSON
+// (a proxy's HTML page, an empty 502) still becomes an error with its status.
+export async function parseResponse<T>(
+  response: Response,
+  makeError: ErrorFactory = defaultError,
+): Promise<T> {
   if (response.status === 401) {
     // The refresh already failed, or there was no session: start over.
     clearSessionAndRedirectToSignIn()
@@ -58,10 +69,10 @@ export async function apiFetch<T>(
     return undefined as T
   }
 
-  const body: unknown = await response.json()
+  const body: unknown = await response.json().catch(() => null)
 
-  if (!response.ok) {
-    throw new ApiError(body as ApiError["problem"])
+  if (!response.ok || body === null) {
+    throw makeError(body, response.status)
   }
 
   return body as T

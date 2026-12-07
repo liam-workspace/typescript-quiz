@@ -1,8 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import * as client from "./api-client.js"
+import { describeProblem } from "./problem.js"
+import { readAndClearPostSignInRedirect } from "./storage.js"
 import { MAX_UPLOAD_BYTES, UploadFailure, checkUpload, getUploadTicket, kindOfFile, listMedia, previewUrl, uploadMedia } from "./media-api.js"
 
-vi.mock("./api-client.js", () => ({ apiFetch: vi.fn(), authedFetch: () => globalThis.fetch }))
+vi.mock(import("./api-client.js"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  apiFetch: vi.fn(),
+  authedFetch: () => globalThis.fetch,
+}))
 
 const file = (name: string, type = "", size = 10) => Object.defineProperty(new File(["x"], name, { type }), "size", { value: size })
 
@@ -58,6 +64,40 @@ describe("uploadMedia", () => {
 
     await expect(uploadMedia({ file: file("a.mp3"), kind: "audio" })).rejects.toMatchObject({ status: 410, type: "upload_ticket_expired" })
     await expect(uploadMedia({ file: file("a.mp3"), kind: "audio" })).rejects.toBeInstanceOf(UploadFailure)
+  })
+
+  it.each([
+    [403, "forbidden", "This upload link belongs to another admin."],
+    [404, "not_found", "That upload link was not found."],
+    [409, "upload_ticket_used", "This upload link was already used."],
+    [410, "upload_ticket_expired", "This upload link has expired."],
+    [415, "unsupported_media_type", "That file type is not supported."],
+    [503, "storage_unavailable", "Storage is unavailable. Try again later."],
+  ])("describes a %i the way every other call does", async (status, type, title) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ type, title, status }, { status })))
+
+    const failure = await uploadMedia({ file: file("a.mp3"), kind: "audio" }).catch((error: unknown) => error)
+
+    expect(failure).toBeInstanceOf(UploadFailure)
+    expect(describeProblem(failure)).toBe(title)
+  })
+
+  it("a failure with a body that is not JSON keeps its status and the plain wording", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>Bad gateway</html>", { status: 502 })))
+
+    await expect(uploadMedia({ file: file("a.mp3"), kind: "audio" })).rejects.toMatchObject({ status: 502, type: "error", message: "The upload failed." })
+  })
+
+  it("a 401 sends the admin to sign-in and remembers the page, like apiFetch", async () => {
+    const assign = vi.fn()
+
+    vi.stubGlobal("location", { origin: "http://localhost:5174", pathname: "/media", search: "?upload=t1", assign })
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ type: "unauthorized", title: "No", status: 401 }, { status: 401 })))
+
+    await expect(uploadMedia({ file: file("a.mp3"), kind: "audio" })).rejects.toMatchObject({ status: 401 })
+
+    expect(assign).toHaveBeenCalledWith("/sign-in")
+    expect(readAndClearPostSignInRedirect()).toBe("/media?upload=t1")
   })
 
   it("a network failure is an UploadFailure with status 0", async () => {

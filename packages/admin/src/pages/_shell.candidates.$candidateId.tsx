@@ -419,7 +419,7 @@ function CandidateDetail({
         ),
       )
     } catch (error) {
-      if (error instanceof ApiError && error.problem.status === 409) {
+      if (error instanceof ApiError && error.status === 409) {
         setReviewError("conflict")
         const latest = await getMathCandidate(candidate.id).catch(
           () => undefined,

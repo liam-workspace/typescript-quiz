@@ -1,5 +1,6 @@
 import type { AdminMediaItem, AdminMediaPage, UploadTicketStatus } from "@pp/common"
-import { apiFetch, authedFetch } from "./api-client.js"
+import { ApiError, apiFetch, authedFetch, parseResponse } from "./api-client.js"
+import { readProblem } from "./problem.js"
 
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
@@ -23,13 +24,12 @@ export function checkUpload(file: File, expected?: "audio" | "image"): string | 
   return file.size > MAX_UPLOAD_BYTES ? `${file.name} is larger than 20 MB.` : null
 }
 
-export class UploadFailure extends Error {
-  public readonly status: number
+// An ApiError, so describeProblem() and the sign-in redirect treat an upload like any other call.
+export class UploadFailure extends ApiError {
   public readonly type: string
 
   public constructor(status: number, type: string, title: string) {
-    super(title)
-    this.status = status
+    super({ type, title, status }, status, title)
     this.type = type
   }
 }
@@ -53,13 +53,11 @@ export async function uploadMedia(input: { file: File; kind: "audio" | "image"; 
     throw new UploadFailure(0, "network", "The upload failed. Check your connection and choose the file again.")
   }
 
-  const data = (await response.json().catch(() => null)) as { type?: string; title?: string } | null
+  return parseResponse<UploadedMedia>(response, (failure, status) => {
+    const problem = readProblem(failure)
 
-  if (!response.ok) {
-    throw new UploadFailure(response.status, data?.type ?? "error", data?.title ?? "The upload failed.")
-  }
-
-  return data as unknown as UploadedMedia
+    return new UploadFailure(status, problem?.type ?? "error", problem?.title ?? "The upload failed.")
+  })
 }
 
 export const listMedia = (query: { kind?: "audio" | "image"; search?: string; cursor?: string | null; limit?: number } = {}) => {

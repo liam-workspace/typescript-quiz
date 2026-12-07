@@ -3,6 +3,7 @@ import "./styles/index.css"
 import { RouterProvider, createRouter } from "@tanstack/react-router"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
+import { watchSessionAcrossTabs } from "./lib/auth.js"
 import { RouteError, RoutePending } from "./pages/-route-states.js"
 import { routeTree } from "./route.gen.js"
 
@@ -19,6 +20,8 @@ declare module "@tanstack/react-router" {
     router: typeof router
   }
 }
+
+watchSessionAcrossTabs()
 
 const root = document.getElementById("root")
 

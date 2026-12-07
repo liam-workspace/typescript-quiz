@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { ApiError } from "./api-client.js"
 import { orNotFound, settle } from "./load.js"
 
-const problem = (status: number) => new ApiError({ type: "x", title: "x", status })
+const problem = (status: number) => new ApiError({ type: "x", title: "x", status }, status)
 
 describe("load helpers", () => {
   it("settles a failure into ok: false", async () => {

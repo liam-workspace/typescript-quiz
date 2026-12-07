@@ -58,10 +58,10 @@ describe("route states", () => {
 
   it("treats only a 403 problem as forbidden", () => {
     expect(
-      isForbidden(new ApiError({ type: "x", title: "x", status: 403 })),
+      isForbidden(new ApiError({ type: "x", title: "x", status: 403 }, 403)),
     ).toBe(true)
     expect(
-      isForbidden(new ApiError({ type: "x", title: "x", status: 500 })),
+      isForbidden(new ApiError({ type: "x", title: "x", status: 500 }, 500)),
     ).toBe(false)
     expect(isForbidden(new Error("403"))).toBe(false)
   })

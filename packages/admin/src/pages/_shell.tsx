@@ -77,7 +77,7 @@ function ShellRoute() {
             type="button"
             onClick={() => {
               setSheet(null)
-              endAdminSession()
+              void endAdminSession()
               void router.navigate({ href: SIGN_IN_PATH, replace: true })
             }}
           >

@@ -1,7 +1,7 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router"
 import { Icon } from "../components/Icon.js"
-import { resetAdminAccess } from "../lib/admin-access.js"
-import { SIGN_IN_PATH, signOut } from "../lib/auth.js"
+import { endAdminSession } from "../lib/admin-access.js"
+import { SIGN_IN_PATH } from "../lib/auth.js"
 
 export function NotAdminScreen({
   onUseOther,
@@ -34,8 +34,7 @@ export const Route = createFileRoute("/not-admin")({
     return (
       <NotAdminScreen
         onUseOther={() => {
-          signOut()
-          resetAdminAccess()
+          void endAdminSession()
           void router.navigate({ href: SIGN_IN_PATH, replace: true })
         }}
       />

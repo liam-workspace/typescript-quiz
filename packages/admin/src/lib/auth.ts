@@ -1,9 +1,12 @@
 import {
   createAuthClient,
+  decodeIdToken,
   type AuthClient,
   type AuthClientConfig,
+  type AuthTokens,
 } from "@liam-workspace/auth-client"
-import { savePostSignInRedirect, tokenStore } from "./storage.js"
+import { revokeRefreshToken } from "./revoke.js"
+import { isSessionKey, savePostSignInRedirect, tokenStore } from "./storage.js"
 
 export const SIGN_IN_PATH = "/sign-in"
 
@@ -41,16 +44,46 @@ function readAuthConfig(): AuthClientConfig {
 
 let client: AuthClient | undefined = undefined
 
+// The sub this tab's session belongs to, as last stored by this tab.
+let knownSub: string | null = tokenStore.get("sub")
+
+// A new sub replaces everything the previous account left behind.
+function adoptTokens(tokens: AuthTokens): void {
+  const sub = decodeIdToken(tokens.idToken)?.sub
+
+  if (typeof sub !== "string" || sub === "") {
+    tokenStore.clear()
+    knownSub = null
+
+    return
+  }
+
+  if (tokenStore.get("sub") !== sub) {
+    tokenStore.clear()
+  }
+
+  tokenStore.set("access_token", tokens.accessToken)
+  tokenStore.set("id_token", tokens.idToken)
+
+  if (tokens.refreshToken) {
+    tokenStore.set("refresh_token", tokens.refreshToken)
+  }
+
+  tokenStore.set("sub", sub)
+  knownSub = sub
+}
+
 export function getAuthClient(): AuthClient {
   if (!client) {
     client = createAuthClient(readAuthConfig())
     client.onTokenChange((tokens) => {
       if (tokens) {
-        tokenStore.set("access_token", tokens.accessToken)
-        tokenStore.set("id_token", tokens.idToken)
+        adoptTokens(tokens)
       } else {
         tokenStore.remove("access_token")
         tokenStore.remove("id_token")
+        tokenStore.remove("sub")
+        knownSub = null
       }
     })
 
@@ -71,10 +104,48 @@ export function getAuthClient(): AuthClient {
 
 export function resetAuthClientForTests(): void {
   client = undefined
+  knownSub = tokenStore.get("sub")
 }
 
 export function hasSession(): boolean {
   return tokenStore.get("access_token") !== null
+}
+
+// The account the stored session belongs to, or null. A session whose id token
+// and stored sub disagree or are missing counts as no session: it grants nothing.
+export function sessionSub(): string | null {
+  const idToken = tokenStore.get("id_token")
+  const stored = tokenStore.get("sub")
+
+  if (!hasSession() || !idToken || !stored) {
+    return null
+  }
+
+  return decodeIdToken(idToken)?.sub === stored ? stored : null
+}
+
+// Another tab signed out or switched account: this tab's screens belong to
+// the old session, so start again from storage.
+export function watchSessionAcrossTabs(
+  reload: () => void = () => {
+    globalThis.location.reload()
+  },
+): () => void {
+  const onStorage = (event: StorageEvent): void => {
+    if (event.key !== null && !isSessionKey(event.key)) {
+      return
+    }
+
+    if (tokenStore.get("sub") !== knownSub) {
+      reload()
+    }
+  }
+
+  globalThis.addEventListener("storage", onStorage)
+
+  return () => {
+    globalThis.removeEventListener("storage", onStorage)
+  }
 }
 
 export function currentUser(): { name: string; email: string | null } | null {
@@ -116,6 +187,25 @@ export function signOut(): void {
   client?.signOut()
   // Whatever the library kept, nothing outlives a sign-out.
   tokenStore.clear()
+}
+
+// Local sign-out first and always; the provider is told afterwards, best effort.
+export function signOutAndRevoke(): Promise<void> {
+  const token = tokenStore.get("refresh_token")
+  const issuer = import.meta.env.VITE_AUTH_ISSUER as string | undefined
+
+  signOut()
+
+  if (!token || !issuer) {
+    return Promise.resolve()
+  }
+
+  return revokeRefreshToken({
+    issuer,
+    clientId: ADMIN_CLIENT_ID,
+    token,
+    fetchFn: (input, init) => globalThis.fetch(input, init),
+  })
 }
 
 export function clearSessionAndRedirectToSignIn(): void {

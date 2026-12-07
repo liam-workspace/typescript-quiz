@@ -6,8 +6,11 @@ const KNOWN_KEYS = [
   "refresh_token",
   "access_token",
   "id_token",
+  "sub",
 ]
 const REDIRECT_KEY = "pp.admin.post-sign-in-redirect"
+
+export const isSessionKey = (key: string): boolean => key.startsWith(PREFIX)
 
 export const tokenStore = {
   get(key: string): string | null {

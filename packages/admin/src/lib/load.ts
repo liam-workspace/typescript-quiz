@@ -18,7 +18,7 @@ export async function orNotFound<T>(promise: Promise<T>): Promise<T | null> {
   try {
     return await promise
   } catch (error) {
-    if (error instanceof ApiError && error.problem.status === 404) {
+    if (error instanceof ApiError && error.status === 404) {
       return null
     }
 
@@ -29,5 +29,5 @@ export async function orNotFound<T>(promise: Promise<T>): Promise<T | null> {
 // The role was removed (or the token no longer carries it) while the admin
 // was using the app.
 export function isForbidden(error: unknown): boolean {
-  return error instanceof ApiError && error.problem.status === 403
+  return error instanceof ApiError && error.status === 403
 }

@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react"
+import { act, renderHook, waitFor } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { ApiError } from "./api-client.js"
 import { useResource } from "./use-resource.js"
@@ -62,8 +62,10 @@ describe("useResource", () => {
 
     rerender({ key: "new" })
     await waitFor(() => expect(result.current.data).toBe("new"))
-    slow.resolve("old")
-    await Promise.resolve()
+    await act(async () => {
+      slow.resolve("old")
+      await slow.promise
+    })
     expect(result.current.data).toBe("new")
   })
 })

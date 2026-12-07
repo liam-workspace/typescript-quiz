@@ -13,7 +13,7 @@ import {
   type MathAnswer,
   type TestDocument,
 } from "@pp/common"
-import katex from "katex"
+import { renderFormula } from "../formula.js"
 import type pg from "pg"
 import { insertAdminAudit, type AuditActor } from "./admin-audit.repository.js"
 import { DraftExistsError } from "./draft-errors.js"
@@ -250,9 +250,6 @@ export class InvalidMathCandidateImportError extends Error {
   }
 }
 
-// Match MathContent's KaTeX policy when checking persisted presentations.
-const unsafeCommand =
-  /\\(?:href|url|includegraphics|htmlClass|htmlId|htmlStyle|htmlData|def|gdef|edef|xdef|let|futurelet|newcommand|renewcommand|providecommand|global)(?![a-z])/u
 const meaningfulText = /[\p{L}\p{N}\p{S}]/u
 // Braille Pattern Blank is a symbol and is not Unicode whitespace or ignorable.
 const blankCharacters =
@@ -342,26 +339,13 @@ function hasReviewedContent(blocks: ContentBlock[]): boolean {
       continue
     }
 
-    const { tex, display } = block
+    const markup = renderFormula(block.tex, block.display)
 
-    if (tex.length > 4096 || !tex.trim() || unsafeCommand.test(tex)) {
+    if (markup === null) {
       return false
     }
 
-    try {
-      const markup = katex.renderToString(tex, {
-        displayMode: display,
-        trust: false,
-        throwOnError: true,
-        strict: "error",
-        maxExpand: 100,
-        maxSize: 10,
-        output: "htmlAndMathml",
-      })
-      meaningful ||= hasVisibleMathGlyph(markup)
-    } catch {
-      return false
-    }
+    meaningful ||= hasVisibleMathGlyph(markup)
   }
 
   return meaningful

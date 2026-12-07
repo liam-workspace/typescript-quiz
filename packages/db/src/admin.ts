@@ -33,6 +33,10 @@ import {
   type PublishViolation,
 } from "./repositories/publish.repository.js"
 import {
+  collectViolations,
+  validateDraft,
+} from "./repositories/draft-validation.repository.js"
+import {
   recordMediaAsset,
   type MediaAssetRow,
   type MediaKind,
@@ -128,6 +132,8 @@ export {
   importApprovedMathCandidates,
   InvalidMathCandidateImportError,
   publishDraftVersion,
+  collectViolations,
+  validateDraft,
   recordMediaAsset,
   resolveVersionId,
   listAdminLearners,

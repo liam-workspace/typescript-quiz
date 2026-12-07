@@ -128,7 +128,7 @@ describe("admin audit rows (same transaction)", () => {
           action: "test_published",
           resource_type: "test_version",
           resource_id: imported.versionId,
-          metadata: { testId: imported.testId, version: imported.version, clientId: "quiz-admin-mcp" },
+          metadata: { testId: imported.testId, version: imported.version, revision: 1, clientId: "quiz-admin-mcp" },
         },
       ])
     })

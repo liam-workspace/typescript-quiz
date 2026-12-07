@@ -241,7 +241,7 @@ describe("the draft editor", () => {
     swapped.sections[0].groups[0].questions.reverse()
     vi.mocked(quizApi.reorderDraft).mockResolvedValue({ revision: 4 })
     vi.mocked(quizApi.patchDraft).mockResolvedValue({ revision: 5 })
-    vi.mocked(quizApi.getVersion).mockResolvedValueOnce(swapped).mockResolvedValue({ ...swapped, revision: 5, title: "Again" })
+    vi.mocked(quizApi.getVersion).mockResolvedValueOnce(swapped).mockResolvedValue({ ...swapped, revision: 5, title: "Shapes and Angles!" })
     renderWithRouter(<DraftEditorScreen test={test} initial={versionDetail()} node={{ kind: "settings" }} onNode={vi.fn()} />, "/quizzes")
 
     await userEvent.click(screen.getByRole("button", { name: /Move 1\. What is the area.* down/ }))

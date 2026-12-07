@@ -17,11 +17,11 @@ describe("useDraftEditor", () => {
     vi.mocked(quizApi.getVersion).mockResolvedValue(versionDetail({ revision: 4, title: "Saved" }))
     const { result } = renderHook(() => useDraftEditor(versionDetail()))
     const change = vi.fn().mockResolvedValue({ revision: 4 })
-    let ok = false
+    let ok: unknown = false
 
     await act(async () => { ok = await result.current.apply(change) })
 
-    expect(ok).toBe(true)
+    expect(ok).toEqual({ revision: 4 })
     expect(change).toHaveBeenCalledWith(3)
     expect(result.current.detail).toMatchObject({ revision: 4, title: "Saved" })
     expect(result.current.conflict).toBeNull()
@@ -30,11 +30,11 @@ describe("useDraftEditor", () => {
 
   it("a draft_changed answer keeps the screen, remembers the newer revision and does not refetch", async () => {
     const { result } = renderHook(() => useDraftEditor(versionDetail()))
-    let ok = true
+    let ok: unknown = true
 
     await act(async () => { ok = await result.current.apply(vi.fn().mockRejectedValue(conflict(5))) })
 
-    expect(ok).toBe(false)
+    expect(ok).toBeNull()
     expect(result.current.conflict).toBe(5)
     expect(result.current.detail.revision).toBe(3)
     expect(quizApi.getVersion).not.toHaveBeenCalled()
@@ -82,12 +82,12 @@ describe("useDraftEditor", () => {
     const { result } = renderHook(() => useDraftEditor(versionDetail()))
     const first = vi.fn(() => new Promise((resolve) => { finish = resolve }))
     const second = vi.fn().mockResolvedValue({ revision: 5 })
-    let running: Promise<boolean> = Promise.resolve(false)
-    let ignored = true
+    let running: Promise<unknown> = Promise.resolve(null)
+    let ignored: unknown = true
 
     act(() => { running = result.current.apply(first) })
     await act(async () => { ignored = await result.current.apply(second) })
-    expect(ignored).toBe(false)
+    expect(ignored).toBeNull()
     expect(second).not.toHaveBeenCalled()
     await act(async () => { finish({ revision: 4 }); await running })
 
@@ -105,12 +105,12 @@ describe("useDraftEditor", () => {
       vi.mocked(quizApi.getVersion).mockResolvedValue(versionDetail({ revision: 4 }))
       const { result } = renderHook(() => useDraftEditor(versionDetail()))
       const change = vi.fn().mockRejectedValueOnce(busy()).mockResolvedValue({ revision: 4 })
-      let outcome: Promise<boolean> = Promise.resolve(false)
+      let outcome: Promise<unknown> = Promise.resolve(null)
 
       act(() => { outcome = result.current.apply(change) })
       await act(async () => { await vi.advanceTimersByTimeAsync(BUSY_DELAY_MS) })
 
-      expect(await outcome).toBe(true)
+      expect(await outcome).toEqual({ revision: 4 })
       expect(change).toHaveBeenCalledTimes(2)
       expect(change.mock.calls).toEqual([[3], [3]])
       expect(result.current.error).toBeNull()
@@ -121,12 +121,12 @@ describe("useDraftEditor", () => {
       vi.useFakeTimers()
       const { result } = renderHook(() => useDraftEditor(versionDetail()))
       const change = vi.fn().mockRejectedValue(busy())
-      let outcome: Promise<boolean> = Promise.resolve(true)
+      let outcome: Promise<unknown> = Promise.resolve(true)
 
       act(() => { outcome = result.current.apply(change) })
       await act(async () => { await vi.advanceTimersByTimeAsync(BUSY_DELAY_MS * (BUSY_RETRIES + 1)) })
 
-      expect(await outcome).toBe(false)
+      expect(await outcome).toBeNull()
       expect(change).toHaveBeenCalledTimes(BUSY_RETRIES + 1)
       expect(result.current.error).toBe("The server was busy with this resource. Try again.")
       vi.useRealTimers()

@@ -1,21 +1,19 @@
 import type { VersionDetail } from "@pp/common"
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
-import { useEffect, useMemo, useRef, useState, type JSX } from "react"
+import { useEffect, useRef, useState, type JSX } from "react"
 import { ConfirmDialog } from "../components/ConfirmDialog.js"
 import { ConflictBanner } from "../components/ConflictBanner.js"
 import { Icon } from "../components/Icon.js"
 import { OutlineTree } from "../components/OutlineTree.js"
-import {
-  SettingsForm,
-  type SettingsFormValue,
-} from "../components/SettingsForm.js"
 import { getAdminTest } from "../lib/admin-api.js"
 import type { AdminTestDetail } from "../lib/api-types.js"
-import { findNode, moveInOrder } from "../lib/draft-order.js"
+import { moveInOrder } from "../lib/draft-order.js"
+import { NodeEditor } from "../lib/node-editors.js"
 import { nodeText, parseNode, type NodeRef } from "../lib/node-ref.js"
 import {
+  addGroup,
+  addSection,
   getVersion,
-  patchDraft,
   reorderDraft,
   validateDraft,
 } from "../lib/quiz-api.js"
@@ -91,12 +89,9 @@ export function DraftEditorScreen({
   const { detail } = editor
   const [problems, setProblems] = useState<number | null>(null)
   const [announcement, setAnnouncement] = useState("")
-  const saved = useMemo<SettingsFormValue>(
-    () => ({ title: detail.title, level: detail.level }),
-    [detail.title, detail.level],
-  )
-  const [typed, setTyped] = useState<SettingsFormValue | null>(null)
-  const settings = typed ?? saved
+  const [dirty, setDirty] = useState(false)
+  // Bumped when the author takes the latest draft, so a form drops what was typed.
+  const [loads, setLoads] = useState(0)
 
   useEffect(() => {
     validateDraft(detail.versionId).then(
@@ -105,12 +100,9 @@ export function DraftEditorScreen({
     )
   }, [detail.versionId, detail.revision])
 
-  const dirty =
-    settings.title !== saved.title || settings.level !== saved.level
   const prompt = useUnsavedPrompt(dirty)
   const outline = useRef<HTMLDivElement>(null)
   const rememberMove = useMoveFocus(outline, detail, editor.busy)
-  const found = node ? findNode(detail, node) : null
 
   async function move(
     kind: "s" | "g" | "q",
@@ -129,22 +121,32 @@ export function DraftEditorScreen({
       return reorderDraft(detail.versionId, { revision, ...order })
     }
 
-    if (await editor.apply(sent)) {
+    if ((await editor.apply(sent)) !== null) {
       setAnnouncement(`Moved ${direction === -1 ? "up" : "down"}. Order saved.`)
     }
   }
 
   async function loadLatest(): Promise<void> {
     if (await editor.reload()) {
-      setTyped(null)
+      setLoads((n) => n + 1)
     }
   }
 
-  async function save(): Promise<void> {
-    const title = settings.title.trim()
+  async function add(kind: "s" | "g" | "q", parentId: string): Promise<void> {
+    if (kind === "s") {
+      const made = await editor.apply((revision) =>
+        addSection(detail.versionId, { revision, title: "New section", type: "vocabulary", durationSeconds: 300, navigation: "free", allowAnswerChange: true }),
+      )
 
-    if (title !== "" && (await editor.apply((revision) => patchDraft(detail.versionId, { revision, title, level: settings.level })))) {
-      setTyped(null)
+      if (made) {
+        onNode({ kind: "s", id: made.id })
+      }
+    } else if (kind === "g") {
+      const made = await editor.apply((revision) => addGroup(detail.versionId, { revision, sectionId: parentId }))
+
+      if (made) {
+        onNode({ kind: "g", id: made.id })
+      }
     }
   }
 
@@ -172,7 +174,7 @@ export function DraftEditorScreen({
             selected={node}
             onSelect={onNode}
             onMove={(kind, id, direction) => void move(kind, id, direction)}
-            onAdd={() => undefined}
+            onAdd={(kind, parentId) => void add(kind, parentId)}
             hrefFor={(text) => `?node=${text}`}
           />
         </div>
@@ -190,28 +192,7 @@ export function DraftEditorScreen({
                 {editor.error}
               </p>
             ) : null}
-            {node?.kind === "settings" ? (
-              <>
-                <h1 className="title" tabIndex={-1} data-title>
-                  Quiz title and level
-                </h1>
-                <SettingsForm
-                  value={settings}
-                  onChange={setTyped}
-                  busy={editor.busy}
-                  error={settings.title.trim() === "" ? "Enter a title." : undefined}
-                  onSave={() => void save()}
-                />
-              </>
-            ) : (
-              <div className="card empty">
-                <p className="h2">Choose something to edit</p>
-                <p className="sub">Pick a section, group or question from the outline.</p>
-              </div>
-            )}
-            {found === null && node ? (
-              <p className="meta">That item is no longer in this draft.</p>
-            ) : null}
+            <NodeEditor key={loads} editor={editor} node={node} onDirty={setDirty} onNode={onNode} />
           </div>
         </section>
       </div>
@@ -228,7 +209,8 @@ export function DraftEditorScreen({
         cancelLabel="Stay"
         danger
         onConfirm={() => {
-          setTyped(null)
+          // Leaving drops what was typed: the form that held it goes away.
+          setDirty(false)
           prompt.leave()
         }}
       />

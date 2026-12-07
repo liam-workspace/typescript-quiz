@@ -13,8 +13,8 @@ export interface DraftEditor {
   error: string | null
   /** The newer revision another writer saved, while this screen still shows the old one. */
   conflict: number | null
-  /** One write at a time: a call made while another is running is ignored and returns false. */
-  apply(change: (revision: number) => Promise<unknown>): Promise<boolean>
+  /** One write at a time. Returns the change's result, or null when it failed, hit a conflict, or was ignored because another write was running. */
+  apply<T>(change: (revision: number) => Promise<T>): Promise<T | null>
   reload(): Promise<boolean>
 }
 
@@ -23,16 +23,14 @@ const pause = (ms: number): Promise<void> =>
     setTimeout(resolve, ms)
   })
 
-async function runWithRetry(
-  change: (revision: number) => Promise<unknown>,
+async function runWithRetry<T>(
+  change: (revision: number) => Promise<T>,
   revision: number,
-): Promise<void> {
+): Promise<T> {
   for (let attempt = 0; ; attempt += 1) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- each retry must wait for the previous attempt to fail
-      await change(revision)
-
-      return
+      return await change(revision)
     } catch (caught) {
       if (problemOf(caught)?.type !== "busy_try_again" || attempt >= BUSY_RETRIES) {
         throw caught
@@ -65,11 +63,11 @@ export function useDraftEditor(initial: VersionDetail): DraftEditor {
     }
   }
 
-  async function apply(
-    change: (revision: number) => Promise<unknown>,
-  ): Promise<boolean> {
+  async function apply<T>(
+    change: (revision: number) => Promise<T>,
+  ): Promise<T | null> {
     if (inFlight.current) {
-      return false
+      return null
     }
 
     inFlight.current = true
@@ -77,11 +75,12 @@ export function useDraftEditor(initial: VersionDetail): DraftEditor {
     setError(null)
 
     try {
-      await runWithRetry(change, detail.revision)
+      const result = await runWithRetry(change, detail.revision)
+
       setDetail(await getVersion(initial.versionId))
       setConflict(null)
 
-      return true
+      return result
     } catch (caught) {
       const problem = problemOf(caught)
 
@@ -91,7 +90,7 @@ export function useDraftEditor(initial: VersionDetail): DraftEditor {
         setError(describeProblem(caught))
       }
 
-      return false
+      return null
     } finally {
       inFlight.current = false
       setBusy(false)

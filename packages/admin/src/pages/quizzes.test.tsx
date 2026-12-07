@@ -283,7 +283,7 @@ describe("quiz detail", () => {
 
     it("deleting the draft of an archived quiz leaves no Edit draft or Delete draft", async () => {
       const archivedWithDraft = { ...published, versionId: "v2", revision: 4, status: "archived", archived: true, draftVersionId: "v2", draftVersion: 2, draftRevision: 4 }
-      const archivedPublished = { ...published, status: "archived", archived: true }
+      const archivedPublished = { ...published, revision: 4, status: "archived", archived: true }
       let current: object = archivedWithDraft
 
       answer({

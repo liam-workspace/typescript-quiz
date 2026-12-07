@@ -314,13 +314,21 @@ function applicableDraftPatch(patch: DraftQuestionPatch):
     return null
   }
 
-  const choices = patch.choices?.map((choice) => ({ ...choice, id: choice.id ?? "" }))
+  const choices = patch.choices?.map((choice) => ({
+    id: choice.id ?? "",
+    label: choice.label,
+    isCorrect: choice.isCorrect,
+    extra: choice.labelBlocks !== undefined || choice.imageSvg !== undefined,
+  }))
 
-  if (choices?.some((choice) => choice.id === "")) {
+  if (choices?.some((choice) => choice.id === "" || choice.extra)) {
     return null
   }
 
-  return { prompt: patch.prompt, choices }
+  return {
+    prompt: patch.prompt,
+    choices: choices?.map(({ id, label, isCorrect }) => ({ id, label, isCorrect })),
+  }
 }
 
 function testNotFound(): ProblemException {

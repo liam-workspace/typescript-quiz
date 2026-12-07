@@ -72,7 +72,7 @@ describe("admin contracts", () => {
     ).toBe(true)
   })
 
-  it("still accepts a patch with no revision until Task 39 tightens it", () => {
+  it("still accepts a patch with no revision until the extra step in Task 39 makes it required", () => {
     expect(draftQuestionPatchSchema.safeParse({ prompt: "x" }).success).toBe(true)
   })
 

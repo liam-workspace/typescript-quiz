@@ -148,13 +148,17 @@ export const addQuestionSchema = questionBaseSchema
     }
   })
 
-const updateChoiceSchema = testChoiceSchema.extend({ id: idSchema.optional() })
+const updateChoiceSchema = testChoiceSchema.extend({
+  id: idSchema.optional(),
+  label: z.string().trim().min(1).max(2_000),
+})
 
 /**
  * `choices`, when sent, is the question's whole new list; `figure: null` removes it.
  *
  * `revision` is optional ONLY while the admin draft editor (replaced in Task 33)
- * still sends none; the server then saves last-write-wins. Task 39 makes it required.
+ * still sends none; the server then saves last-write-wins. Task 39 has an explicit extra step that makes it required
+ * and drops the revision-less server path.
  */
 export const updateQuestionSchema = z
   .strictObject({

@@ -523,6 +523,28 @@ describe("admin routes", () => {
         { id: "y", label: "No", isCorrect: false },
       ],
     },
+    {
+      choices: [
+        {
+          id: "e0000000-0000-0000-0000-0000000000a1",
+          label: "Yes",
+          isCorrect: true,
+          labelBlocks: [{ kind: "text", value: "Yes" }],
+        },
+        { id: "e0000000-0000-0000-0000-0000000000a2", label: "No", isCorrect: false },
+      ],
+    },
+    {
+      choices: [
+        {
+          id: "e0000000-0000-0000-0000-0000000000a1",
+          label: "Yes",
+          isCorrect: true,
+          imageSvg: "<svg></svg>",
+        },
+        { id: "e0000000-0000-0000-0000-0000000000a2", label: "No", isCorrect: false },
+      ],
+    },
   ])("validates draft patch bodies strictly: %j", async (body) => {
     const f = await draftFixture(`draft-edit-invalid-${crypto.randomUUID()}`)
     const response = await request(ready().http.getHttpServer() as App)

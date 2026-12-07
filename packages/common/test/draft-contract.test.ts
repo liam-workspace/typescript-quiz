@@ -101,6 +101,18 @@ describe("questions", () => {
     expect(addQuestionSchema.safeParse({ ...base, figure: { kind: "rect", w: 0, h: 1 } }).success).toBe(true)
   })
 
+  it("keeps the trimmed, non-blank, 2000-character label limit on updated choices", () => {
+    const withLabel = (label: string) =>
+      updateQuestionSchema.safeParse({
+        revision: 2,
+        choices: [{ label, isCorrect: true }, { label: "no", isCorrect: false }],
+      }).success
+
+    expect(withLabel("   ")).toBe(false)
+    expect(withLabel("a".repeat(2001))).toBe(false)
+    expect(withLabel("a".repeat(2000))).toBe(true)
+  })
+
   it("keeps the choice rules", () => {
     expect(addQuestionSchema.safeParse({ ...base, choices: [choices[0]] }).success).toBe(false)
     expect(

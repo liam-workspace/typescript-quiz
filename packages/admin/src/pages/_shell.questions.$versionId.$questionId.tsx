@@ -47,14 +47,15 @@ export function PublishedQuestionScreen({
   readonly questionId: string
   readonly test: Pick<
     AdminTestDetail,
-    "id" | "title" | "draftVersionId" | "publishedVersion"
-  >
+    "id" | "title" | "draftVersionId" | "publishedVersion" | "status"
+  > & { readonly archived?: boolean }
 }) {
   const found = findNode(detail, { kind: "q", id: questionId })
+  const archived = test.archived ?? test.status === "archived"
   const quiz = {
     id: test.id,
     title: test.title,
-    archived: false,
+    archived,
     hasDraft: Boolean(test.draftVersionId),
     published: true,
     draftVersion: null,
@@ -101,7 +102,7 @@ export function PublishedQuestionScreen({
             >
               Edit in draft
             </Link>
-          ) : (
+          ) : detail.published && !archived ? (
             <button
               className="btn"
               type="button"
@@ -111,12 +112,16 @@ export function PublishedQuestionScreen({
             >
               Revise quiz to edit
             </button>
-          )}
+          ) : null}
         </div>
       </div>
       <p className="notice info">
         <Icon name="lock" />
-        <span>This is the published version. It cannot be changed.</span>
+        <span>
+          {detail.published
+            ? "This is the published version. It cannot be changed."
+            : "This version is not published."}
+        </span>
       </p>
       <div className="card">
         <LearnerPreview

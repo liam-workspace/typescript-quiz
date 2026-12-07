@@ -220,6 +220,60 @@ describe("the published question view", () => {
     expect(await screen.findByText("Revise “Shapes”?")).toBeInTheDocument()
   })
 
+  it("does not call an unpublished version published", () => {
+    renderWithRouter(
+      <PublishedQuestionScreen
+        detail={{ ...published(), published: false }}
+        questionId={IDS.q1}
+        test={
+          {
+            id: IDS.test,
+            title: "Shapes",
+            draftVersionId: null,
+            publishedVersion: 1,
+          } as never
+        }
+      />,
+      "/questions",
+    )
+
+    expect(
+      screen.queryByText(
+        "This is the published version. It cannot be changed.",
+      ),
+    ).toBeNull()
+    expect(
+      screen.getByText("This version is not published."),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Revise quiz to edit" }),
+    ).toBeNull()
+  })
+
+  it("offers no Revise for an archived quiz", () => {
+    renderWithRouter(
+      <PublishedQuestionScreen
+        detail={published()}
+        questionId={IDS.q1}
+        test={
+          {
+            id: IDS.test,
+            title: "Shapes",
+            draftVersionId: null,
+            publishedVersion: 1,
+            status: "archived",
+            archived: true,
+          } as never
+        }
+      />,
+      "/questions",
+    )
+
+    expect(
+      screen.queryByRole("button", { name: "Revise quiz to edit" }),
+    ).toBeNull()
+  })
+
   it("an unknown question says so", () => {
     renderWithRouter(
       <PublishedQuestionScreen

@@ -18,7 +18,7 @@ export function QuestionRow({
   )
   // The plain prompt names the link, so a screen reader never walks the
   // formula's markup.
-  const name = `${question.prompt}, ${question.testTitle ?? ""}, ${question.draft ? "Draft" : "Published"}`
+  const name = `${question.prompt.replaceAll("$", "")}, ${question.testTitle ?? ""}, ${question.draft ? "Draft" : "Published"}`
   const content = (
     <>
       <span className="name">

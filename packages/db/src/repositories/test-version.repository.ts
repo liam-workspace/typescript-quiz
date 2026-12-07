@@ -5,6 +5,7 @@ import {
   asSectionId,
   asStimulusId,
   contentBlockSchema,
+  figureSchema,
   type RunnerGroup,
   type RunnerQuestion,
   type RunnerSection,
@@ -42,6 +43,7 @@ interface RunnerRow {
   q_type: string
   q_prompt: string
   q_prompt_blocks: unknown
+  q_figure: unknown
   c_label_blocks: unknown
   c_id: string
   c_ordinal: number
@@ -90,7 +92,7 @@ export async function loadForRunner(
             st.allow_pause st_allow_pause, st.allow_seek st_allow_seek,
             sp.play_count plays_used,
             q.id q_id, q.ordinal q_ordinal, q.type::text q_type, q.prompt q_prompt,
-            q.prompt_blocks q_prompt_blocks, c.label_blocks c_label_blocks,
+            q.prompt_blocks q_prompt_blocks, q.figure q_figure, c.label_blocks c_label_blocks,
             c.id c_id, c.ordinal c_ordinal, c.label c_label, c.image_svg c_image_svg
        FROM test_section ts
        JOIN question_group g ON g.test_section_id = ts.id
@@ -228,6 +230,7 @@ function findOrCreateQuestion(
     ...(r.q_prompt_blocks
       ? { promptBlocks: displayBlocks.parse(r.q_prompt_blocks) }
       : {}),
+    ...(r.q_figure ? { figure: figureSchema.parse(r.q_figure) } : {}),
     choices: [],
   }
 

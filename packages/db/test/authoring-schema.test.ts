@@ -2,6 +2,12 @@ import { randomUUID } from "node:crypto"
 import type pg from "pg"
 import { describe, expect, it } from "vitest"
 import { withDatabase } from "./helpers/database.js"
+import { testDocumentSchema } from "@pp/common"
+import { DraftExistsError, exportTestDocument, importTestDocument } from "../src/admin.js"
+import { loadForRunner } from "../src/index.js"
+import { finalizeAttempt } from "../src/repositories/attempt.repository.js"
+import { loadReview } from "../src/scoring.js"
+import { seedPublishedTest } from "./helpers/fixtures.js"
 
 async function draft(pool: pg.Pool, duration = 0) {
   const testId = randomUUID()
@@ -121,6 +127,112 @@ describe("migration 1018", () => {
            VALUES ('same', 'audio', 'audio/mpeg', 'a', now()), ('same', 'audio', 'audio/mpeg', 'a', now())`,
         ),
       ).rejects.toThrow(/duplicate key/)
+    })
+  }, 120_000)
+})
+
+function geometryDoc(slug: string) {
+  return testDocumentSchema.parse({
+    title: "Shapes",
+    slug,
+    durationSeconds: 60,
+    sections: [
+      {
+        title: "Geometry",
+        type: "geometry",
+        durationSeconds: 60,
+        navigation: "free",
+        allowAnswerChange: true,
+        playback: null,
+        groups: [
+          {
+            questions: [
+              {
+                questionKey: "area",
+                prompt: "What is the area of this rectangle?",
+                type: "single_choice",
+                points: 1,
+                figure: { kind: "rect", w: 8, h: 5 },
+                choices: [
+                  { label: "40 cm²", isCorrect: true },
+                  { label: "13 cm²", isCorrect: false },
+                ],
+              },
+              {
+                questionKey: "plain",
+                prompt: "Which is a triangle?",
+                type: "single_choice",
+                points: 1,
+                choices: [
+                  { label: "a", isCorrect: true },
+                  { label: "b", isCorrect: false },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  })
+}
+
+describe("figures through import, export, runner and review", () => {
+  it("round-trips a geometry section and its figure", async () => {
+    await withDatabase(async (pool) => {
+      const doc = geometryDoc(`geo-${randomUUID()}`)
+      const { versionId } = await importTestDocument(pool, doc)
+
+      expect(await exportTestDocument(pool, versionId)).toEqual(doc)
+    })
+  }, 120_000)
+
+  it("the runner projection carries the figure and omits it when absent", async () => {
+    await withDatabase(async (pool) => {
+      const { versionId } = await importTestDocument(pool, geometryDoc(`geo-${randomUUID()}`))
+      const [section] = await loadForRunner(pool, versionId, null)
+      const [area, plain] = section.groups[0].questions
+
+      expect(section.type).toBe("geometry")
+      expect(area.figure).toEqual({ kind: "rect", w: 8, h: 5 })
+      expect("figure" in plain).toBe(false)
+    })
+  }, 120_000)
+
+  it("the review projection carries the figure", async () => {
+    await withDatabase(async (pool) => {
+      const fixture = await seedPublishedTest(pool)
+      const now = new Date("2026-08-27T10:00:00.000Z")
+      const attemptId = randomUUID()
+
+      await pool.query(`ALTER TABLE question DISABLE TRIGGER question_immutable`)
+      await pool.query(`UPDATE question SET figure = '{"kind":"circle","r":6}' WHERE id = $1`, [
+        fixture.questionIds[0],
+      ])
+      await pool.query(
+        `INSERT INTO attempt (id, student_id, test_version_id, status, started_at, expires_at)
+         VALUES ($1, $2, $3, 'in_progress', $4, $5)`,
+        [attemptId, fixture.studentId, fixture.versionId, new Date("2026-08-27T09:30:00Z"), new Date("2026-08-27T10:30:00Z")],
+      )
+      await finalizeAttempt(pool, { attemptId, status: "submitted", submittedAt: now })
+
+      const review = await loadReview(pool, { attemptId, now, mediaUrlFor: (f: string) => `/m/${f}` })
+
+      expect(review.kind).toBe("ready")
+      const items = review.kind === "ready" ? review.items : []
+      expect(items.find((i) => i.questionId === fixture.questionIds[0])?.figure).toEqual({ kind: "circle", r: 6 })
+      expect(items.find((i) => i.questionId === fixture.questionIds[1])?.figure).toBeUndefined()
+    })
+  }, 120_000)
+
+  it("import into a quiz that already has a draft is draft_exists, not a unique-index crash", async () => {
+    await withDatabase(async (pool) => {
+      const doc = geometryDoc(`geo-${randomUUID()}`)
+
+      await importTestDocument(pool, doc)
+      await expect(importTestDocument(pool, doc)).rejects.toBeInstanceOf(DraftExistsError)
+
+      const { rows } = await pool.query(`SELECT 1 FROM test_version`)
+      expect(rows).toHaveLength(1)
     })
   }, 120_000)
 })

@@ -3,10 +3,12 @@ import { withTransaction } from "@liam-workspace/node-postgres"
 import type { AdminQuestion } from "@pp/common"
 import type pg from "pg"
 
-/** The version or question does not exist, or the question belongs elsewhere. */
-export class DraftQuestionNotFoundError extends Error {}
+import {
+  DraftQuestionNotFoundError,
+  PublishedVersionMutationError,
+} from "./draft-errors.js"
 
-export class PublishedVersionMutationError extends Error {}
+export { DraftQuestionNotFoundError, PublishedVersionMutationError }
 
 /** A patch must retain exactly the question's existing choice IDs. */
 export class InvalidDraftChoicesError extends Error {}

@@ -8,6 +8,7 @@ import {
   testDocumentSchema,
   verifyMathProblem,
   type ContentBlock,
+  type Figure,
   type MathProblemSpec,
   type MathAnswer,
   type TestDocument,
@@ -15,6 +16,7 @@ import {
 import katex from "katex"
 import type pg from "pg"
 import { insertAdminAudit, type AuditActor } from "./admin-audit.repository.js"
+import { DraftExistsError } from "./draft-errors.js"
 
 type Section = TestDocument["sections"][number]
 type Playback = Section["playback"]
@@ -65,6 +67,15 @@ async function insertTestDocument(tx: PgQueryable, doc: TestDocument) {
     [doc.slug],
   )
   const testId = test.rows[0].id
+
+  const open = await tx.query(
+    `SELECT 1 FROM test_version WHERE test_id = $1 AND published_at IS NULL`,
+    [testId],
+  )
+
+  if (open.rows.length > 0) {
+    throw new DraftExistsError(testId)
+  }
 
   const next = await tx.query<{ n: number }>(
     `SELECT COALESCE(MAX(version), 0) + 1 AS n FROM test_version WHERE test_id = $1`,
@@ -162,8 +173,8 @@ async function insertTestDocument(tx: PgQueryable, doc: TestDocument) {
         questionOrdinal += 1
         const qi = await tx.query<{ id: string }>(
           `INSERT INTO question (test_version_id, question_group_id, question_key,
-                                 ordinal, prompt, type, points, prompt_blocks)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb) RETURNING id`,
+                                 ordinal, prompt, type, points, prompt_blocks, figure)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb) RETURNING id`,
           [
             versionId,
             groupId,
@@ -173,6 +184,7 @@ async function insertTestDocument(tx: PgQueryable, doc: TestDocument) {
             q.type,
             q.points,
             JSON.stringify(q.promptBlocks),
+            q.figure === undefined ? null : JSON.stringify(q.figure),
           ],
         )
         const questionId = qi.rows[0].id
@@ -555,6 +567,7 @@ interface ExportRow {
   q_prompt: string
   q_type: string
   q_points: number
+  q_figure: Figure | null
   c_ordinal: number
   c_label_blocks: ContentBlock[] | null
   c_label: string
@@ -617,6 +630,7 @@ function toQuestion(row: ExportRow, tags: string[]): Question {
     ...(row.q_prompt_blocks ? { promptBlocks: row.q_prompt_blocks } : {}),
     type: row.q_type as Question["type"],
     points: row.q_points,
+    ...(row.q_figure ? { figure: row.q_figure } : {}),
     ...(tags.length ? { tags } : {}),
     choices: [],
   }
@@ -654,7 +668,7 @@ export async function exportTestDocument(
             ma.filename st_filename, st.image_svg st_image_svg, st.max_plays st_max_plays,
             st.allow_pause st_allow_pause, st.allow_seek st_allow_seek,
             q.ordinal q_ordinal, q.question_key q_key, q.prompt q_prompt, q.prompt_blocks q_prompt_blocks,
-            q.type::text q_type, q.points q_points,
+            q.type::text q_type, q.points q_points, q.figure q_figure,
             c.ordinal c_ordinal, c.label c_label, c.label_blocks c_label_blocks, c.is_correct c_correct,
             c.image_svg c_image_svg
        FROM test_section ts

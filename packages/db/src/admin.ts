@@ -90,6 +90,23 @@ export type {
 }
 
 export {
+  DraftChangedError,
+  DraftExistsError,
+  DraftNodeNotFoundError,
+  DraftRuleError,
+  DraftVersionNotFoundError,
+  InvalidOrderError,
+  MathQuestionLockedError,
+  MediaNotFoundError,
+  NoPublishedVersionError,
+  OnlyVersionError,
+  QuestionKeyTakenError,
+  QuizNotFoundError,
+  QuizPublishedError,
+  SlugTakenError,
+} from "./repositories/draft-errors.js"
+
+export {
   insertAdminAudit,
   CandidateReviewError,
   claimQueuedGenerationRequest,

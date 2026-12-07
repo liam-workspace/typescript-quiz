@@ -76,6 +76,7 @@ describe("session storage", () => {
         idToken: tokenFor("sub-1"),
         refreshToken: "r1",
       })
+      tokenStore.set("pkce_verifier", "left-by-sub-1")
       client.setTokens({
         accessToken: tokenFor("sub-2"),
         idToken: tokenFor("sub-2"),
@@ -83,6 +84,7 @@ describe("session storage", () => {
 
       expect(tokenStore.get("sub")).toBe("sub-2")
       expect(tokenStore.get("refresh_token")).toBeNull()
+      expect(tokenStore.get("pkce_verifier")).toBeNull()
     })
 
     it("keeps a rotated refresh token for the same account", () => {

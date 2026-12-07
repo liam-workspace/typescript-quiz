@@ -133,7 +133,7 @@ describe("content tools", () => {
 
   it("the figure argument accepts and refuses exactly what the shared schema does", () => {
     const samples: unknown[] = [
-      { kind: "rect", w: 8, h: 5 }, { kind: "rect", w: 0, h: 5 }, { kind: "rect", w: "8", h: 5 }, { kind: "rect", w: 8, h: 5, unit: "cm" },
+      { kind: "rect", w: 8, h: 5 }, { kind: "rect", w: 0, h: 5 }, { kind: "rect", w: 0.000001, h: 5 }, { kind: "rect", w: 0.00001, h: 100_000 }, { kind: "rect", w: 5, h: 100_001 }, { kind: "rect", w: "8", h: 5 }, { kind: "rect", w: 8, h: 5, unit: "cm" },
       { kind: "triangle", a: 50, b: 60 }, { kind: "triangle", a: 90, b: 90 }, { kind: "triangle", a: 179.9, b: 0.05 },
       { kind: "circle", r: 6 }, { kind: "circle", r: -1 }, { kind: "angle", deg: 40 }, { kind: "angle", deg: "?" },
       { kind: "angle", deg: 180 }, { kind: "angle", deg: 0 }, { kind: "hexagon", r: 1 }, null, "rect", 7,
@@ -159,6 +159,7 @@ describe("content tools", () => {
     ["update_question_group", { versionId: V, groupId: G, revision: 1 }],
     ["add_question", { versionId: V, revision: 1, groupId: G, prompt: "p", type: "single_choice", points: 1, choices: [choices[0]] }],
     ["add_question", { versionId: V, revision: 1, groupId: G, prompt: "p", type: "single_choice", points: 1, choices: [choices[0], choices[0]] }],
+    ["add_question", { versionId: V, revision: 1, groupId: G, prompt: "p", type: "single_choice", points: 1, choices: [{ id: Q, ...choices[0] }, choices[1]] }],
     ["add_question", { versionId: V, groupId: G, prompt: "p", type: "single_choice", points: 1, choices }],
     ["update_question", { versionId: V, questionId: Q, revision: 1 }],
     ["update_question", { versionId: V, questionId: Q, revision: 1, questionKey: "q9" }],

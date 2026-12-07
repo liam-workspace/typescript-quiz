@@ -329,5 +329,11 @@
   "library.due": "Fällig am {{date}}",
   "library.wasDue": "War fällig am {{date}}",
   "library.assignedWaiting_one": "Dir ist ein Test zugewiesen.",
-  "library.assignedWaiting_other": "Dir sind {{count}} Tests zugewiesen."
+  "library.assignedWaiting_other": "Dir sind {{count}} Tests zugewiesen.",
+  "access.paused.title": "Dein Üben ist pausiert",
+  "access.paused.body": "Ein Elternteil hat dieses Konto pausiert. Bitte es, das Konto wieder einzuschalten.",
+  "access.tryAgain": "Erneut versuchen",
+  "access.stillBlocked": "Noch nicht verfügbar. Frag ein Elternteil und versuche es dann noch einmal.",
+  "access.held": "Deine Antworten sind auf diesem Gerät gespeichert. Sie werden gesendet, sobald du dich wieder anmelden kannst.",
+  "toast.accessRestored": "Willkommen zurück. Deine gespeicherten Antworten wurden gesendet."
 }

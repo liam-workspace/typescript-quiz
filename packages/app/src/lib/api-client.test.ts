@@ -3,6 +3,7 @@ import { resetAuthClientForTests, signOut } from "./auth.js"
 import { ApiError, apiFetch, resetApiClientForTests } from "./api-client.js"
 import { requestUrl } from "../test/requestUrl.js"
 import { seedSession, tokenFor } from "../test/session.js"
+import { accessHold } from "./access-hold.js"
 import { tokenStore } from "./tokenStore.js"
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -20,11 +21,19 @@ describe("apiFetch", () => {
   })
 
   afterEach(() => {
+    accessHold.release()
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
     tokenStore.clear()
     resetAuthClientForTests()
     resetApiClientForTests()
+  })
+
+  it.each([["student_disabled", "student_disabled"], ["role_not_granted", "role_not_granted"], ["not_your_attempt", null]])("a 403 %s records hold %s, then still throws the ApiError", async (type, hold) => {
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ type, title: "x", status: 403 }, 403)))
+
+    await expect(apiFetch("/me")).rejects.toBeInstanceOf(ApiError)
+    expect(accessHold.get()).toBe(hold)
   })
 
   it("attaches the dev bearer token when one is configured and there is no real session", async () => {

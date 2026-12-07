@@ -329,5 +329,11 @@
   "library.due": "À faire pour le {{date}}",
   "library.wasDue": "Était à faire pour le {{date}}",
   "library.assignedWaiting_one": "Un test t’est assigné.",
-  "library.assignedWaiting_other": "{{count}} tests te sont assignés."
+  "library.assignedWaiting_other": "{{count}} tests te sont assignés.",
+  "access.paused.title": "Ton entraînement est en pause",
+  "access.paused.body": "Un parent a mis ce compte en pause. Demande-lui de le réactiver.",
+  "access.tryAgain": "Réessayer",
+  "access.stillBlocked": "Toujours indisponible. Demande à un parent, puis réessaie.",
+  "access.held": "Tes réponses sont enregistrées sur cet appareil. Elles seront envoyées dès que tu pourras te reconnecter.",
+  "toast.accessRestored": "Content de te revoir. Tes réponses enregistrées ont été envoyées."
 }

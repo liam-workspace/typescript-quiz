@@ -329,5 +329,11 @@
   "library.due": "Vence el {{date}}",
   "library.wasDue": "Venció el {{date}}",
   "library.assignedWaiting_one": "Tienes un test asignado.",
-  "library.assignedWaiting_other": "Tienes {{count}} tests asignados."
+  "library.assignedWaiting_other": "Tienes {{count}} tests asignados.",
+  "access.paused.title": "Tu práctica está en pausa",
+  "access.paused.body": "Un adulto ha puesto esta cuenta en pausa. Pídele que la reactive.",
+  "access.tryAgain": "Intentar de nuevo",
+  "access.stillBlocked": "Todavía no está disponible. Pregunta a un adulto y vuelve a intentarlo.",
+  "access.held": "Tus respuestas están guardadas en este dispositivo. Se enviarán cuando puedas volver a iniciar sesión.",
+  "toast.accessRestored": "Bienvenido de nuevo. Se enviaron tus respuestas guardadas."
 }

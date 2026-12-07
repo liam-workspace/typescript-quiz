@@ -317,5 +317,11 @@
   "library.comingDue": "もうすぐ期限",
   "library.due": "期限 {{date}}",
   "library.wasDue": "期限は {{date}} でした",
-  "library.assignedWaiting_other": "あなたに割り当てられたテストが{{count}}件あります。"
+  "library.assignedWaiting_other": "あなたに割り当てられたテストが{{count}}件あります。",
+  "access.paused.title": "練習は一時停止中です",
+  "access.paused.body": "保護者がこのアカウントを一時停止しました。再開してもらってください。",
+  "access.tryAgain": "もう一度",
+  "access.stillBlocked": "まだ利用できません。保護者に聞いて、もう一度試してください。",
+  "access.held": "回答はこの端末に保存されています。もう一度ログインできるようになったら送信されます。",
+  "toast.accessRestored": "おかえりなさい。保存していた回答を送信しました。"
 }

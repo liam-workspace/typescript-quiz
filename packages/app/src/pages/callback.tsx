@@ -15,11 +15,17 @@ export interface LoadCallbackDeps {
     code: string,
   ) => ReturnType<typeof completeSignInImpl>
   readonly readAndClearPostSignInRedirect: () => string | null
+  readonly afterSignIn?: () => void
 }
 
 const defaultDeps: LoadCallbackDeps = {
   completeSignIn: completeSignInImpl,
   readAndClearPostSignInRedirect: readAndClearPostSignInRedirectImpl,
+  afterSignIn: () => {
+    void import("../lib/held-work.js").then(({ resumeHeldWork }) =>
+      resumeHeldWork(),
+    )
+  },
 }
 
 /**
@@ -42,6 +48,7 @@ export async function loadCallback(
   }
 
   await deps.completeSignIn(code)
+  deps.afterSignIn?.()
 
   return deps.readAndClearPostSignInRedirect() ?? "/"
 }

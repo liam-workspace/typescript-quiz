@@ -1,4 +1,5 @@
 import { createAuthedFetch } from "@liam-workspace/auth-client"
+import { accessHold, holdReasonOf } from "./access-hold.js"
 import {
   clearSessionAndRedirectToSignIn,
   getAuthClient,
@@ -138,6 +139,14 @@ export async function apiFetch<T>(
   const body: unknown = await response.json().catch(() => null)
 
   if (!response.ok || body === null) {
+    // A paused or role-less account: remember it so the root shows the
+    // paused screen and unsent work is held, then fail the request as usual.
+    const reason = holdReasonOf(response.status, body)
+
+    if (reason !== null) {
+      accessHold.hold(reason)
+    }
+
     const problem = parseProblem(body, response.status)
 
     throw new ApiError(

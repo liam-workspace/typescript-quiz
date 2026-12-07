@@ -329,5 +329,11 @@
   "library.due": "Scade il {{date}}",
   "library.wasDue": "Scadeva il {{date}}",
   "library.assignedWaiting_one": "Hai un test assegnato.",
-  "library.assignedWaiting_other": "Hai {{count}} test assegnati."
+  "library.assignedWaiting_other": "Hai {{count}} test assegnati.",
+  "access.paused.title": "Il tuo esercizio è in pausa",
+  "access.paused.body": "Un genitore ha messo in pausa questo account. Chiedigli di riattivarlo.",
+  "access.tryAgain": "Riprova",
+  "access.stillBlocked": "Ancora non disponibile. Chiedi a un genitore, poi riprova.",
+  "access.held": "Le tue risposte sono salvate su questo dispositivo. Saranno inviate quando potrai accedere di nuovo.",
+  "toast.accessRestored": "Bentornato. Le tue risposte salvate sono state inviate."
 }

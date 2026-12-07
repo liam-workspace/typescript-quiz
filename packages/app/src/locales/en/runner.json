@@ -329,5 +329,11 @@
   "library.due": "Due {{date}}",
   "library.wasDue": "Was due {{date}}",
   "library.assignedWaiting_one": "You have one test assigned to you.",
-  "library.assignedWaiting_other": "You have {{count}} tests assigned to you."
+  "library.assignedWaiting_other": "You have {{count}} tests assigned to you.",
+  "access.paused.title": "Your practice is paused",
+  "access.paused.body": "A parent has paused this account. Ask them to turn it back on.",
+  "access.tryAgain": "Try again",
+  "access.stillBlocked": "Still not available. Ask a parent, then try again.",
+  "access.held": "Your answers are saved on this device. They will be sent after you can sign in again.",
+  "toast.accessRestored": "Welcome back. Your saved answers were sent."
 }

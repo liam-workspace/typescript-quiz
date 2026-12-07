@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { directoryOf, loadLearnerDirectory } from "./learner-directory.js"
 
-const mia = { id: "11111111-aaaa-4000-8000-000000000001", displayName: "Mia Tran", email: "mia@example.test", attemptCount: 1, lastAttemptAt: null }
+const mia = { id: "11111111-aaaa-4000-8000-000000000001", displayName: "Mia Tran", email: "mia@example.test", level: null, disabled: false, attemptCount: 1, lastAttemptAt: null }
 
 describe("learner directory", () => {
   afterEach(() => {

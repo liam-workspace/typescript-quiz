@@ -22,6 +22,8 @@ const learner = (
   id,
   displayName,
   email: `${displayName.split(" ")[0]?.toLowerCase() ?? "x"}@example.test`,
+  level: null,
+  disabled: false,
   ...activity,
 })
 const result = {

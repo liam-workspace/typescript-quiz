@@ -9,6 +9,8 @@ const learner = (id: string) => ({
   id,
   displayName: `Learner ${id}`,
   email: `${id}@example.test`,
+  level: null,
+  disabled: false,
   attemptCount: 0,
   lastAttemptAt: null,
 })

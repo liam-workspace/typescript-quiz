@@ -37,6 +37,8 @@ const learners = page([
     id: MIA,
     displayName: "Mia Tran",
     email: "mia@example.test",
+    level: null,
+    disabled: false,
     attemptCount: 1,
     lastAttemptAt: null,
   },

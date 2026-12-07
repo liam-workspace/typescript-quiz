@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { ApiError } from "./api-client.js"
-import { describeProblem, isDraftChanged, problemOf } from "./problem.js"
+import { describeProblem, problemMessages, isDraftChanged, problemOf } from "./problem.js"
 
 const apiError = (problem: unknown) => Object.assign(Object.create(ApiError.prototype) as ApiError, { problem })
 
@@ -47,3 +47,13 @@ describe("problemOf", () => {
     expect(describeProblem(new Error("boom"))).toBe("Something went wrong. Try again.")
   })
 })
+
+describe("problemMessages", () => {
+  it("gives one line for each violation and each issue, so a screen can list them", () => {
+    expect(problemMessages(apiError({ type: "validation_failed", title: "Refused", status: 422, violations: [{ rule: "a", detail: "One." }, { rule: "b", detail: "Two." }] }))).toEqual(["One.", "Two."])
+    expect(problemMessages(apiError({ type: "x", title: "Bad", status: 400, issues: [{ message: "Three." }] }))).toEqual(["Three."])
+    expect(problemMessages(apiError({ type: "x", title: "Bad", status: 400 }))).toEqual(["Bad"])
+    expect(problemMessages(new Error("boom"))).toEqual(["Something went wrong. Try again."])
+  })
+})
+

@@ -1,5 +1,5 @@
 import { AlertDialog } from "radix-ui"
-import type { JSX, ReactNode } from "react"
+import type { JSX, ReactNode, RefObject } from "react"
 import { useReturnFocus } from "../lib/return-focus.js"
 
 export interface ConfirmDialogProps {
@@ -16,6 +16,8 @@ export interface ConfirmDialogProps {
   // Does not close the dialog. The caller closes it with `onOpenChange(false)`
   // when the work succeeded, and can keep it open to show a failure.
   readonly onConfirm: () => void
+  // Where focus goes when it closes, if not back to what opened it.
+  readonly returnFocusTo?: RefObject<HTMLElement | null>
 }
 
 // Prototype `App.confirm`. Focus starts on Cancel, so Enter never confirms by
@@ -31,8 +33,9 @@ export function ConfirmDialog({
   danger,
   busy,
   onConfirm,
+  returnFocusTo,
 }: ConfirmDialogProps): JSX.Element {
-  const focus = useReturnFocus()
+  const focus = useReturnFocus(returnFocusTo)
 
   return (
     <AlertDialog.Root open={open} onOpenChange={onOpenChange}>

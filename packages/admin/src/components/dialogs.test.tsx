@@ -35,6 +35,24 @@ function Harness(props: Partial<ConfirmDialogProps>) {
 }
 
 describe("ConfirmDialog", () => {
+  it("returns focus to the element it was told to, when what opened it is gone", async () => {
+    const user = userEvent.setup()
+    const target = { current: null as HTMLElement | null }
+
+    render(
+      <>
+        <button type="button" ref={(node) => { target.current = node }}>
+          Elsewhere
+        </button>
+        <Harness returnFocusTo={target} />
+      </>,
+    )
+    await user.click(screen.getByRole("button", { name: "Archive" }))
+    await user.click(await screen.findByRole("button", { name: "Cancel" }))
+
+    expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus()
+  })
+
   it("is a named alert dialog that starts on Cancel", async () => {
     const user = userEvent.setup()
 

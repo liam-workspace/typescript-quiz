@@ -56,16 +56,20 @@ export function problemOf(error: unknown): ProblemInfo | null {
 
 export const isDraftChanged = (error: unknown): boolean => problemOf(error)?.type === "draft_changed"
 
-export function describeProblem(error: unknown): string {
+/** What the server said, one line per violation or issue, or its title, or a generic line. */
+export function problemMessages(error: unknown): string[] {
   const problem = problemOf(error)
 
   if (problem?.violations?.length) {
-    return problem.violations.map((v) => v.detail).join(" ")
+    return problem.violations.map((v) => v.detail)
   }
 
   if (problem?.issues?.length) {
-    return problem.issues.map((i) => i.message).join(" ")
+    return problem.issues.map((i) => i.message)
   }
 
-  return problem?.title ?? "Something went wrong. Try again."
+  return [problem?.title ?? "Something went wrong. Try again."]
 }
+
+export const describeProblem = (error: unknown): string =>
+  problemMessages(error).join(" ")

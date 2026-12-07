@@ -266,12 +266,18 @@ describe("the draft editor", () => {
     const down = screen.getByRole("button", { name: /Move 1\. What is the area.* down/ })
     const up = screen.getByRole("button", { name: /Move 2\. Which picture.* up/ })
 
-    await act(async () => {
+    await act(() => {
       down.click()
       up.click()
+
+      return Promise.resolve()
     })
     expect(quizApi.reorderDraft).toHaveBeenCalledTimes(1)
-    await act(async () => { finish({ revision: 4 }) })
+    await act(() => {
+      finish({ revision: 4 })
+
+      return Promise.resolve()
+    })
 
     expect(screen.getByRole("button", { name: /Move 2\. What is the area.* up/ })).toHaveFocus()
     vi.mocked(quizApi.reorderDraft).mockReset()

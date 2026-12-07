@@ -1,10 +1,14 @@
-import { Link, createFileRoute } from "@tanstack/react-router"
-import { useState } from "react"
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
+import { useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { AdminQuestionEditor } from "../components/AdminQuestionEditor.js"
 import { EmptyState } from "../components/EmptyState.js"
+import { Icon } from "../components/Icon.js"
+import { QuizActionDialogs } from "../components/QuizActionDialogs.js"
+import { QuizActions } from "../components/QuizActions.js"
 import { QuizHeader } from "../components/QuizHeader.js"
 import { SectionList } from "../components/SectionList.js"
+import { Sheet } from "../components/Sheet.js"
 import {
   getAdminTest,
   listAllAdminQuestions,
@@ -12,6 +16,7 @@ import {
 } from "../lib/admin-api.js"
 import type { AdminQuestion, AdminTestDetail } from "../lib/api-types.js"
 import { orNotFound } from "../lib/load.js"
+import { actionQuizOf, useQuizActions } from "../lib/use-quiz-actions.js"
 
 interface AdminQuizDetailData {
   readonly quiz: AdminTestDetail
@@ -69,6 +74,12 @@ export function AdminQuizDetailScreen({
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const editable = data.quiz.status === "draft"
+  const navigate = useNavigate()
+  const action = actionQuizOf(data.quiz)
+  const actions = useQuizActions(action)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const moreButton = useRef<HTMLButtonElement>(null)
+  const returnTo = useRef<HTMLElement | null>(null)
 
   function updateQuestion(question: AdminQuestion) {
     setData((current) => {
@@ -207,6 +218,84 @@ export function AdminQuizDetailScreen({
         quiz={data.quiz}
         questionCount={data.questions.length}
         note={description}
+        actions={
+          <>
+            {action.hasDraft ? (
+              <Link
+                className="btn"
+                to="/quizzes/$testId/edit"
+                params={{ testId: action.id }}
+              >
+                <Icon name="pen" size="sm" />
+                Edit draft
+              </Link>
+            ) : null}
+            {!action.hasDraft && action.published ? (
+              <button
+                className="btn"
+                type="button"
+                onClick={() => {
+                  returnTo.current = null
+                  actions.ask("revise")
+                }}
+              >
+                <Icon name="pen" size="sm" />
+                Revise
+              </button>
+            ) : null}
+            <button
+              ref={moreButton}
+              className="btn ghost"
+              type="button"
+              onClick={() => {
+                setMenuOpen(true)
+              }}
+            >
+              <Icon name="dots" />
+              More
+            </button>
+          </>
+        }
+      />
+      {actions.draftExists ? (
+        <p className="notice" role="status">
+          <Icon name="alert" />
+          <span className="grow">This quiz already has a draft.</span>
+          <Link
+            className="btn sec"
+            to="/quizzes/$testId/edit"
+            params={{ testId: action.id }}
+          >
+            Open the draft
+          </Link>
+        </p>
+      ) : null}
+      <Sheet open={menuOpen} onOpenChange={setMenuOpen} title={action.title}>
+        <QuizActions
+          quiz={action}
+          onAsk={(pending) => {
+            setMenuOpen(false)
+            returnTo.current = moreButton.current
+            actions.ask(pending)
+          }}
+          onExport={() => {
+            setMenuOpen(false)
+            void navigate({
+              to: "/quizzes/$testId/export",
+              params: { testId: action.id },
+            })
+          }}
+        />
+      </Sheet>
+      <QuizActionDialogs
+        quiz={action}
+        pending={actions.pending}
+        busy={actions.busy}
+        onConfirm={() => void actions.confirm()}
+        onCancel={() => {
+          actions.cancel()
+        }}
+        returnFocusTo={returnTo}
       />
       <SectionList sections={data.quiz.sections} />
       {data.truncated ? (
@@ -274,7 +363,10 @@ export const Route = createFileRoute("/_shell/quizzes/$testId")({
     const data = Route.useLoaderData()
 
     return data ? (
-      <AdminQuizDetailScreen key={data.quiz.id} initialData={data} />
+      <AdminQuizDetailScreen
+        key={`${data.quiz.id}:${data.quiz.status}:${data.quiz.draftVersionId ?? ""}`}
+        initialData={data}
+      />
     ) : (
       <QuizNotFound />
     )

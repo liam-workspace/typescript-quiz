@@ -1,7 +1,8 @@
-import { cleanup, render, screen, within } from "@testing-library/react"
+import { cleanup, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import "../i18n.js"
+import { renderWithRouter } from "../test/renderWithRouter.js"
 import type { AdminQuestion, AdminTestDetail } from "../lib/api-types.js"
 import {
   AdminQuizDetailScreen,
@@ -37,7 +38,7 @@ function response(body: unknown, status = 200) {
 }
 
 function renderEditor(detail: AdminTestDetail = quiz, questions = [question]) {
-  return render(
+  return renderWithRouter(
     <AdminQuizDetailScreen
       initialData={{ quiz: detail, questions, nextCursor: null }}
     />,
@@ -268,7 +269,7 @@ describe("draft question editor", () => {
 
       throw new Error(`Unexpected request: ${String(input)}`)
     })
-    render(
+    renderWithRouter(
       <AdminQuizDetailScreen
         initialData={await loadAdminQuizDetail("quiz-1")}
       />,
@@ -304,7 +305,7 @@ describe("draft question editor", () => {
 
       throw new Error(`Unexpected request: ${String(input)}`)
     })
-    render(
+    renderWithRouter(
       <AdminQuizDetailScreen
         initialData={{ quiz, questions: [question, second], nextCursor: null }}
       />,

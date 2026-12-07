@@ -1,4 +1,4 @@
-import type { JSX } from "react"
+import type { JSX, ReactNode } from "react"
 import { formatDay, plural } from "../lib/format.js"
 import { quizChips } from "../lib/quiz-status.js"
 import type { AdminTestDetail } from "../lib/api-types.js"
@@ -10,6 +10,8 @@ export interface QuizHeaderProps {
   readonly questionCount: number
   // One line about what the admin can do with this version.
   readonly note: string
+  // The buttons of this page: edit, revise, More.
+  readonly actions?: ReactNode
 }
 
 function facts(quiz: AdminTestDetail, questionCount: number): string {
@@ -31,12 +33,17 @@ export function QuizHeader({
   quiz,
   questionCount,
   note,
+  actions,
 }: QuizHeaderProps): JSX.Element {
   const newerDraft = quiz.status === "draft" && quiz.currentVersionId !== null
 
   return (
     <div className="stack">
-      <PageHead title={quiz.title} sub={facts(quiz, questionCount)} />
+      <PageHead
+        title={quiz.title}
+        sub={facts(quiz, questionCount)}
+        actions={actions}
+      />
       <div className="chips">
         {quizChips(quiz).map((chip) => (
           <Chip key={chip.label} tone={chip.tone}>

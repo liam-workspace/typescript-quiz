@@ -1,6 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router"
+import { Link, createFileRoute } from "@tanstack/react-router"
 import { z } from "zod"
 import { EmptyState } from "../components/EmptyState.js"
+import { Icon } from "../components/Icon.js"
 import { LoadMore } from "../components/LoadMore.js"
 import { PageHead } from "../components/PageHead.js"
 import { QuizRow } from "../components/QuizRow.js"
@@ -68,6 +69,18 @@ export function QuizzesScreen({
       <PageHead
         title="Quizzes"
         sub="Published versions never change. Edit them through a draft."
+        actions={
+          <>
+            <Link className="btn" to="/quizzes/new">
+              <Icon name="plus" size="sm" />
+              New quiz
+            </Link>
+            <Link className="btn sec" to="/quizzes/import">
+              <Icon name="upload" size="sm" />
+              Import
+            </Link>
+          </>
+        }
       />
       <div className="filters">
         <SearchField

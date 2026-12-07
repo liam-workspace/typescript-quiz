@@ -8,7 +8,7 @@ import {
   type AdminPagination,
   type ContentBlock,
   type MathProblemSpec,
-  type ValidationResult,
+  type MathValidationResult,
 } from "@pp/common"
 import type pg from "pg"
 import { InvalidCursorError } from "./catalog.repository.js"
@@ -57,7 +57,7 @@ export type GenerationCandidateInput =
     }
   | { providerFailure: string; rawResponse?: unknown }
 
-interface CandidateValidation extends ValidationResult {
+interface CandidateValidation extends MathValidationResult {
   source: "provider" | "math" | "presentation" | "duplicate"
   duplicateContentHash?: string
 }

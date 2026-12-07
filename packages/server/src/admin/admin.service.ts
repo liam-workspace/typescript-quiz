@@ -18,6 +18,7 @@ import {
   type AdminTestDetail,
   type AdminTestPage,
   type Clock,
+  type DraftQuestionPatch,
   type TestDocument,
 } from "@pp/common"
 import { InvalidCursorError } from "@pp/db"
@@ -292,6 +293,36 @@ async function readAdminPage<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
+const APPLICABLE_PATCH_KEYS = new Set(["revision", "prompt", "choices"])
+
+/**
+ * The part of a draft question update the database layer applies today, or
+ * null when the request asks for more (Task 17 lifts this). A save without a
+ * revision is accepted and last write wins until the editor sends one.
+ */
+function applicableDraftPatch(patch: DraftQuestionPatch):
+  | {
+      prompt?: string
+      choices?: Array<{ id: string; label: string; isCorrect: boolean }>
+    }
+  | null {
+  const unsupported = Object.entries(patch).some(
+    ([key, value]) => value !== undefined && !APPLICABLE_PATCH_KEYS.has(key),
+  )
+
+  if (unsupported) {
+    return null
+  }
+
+  const choices = patch.choices?.map((choice) => ({ ...choice, id: choice.id ?? "" }))
+
+  if (choices?.some((choice) => choice.id === "")) {
+    return null
+  }
+
+  return { prompt: patch.prompt, choices }
+}
+
 function testNotFound(): ProblemException {
   return new ProblemException({
     type: "test_not_found",
@@ -363,10 +394,20 @@ export class AdminService {
       })
     }
 
+    const patch = applicableDraftPatch(parsed.data)
+
+    if (patch === null) {
+      throw new ProblemException({
+        type: "invalid_draft_question_patch",
+        title: "Only prompt and choices with ids can be edited here for now.",
+        status: HttpStatus.BAD_REQUEST,
+      })
+    }
+
     const question = await patchDraftQuestion(this.readPool, {
       versionId,
       questionId,
-      patch: parsed.data,
+      patch,
     }).catch((error: unknown) => {
       if (error instanceof DraftQuestionNotFoundError) {
         throw new ProblemException({

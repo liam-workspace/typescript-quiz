@@ -1,10 +1,6 @@
 /* eslint-disable max-classes-per-file -- Draft mutation errors share this repository boundary. */
 import { withTransaction } from "@liam-workspace/node-postgres"
-import {
-  draftQuestionPatchSchema,
-  type AdminQuestion,
-  type DraftQuestionPatch,
-} from "@pp/common"
+import type { AdminQuestion } from "@pp/common"
 import type pg from "pg"
 
 /** The version or question does not exist, or the question belongs elsewhere. */
@@ -17,6 +13,16 @@ export class InvalidDraftChoicesError extends Error {}
 
 /** Flat text cannot safely replace multiple rich text fragments. */
 export class AmbiguousDraftTextError extends Error {}
+
+/**
+ * What this repository can apply today: the prompt and a same-size choice list
+ * with stable ids. The server validates the request against `@pp/common` and
+ * passes only these fields. Task 10 replaces this with the full draft update.
+ */
+export interface DraftQuestionPatch {
+  prompt?: string
+  choices?: Array<{ id: string; label: string; isCorrect: boolean }>
+}
 
 interface ChoiceRow {
   id: string
@@ -64,7 +70,7 @@ export function patchDraftQuestion(
   pool: pg.Pool,
   input: { versionId: string; questionId: string; patch: DraftQuestionPatch },
 ): Promise<AdminQuestion> {
-  const patch = draftQuestionPatchSchema.parse(input.patch)
+  const { patch } = input
 
   return withTransaction(pool, async (tx) => {
     // Publication takes this same lock before validating. Whichever operation

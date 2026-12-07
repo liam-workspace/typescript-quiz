@@ -17,3 +17,7 @@ export * from "./figure.js"
 export * from "./admin-contract.js"
 
 export * from "./math/verify.js"
+
+export * from "./draft-contract.js"
+
+export * from "./inline-math.js"

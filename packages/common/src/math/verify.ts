@@ -31,7 +31,7 @@ export interface MathProblemSpec {
   choices?: Array<{ answer: MathAnswer; isCorrect: boolean }>
 }
 
-export interface ValidationResult {
+export interface MathValidationResult {
   valid: boolean
   errors: string[]
 }
@@ -399,7 +399,7 @@ function solve(spec: MathProblemSpec): Rational {
   }).constant
 }
 
-export function verifyMathProblem(spec: MathProblemSpec): ValidationResult {
+export function verifyMathProblem(spec: MathProblemSpec): MathValidationResult {
   try {
     if (
       !spec ||

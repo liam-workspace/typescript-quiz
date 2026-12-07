@@ -1,7 +1,7 @@
 import type {
   ContentBlock,
   MathProblemSpec,
-  ValidationResult,
+  MathValidationResult,
 } from "@pp/common"
 import { apiFetch } from "./api-client.js"
 
@@ -22,7 +22,7 @@ interface MathGenerationRequestPage {
   readonly nextCursor: string | null
 }
 
-interface MathCandidateValidation extends ValidationResult {
+interface MathCandidateValidation extends MathValidationResult {
   readonly source: "provider" | "math" | "presentation" | "duplicate"
   readonly duplicateContentHash?: string
 }

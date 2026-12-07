@@ -18,26 +18,6 @@ export const adminTestFilterSchema = z
 
 export type AdminTestFilter = z.infer<typeof adminTestFilterSchema>
 
-const choicePatchSchema = z
-  .object({
-    id: z.string().min(1),
-    label: z.string().trim().min(1).max(2_000),
-    isCorrect: z.boolean(),
-  })
-  .strict()
-
-export const draftQuestionPatchSchema = z
-  .object({
-    prompt: z.string().trim().min(1).max(20_000).optional(),
-    choices: z.array(choicePatchSchema).min(2).max(100).optional(),
-  })
-  .strict()
-  .refine((patch) => Object.keys(patch).length > 0, {
-    message: "at least one editable field is required",
-  })
-
-export type DraftQuestionPatch = z.infer<typeof draftQuestionPatchSchema>
-
 export interface AdminOverview {
   tests: { total: number; drafts: number; published: number }
   attempts: { total: number; inProgress: number; completed: number }
@@ -50,6 +30,17 @@ export interface AdminTestSummary {
   status: "draft" | "published" | "archived"
   currentVersionId: string | null
   updatedAt: string
+  // Added in phase 2: always sent by the server, optional here so older
+  // fixtures and clients still type-check.
+  slug?: string
+  level?: "primary-step-1" | "primary-step-2" | null
+  archived?: boolean
+  publishedVersion?: number | null
+  draftVersionId?: string | null
+  draftVersion?: number | null
+  draftRevision?: number | null
+  questionCount?: number
+  durationSeconds?: number
 }
 
 export interface AdminTestPage {
@@ -57,17 +48,28 @@ export interface AdminTestPage {
   nextCursor: string | null
 }
 
+export interface AdminVersionRow {
+  versionId: string
+  version: number
+  publishedAt: string | null
+  revision: number
+  attemptCount: number
+}
+
 export interface AdminTestDetail extends AdminTestSummary {
   versionId: string
   description: string | null
   durationSeconds: number
   sections: Array<{ id: string; title: string; questionCount: number }>
+  versions?: AdminVersionRow[]
 }
 
 export interface AdminQuestion {
   id: string
   prompt: string
   choices: Array<{ id: string; label: string; isCorrect: boolean }>
+  /** Returned by the draft patch: the draft's revision after the change. */
+  revision?: number
 }
 
 export interface AdminQuestionPage {
@@ -138,5 +140,23 @@ export type AdminAuditAction =
   | "question.updated"
   | "math_candidate.reviewed"
   | "math_candidate.imported"
+  | "test_created"
+  | "test_deleted"
+  | "test_archived"
+  | "test_unarchived"
+  | "draft_revised"
+  | "draft_deleted"
+  | "draft_updated"
+  | "draft_reordered"
+  | "section_added"
+  | "section_updated"
+  | "section_removed"
+  | "group_added"
+  | "group_updated"
+  | "group_removed"
+  | "question_added"
+  | "question_removed"
+  | "media_upload_ticket_created"
+  | "media_upload_ticket_completed"
   | "attempt_detail_viewed"
   | "draft_question_updated"

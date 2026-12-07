@@ -52,6 +52,7 @@ CREATE TABLE student (
     display_name   text        NOT NULL,
     picture_url    text,
     level          student_level,                   -- null until a parent sets it
+    disabled_at    timestamptz,                     -- null = active; set by an admin's "pause access"
     created_at     timestamptz NOT NULL DEFAULT now(),
     updated_at     timestamptz NOT NULL DEFAULT now(),
 
@@ -93,9 +94,11 @@ CREATE TABLE test (
     -- rules a plain FK cannot: the version must be PUBLISHED and must
     -- belong to THIS test.
     current_version_id  uuid,
+    visibility          text        NOT NULL DEFAULT 'everyone',
     created_at          timestamptz NOT NULL DEFAULT now(),
     updated_at          timestamptz NOT NULL DEFAULT now(),
 
+    CONSTRAINT test_visibility_known CHECK (visibility IN ('everyone', 'assigned')),
     CONSTRAINT test_slug_not_blank CHECK (length(btrim(slug)) > 0)
 );
 
@@ -1205,3 +1208,23 @@ CREATE OR REPLACE VIEW publication_violation AS
       FROM question_group g JOIN test_section ts ON ts.id = g.test_section_id
      WHERE NOT EXISTS (SELECT 1 FROM question q WHERE q.question_group_id = g.id);
   
+
+-- =====================================================================
+-- Assignment. Read by the library, the brief, attempt start and the offline
+-- bundle when test.visibility = 'assigned'; never when resuming an attempt or
+-- syncing offline work. due_date is a calendar day, shown and never enforced.
+-- assigned_by is the admin subject (a claim, not a foreign key).
+-- =====================================================================
+
+CREATE TABLE test_assignment (
+    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    test_id      uuid        NOT NULL REFERENCES test (id) ON DELETE CASCADE,
+    student_id   uuid        NOT NULL REFERENCES student (id) ON DELETE CASCADE,
+    due_date     date,
+    assigned_by  text        NOT NULL,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    updated_at   timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT test_assignment_unique UNIQUE (test_id, student_id),
+    CONSTRAINT test_assignment_assigned_by_not_blank CHECK (length(btrim(assigned_by)) > 0)
+);
+CREATE INDEX test_assignment_student_idx ON test_assignment (student_id);

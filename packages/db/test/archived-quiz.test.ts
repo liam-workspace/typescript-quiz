@@ -117,7 +117,9 @@ async function waitForLockWait(pool: pg.Pool): Promise<void> {
       return
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 50)
+    })
   }
 
   throw new Error("the start never waited on the archive lock")

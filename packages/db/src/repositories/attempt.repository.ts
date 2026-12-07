@@ -1126,8 +1126,8 @@ export async function startOrResumeAttempt(
   db: PgQueryable,
   input: { studentId: string; slug: string; now: Date },
 ): Promise<StartResult> {
-  const { rows: versionRows } = await db.query<{ version_id: string }>(
-    `SELECT tv.id AS version_id
+  const { rows: versionRows } = await db.query<{ version_id: string; archived: boolean }>(
+    `SELECT tv.id AS version_id, (t.archived_at IS NOT NULL) AS archived
        FROM test t
        JOIN test_version tv ON tv.id = t.current_version_id AND tv.published_at IS NOT NULL
       WHERE t.slug = $1`,
@@ -1138,20 +1138,27 @@ export async function startOrResumeAttempt(
     throw new TestNotFoundError(input.slug)
   }
 
-  const [{ version_id: versionId }] = versionRows
+  const [{ version_id: versionId, archived }] = versionRows
 
   return withTransaction(db as pg.Pool, (tx) =>
     startOrResumeInTransaction(tx, {
       studentId: input.studentId,
       versionId,
       now: input.now,
+      archivedSlug: archived ? input.slug : null,
     }),
   )
 }
 
+function refuseIfArchived(input: { archivedSlug?: string | null }): void {
+  if (input.archivedSlug) {
+    throw new TestNotFoundError(input.archivedSlug)
+  }
+}
+
 async function startOrResumeInTransaction(
   tx: PgQueryable,
-  input: { studentId: string; versionId: string; now: Date },
+  input: { studentId: string; versionId: string; now: Date; archivedSlug?: string | null },
 ): Promise<StartResult> {
   const { rows: activeRows } = await tx.query<AttemptStartRow>(
     `SELECT id, created_at, started_at, expires_at, current_section_id, current_question_id
@@ -1181,11 +1188,15 @@ async function startOrResumeInTransaction(
       now: input.now,
     })
 
+    refuseIfArchived(input)
+
     return createAttempt(tx, input, {
       id: finalized.id,
       submittedAt: finalized.submittedAt,
     })
   }
+
+  refuseIfArchived(input)
 
   return createAttempt(tx, input, null)
 }

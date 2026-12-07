@@ -159,7 +159,7 @@ const PAGE_QUERY = `
     SELECT t.id, t.slug, tv.id AS version_id, tv.title, tv.level, tv.duration_seconds
       FROM test t
       JOIN test_version tv ON tv.id = t.current_version_id AND tv.published_at IS NOT NULL
-     WHERE $2::text IS NULL OR (tv.title, t.id) > ($2::text, $3::uuid)
+     WHERE t.archived_at IS NULL AND ($2::text IS NULL OR (tv.title, t.id) > ($2::text, $3::uuid))
      ORDER BY tv.title, t.id
      LIMIT $1
   )
@@ -441,7 +441,7 @@ const TEST_BRIEF_QUERY = `
            WHERE ts.test_version_id = tv.id
         ) s
     ) sec ON true
-   WHERE t.slug = $1
+   WHERE t.slug = $1 AND (t.archived_at IS NULL OR ip.attempt_id IS NOT NULL)
 `
 
 export async function loadTestBrief(

@@ -40,18 +40,6 @@ function toMediaAsset(row: MediaAssetDbRow): MediaAssetRow {
 
 const COLUMNS = `id, kind, filename, mime_type, byte_size, checksum, original_name`
 
-/**
- * Metadata-only insert. The caller (admin.service.ts) is the one that
- * coordinates a transaction wrapping this call with the file write to
- * `config.mediaRoot` -- that write is filesystem I/O, which does not
- * belong in a repository. Calling with a transactional client (rather
- * than the pool directly) is what lets the caller INSERT, then stream the
- * file, then COMMIT, so a mid-write failure rolls the row back too.
- *
- * `filename` is `UNIQUE` in the schema (`media_asset_filename_key`); a
- * duplicate surfaces here as a `23505` the caller maps to `409`, before
- * any bytes reach disk.
- */
 interface MediaInput {
   kind: MediaKind
   filename: string
@@ -80,6 +68,18 @@ async function auditUpload(
   }
 }
 
+/**
+ * Metadata-only insert. The caller (admin.service.ts) is the one that
+ * coordinates a transaction wrapping this call with the file write to
+ * `config.mediaRoot` -- that write is filesystem I/O, which does not
+ * belong in a repository. Calling with a transactional client (rather
+ * than the pool directly) is what lets the caller INSERT, then stream the
+ * file, then COMMIT, so a mid-write failure rolls the row back too.
+ *
+ * `filename` is `UNIQUE` in the schema (`media_asset_filename_key`); a
+ * duplicate surfaces here as a `23505` the caller maps to `409`, before
+ * any bytes reach disk.
+ */
 export async function recordMediaAsset(
   db: PgQueryable,
   input: MediaInput,
@@ -105,12 +105,41 @@ export async function recordMediaAsset(
   return row
 }
 
-/** Same bytes, same content-addressed filename: return what is already stored. */
+export class MediaAssetVanishedError extends Error {
+  constructor(readonly filename: string) {
+    super(`media asset ${filename} conflicted on insert, then disappeared before it could be read`)
+  }
+}
+
+const OR_EXISTING_ATTEMPTS = 3
+
+/**
+ * Same bytes, same content-addressed filename: return what is already stored.
+ * The row that caused the conflict can be deleted before the follow-up read,
+ * so the insert is retried a bounded number of times, then reported as
+ * `MediaAssetVanishedError` rather than a `TypeError` on an empty result.
+ */
 export async function recordMediaAssetOrExisting(
   db: PgQueryable,
   input: MediaInput,
   actor?: AuditActor,
 ): Promise<{ row: MediaAssetRow; created: boolean }> {
+  for (let attempt = 0; attempt < OR_EXISTING_ATTEMPTS; attempt += 1) {
+    const result = await insertOrFind(db, input, actor)
+
+    if (result !== null) {
+      return result
+    }
+  }
+
+  throw new MediaAssetVanishedError(input.filename)
+}
+
+async function insertOrFind(
+  db: PgQueryable,
+  input: MediaInput,
+  actor?: AuditActor,
+): Promise<{ row: MediaAssetRow; created: boolean } | null> {
   const inserted = await db.query<MediaAssetDbRow>(
     `INSERT INTO media_asset (kind, filename, mime_type, byte_size, checksum, original_name)
      VALUES ($1, $2, $3, $4, $5, $6)
@@ -139,5 +168,5 @@ export async function recordMediaAssetOrExisting(
     [input.filename],
   )
 
-  return { row: toMediaAsset(existing.rows[0]), created: false }
+  return existing.rows.length === 0 ? null : { row: toMediaAsset(existing.rows[0]), created: false }
 }

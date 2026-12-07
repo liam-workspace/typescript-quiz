@@ -418,15 +418,15 @@ describe("admin routes", () => {
     const response = await request(ready().http.getHttpServer() as App)
       .patch(f.path)
       .set("Authorization", `Bearer ${f.token}`)
-      .send({ prompt: "  Edited prompt?  ", choices })
+      .send({ revision: 1, prompt: "  Edited prompt?  ", choices })
       .expect(200)
-    const updated = response.body as AdminQuestion
-    expect(updated).toMatchObject({
+    const updated = response.body as AdminQuestion & { revision: number }
+    expect(updated).toEqual({
       id: f.question.id,
       prompt: "Edited prompt?",
       choices,
+      revision: 2,
     })
-    expect(typeof updated.revision).toBe("number")
     const persisted = await request(ready().http.getHttpServer() as App)
       .get("/api/admin/questions")
       .query({ testId: f.testId })
@@ -441,7 +441,7 @@ describe("admin routes", () => {
         action: "draft_question_updated",
         resource_type: "question",
         resource_id: f.question.id,
-        metadata: { versionId: f.versionId },
+        metadata: { versionId: f.versionId, revision: 2, clientId: expect.any(String) as string },
       },
     ])
   })
@@ -456,7 +456,7 @@ describe("admin routes", () => {
     const response = await request(ready().http.getHttpServer() as App)
       .patch(f.path)
       .set("Authorization", `Bearer ${f.token}`)
-      .send({ prompt: "Must not persist" })
+      .send({ revision: 1, prompt: "Must not persist" })
       .expect(409)
     expect(response.body).toMatchObject({
       type: "published_version_immutable",
@@ -476,7 +476,7 @@ describe("admin routes", () => {
     const response = await request(ready().http.getHttpServer() as App)
       .patch(`/api/admin/drafts/${other.versionId}/questions/${f.question.id}`)
       .set("Authorization", `Bearer ${f.token}`)
-      .send({ prompt: "Must not persist" })
+      .send({ revision: 1, prompt: "Must not persist" })
       .expect(404)
     expect(response.body).toMatchObject({
       type: "draft_question_not_found",
@@ -499,12 +499,12 @@ describe("admin routes", () => {
     })
     await request(ready().http.getHttpServer() as App)
       .patch(f.path)
-      .send({ prompt: "Must not persist" })
+      .send({ revision: 1, prompt: "Must not persist" })
       .expect(401)
     const response = await request(ready().http.getHttpServer() as App)
       .patch(f.path)
       .set("Authorization", `Bearer ${nonAdmin}`)
-      .send({ prompt: "Must not persist" })
+      .send({ revision: 1, prompt: "Must not persist" })
       .expect(403)
     expect(response.body).toMatchObject({ type: "admin_required", status: 403 })
     expect(await questionAudits(f.pool, f.question.id)).toEqual([])
@@ -519,7 +519,6 @@ describe("admin routes", () => {
     {},
     { prompt: " " },
     { prompt: 123 },
-    { prompt: "Allowed", points: 3 },
     { choices: [] },
     {
       choices: [
@@ -527,34 +526,12 @@ describe("admin routes", () => {
         { id: "y", label: "No", isCorrect: false },
       ],
     },
-    {
-      choices: [
-        {
-          id: "e0000000-0000-0000-0000-0000000000a1",
-          label: "Yes",
-          isCorrect: true,
-          labelBlocks: [{ kind: "text", value: "Yes" }],
-        },
-        { id: "e0000000-0000-0000-0000-0000000000a2", label: "No", isCorrect: false },
-      ],
-    },
-    {
-      choices: [
-        {
-          id: "e0000000-0000-0000-0000-0000000000a1",
-          label: "Yes",
-          isCorrect: true,
-          imageSvg: "<svg></svg>",
-        },
-        { id: "e0000000-0000-0000-0000-0000000000a2", label: "No", isCorrect: false },
-      ],
-    },
   ])("validates draft patch bodies strictly: %j", async (body) => {
     const f = await draftFixture(`draft-edit-invalid-${crypto.randomUUID()}`)
     const response = await request(ready().http.getHttpServer() as App)
       .patch(f.path)
       .set("Authorization", `Bearer ${f.token}`)
-      .send(body)
+      .send({ revision: 1, ...body })
       .expect(400)
     expect(response.body).toMatchObject({
       type: "invalid_draft_question_patch",
@@ -576,7 +553,7 @@ describe("admin routes", () => {
       const response = await request(ready().http.getHttpServer() as App)
         .patch(`/api/admin/drafts/${versionId}/questions/${questionId}`)
         .set("Authorization", `Bearer ${f.token}`)
-        .send({ prompt: "Must not persist" })
+        .send({ revision: 1, prompt: "Must not persist" })
         .expect(404)
       expect(response.body).toMatchObject({
         type: "draft_question_not_found",
@@ -592,6 +569,7 @@ describe("admin routes", () => {
       .patch(f.path)
       .set("Authorization", `Bearer ${f.token}`)
       .send({
+        revision: 1,
         prompt: "Must not persist",
         choices: f.question.choices.map((choice) => ({
           ...choice,
@@ -651,6 +629,7 @@ describe("admin routes", () => {
         .patch(f.path)
         .set("Authorization", `Bearer ${f.token}`)
         .send({
+          revision: 1,
           prompt: "Must not persist",
           choices: [...f.question.choices].reverse().map((choice) => ({
             ...choice,
@@ -671,7 +650,7 @@ describe("admin routes", () => {
     },
   )
 
-  it("returns 500 when the post-commit audit fails, with the edit already committed", async () => {
+  it("returns 500 and rolls the edit back when the audit fails", async () => {
     const f = await draftFixture("draft-edit-audit-failure")
     failAuditWrites = true
 
@@ -679,7 +658,7 @@ describe("admin routes", () => {
       const response = await request(ready().http.getHttpServer() as App)
         .patch(f.path)
         .set("Authorization", `Bearer ${f.token}`)
-        .send({ prompt: "Committed before audit failure" })
+        .send({ revision: 1, prompt: "Committed before audit failure" })
         .expect(500)
       expect(response.body).not.toHaveProperty("choices")
       expect(response.body).not.toHaveProperty("prompt")
@@ -691,7 +670,7 @@ describe("admin routes", () => {
       "SELECT prompt FROM question WHERE id = $1",
       [f.question.id],
     )
-    expect(stored.rows[0].prompt).toBe("Committed before audit failure")
+    expect(stored.rows[0].prompt).toBe(f.question.prompt)
     expect(await questionAudits(f.pool, f.question.id)).toEqual([])
   })
 

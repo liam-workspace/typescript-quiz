@@ -19,18 +19,12 @@ import {
   type AdminTestDetail,
   type AdminTestPage,
   type Clock,
-  type DraftQuestionPatch,
   type TestDocument,
 } from "@pp/common"
 import { InvalidCursorError } from "@pp/db"
 import { z } from "zod"
 import {
-  AmbiguousDraftTextError,
   DraftNotFoundError,
-  DraftQuestionNotFoundError,
-  InvalidDraftChoicesError,
-  MathQuestionLockedError,
-  PublishedVersionMutationError,
   exportTestDocument,
   importTestDocument,
   type AuditActor,
@@ -297,44 +291,6 @@ async function readAdminPage<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-const APPLICABLE_PATCH_KEYS = new Set(["revision", "prompt", "choices"])
-
-/**
- * The part of a draft question update the database layer applies today, or
- * null when the request asks for more (Task 17 lifts this). A save without a
- * revision is accepted and last write wins until the editor sends one.
- */
-function applicableDraftPatch(patch: DraftQuestionPatch):
-  | {
-      prompt?: string
-      choices?: Array<{ id: string; label: string; isCorrect: boolean }>
-    }
-  | null {
-  const unsupported = Object.entries(patch).some(
-    ([key, value]) => value !== undefined && !APPLICABLE_PATCH_KEYS.has(key),
-  )
-
-  if (unsupported) {
-    return null
-  }
-
-  const choices = patch.choices?.map((choice) => ({
-    id: choice.id ?? "",
-    label: choice.label,
-    isCorrect: choice.isCorrect,
-    extra: choice.labelBlocks !== undefined || choice.imageSvg !== undefined,
-  }))
-
-  if (choices?.some((choice) => choice.id === "" || choice.extra)) {
-    return null
-  }
-
-  return {
-    prompt: patch.prompt,
-    choices: choices?.map(({ id, label, isCorrect }) => ({ id, label, isCorrect })),
-  }
-}
-
 function testNotFound(): ProblemException {
   return new ProblemException({
     type: "test_not_found",
@@ -381,12 +337,12 @@ export class AdminService {
     return readAdminPage(() => listAdminQuestions(this.readPool, parsed))
   }
 
-  async patchDraftQuestion(
+  patchDraftQuestion(
     versionId: string,
     questionId: string,
     body: unknown,
-    adminSubject: string,
-  ): Promise<AdminQuestion> {
+    actor: AuditActor,
+  ): Promise<AdminQuestion & { revision: number }> {
     if (!UUID_PATTERN.test(versionId) || !UUID_PATTERN.test(questionId)) {
       throw new ProblemException({
         type: "draft_question_not_found",
@@ -395,86 +351,14 @@ export class AdminService {
       })
     }
 
-    const parsed = draftQuestionPatchSchema.safeParse(body)
-
-    if (!parsed.success) {
-      throw new ProblemException({
-        type: "invalid_draft_question_patch",
-        title: "The draft question patch failed validation.",
-        status: HttpStatus.BAD_REQUEST,
-        issues: parsed.error.issues,
-      })
-    }
-
-    const patch = applicableDraftPatch(parsed.data)
-
-    if (patch === null) {
-      throw new ProblemException({
-        type: "invalid_draft_question_patch",
-        title: "Only prompt and choices with ids can be edited here for now.",
-        status: HttpStatus.BAD_REQUEST,
-      })
-    }
-
-    const question = await patchDraftQuestion(this.readPool, {
-      versionId,
-      questionId,
-      patch,
-    }).catch((error: unknown) => {
-      if (error instanceof DraftQuestionNotFoundError) {
-        throw new ProblemException({
-          type: "draft_question_not_found",
-          title: "No such draft question exists in this version.",
-          status: HttpStatus.NOT_FOUND,
-        })
-      }
-
-      if (error instanceof PublishedVersionMutationError) {
-        throw new ProblemException({
-          type: "published_version_immutable",
-          title: "Published versions cannot be edited.",
-          status: HttpStatus.CONFLICT,
-        })
-      }
-
-      if (error instanceof AmbiguousDraftTextError) {
-        throw new ProblemException({
-          type: "ambiguous_draft_text",
-          title:
-            "Flat editing cannot safely modify rich content with multiple text blocks.",
-          status: HttpStatus.CONFLICT,
-        })
-      }
-
-      if (error instanceof MathQuestionLockedError) {
-        throw new ProblemException({
-          type: "math_question_locked",
-          title: "A question with a verified solution cannot be edited.",
-          status: HttpStatus.CONFLICT,
-        })
-      }
-
-      if (error instanceof InvalidDraftChoicesError) {
-        throw new ProblemException({
-          type: "invalid_draft_choices",
-          title: "Choices must retain the question's existing choice IDs.",
-          status: HttpStatus.BAD_REQUEST,
-        })
-      }
-
-      throw error
-    })
-
-    // The repository transaction has committed. Await the append before
-    // returning success; an audit failure returns 500 but cannot undo the edit.
-    await this.readPool.query(
-      `INSERT INTO admin_audit_log
-         (admin_subject, action, resource_type, resource_id, metadata)
-       VALUES ($1, 'draft_question_updated', 'question', $2, $3::jsonb)`,
-      [adminSubject, questionId, JSON.stringify({ versionId })],
+    const patch = parseBody(
+      draftQuestionPatchSchema,
+      body,
+      "invalid_draft_question_patch",
+      "The draft question patch failed validation.",
     )
 
-    return question
+    return mapErrors(() => patchDraftQuestion(this.readPool, { versionId, questionId, patch, actor }))
   }
 
   listResults(query: Record<string, unknown>): Promise<AdminResultPage> {

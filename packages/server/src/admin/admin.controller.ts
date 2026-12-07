@@ -100,13 +100,13 @@ export class AdminController {
     @Param("versionId") versionId: string,
     @Param("questionId") questionId: string,
     @Body() body: unknown,
-    @Req() request: { claims: JwtClaims & { sub: string } },
-  ): Promise<AdminQuestion> {
+    @Req() request: AdminRequest,
+  ): Promise<AdminQuestion & { revision: number }> {
     return this.admin.patchDraftQuestion(
       versionId,
       questionId,
       body,
-      request.claims.sub,
+      actorOf(request),
     )
   }
 

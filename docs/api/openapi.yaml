@@ -388,7 +388,7 @@ paths:
         "400": { $ref: "#/components/responses/InvalidBody" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "409":
-          description: The test is not published.
+          description: The test is not published, or the quiz is archived (test_not_published).
           content:
             {
               application/problem+json:
@@ -967,6 +967,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/AdminOnly" }
         "409": { description: The slug is taken (slug_taken)., content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
   /admin/tests/{testId}:
     get:
       tags: [Admin]
@@ -1012,6 +1013,7 @@ paths:
         "403": { $ref: "#/components/responses/AdminOnly" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { description: The quiz was published (quiz_published); archive it instead., content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
   /admin/questions:
     get:
       tags: [Admin]
@@ -1086,6 +1088,7 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "422": { $ref: "#/components/responses/DraftRefused" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
     delete:
       tags: [Admin]
       operationId: removeQuestion
@@ -1101,6 +1104,7 @@ paths:
         "403": { $ref: "#/components/responses/AdminOnly" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/DraftConflict" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
   /admin/results:
     get:
       tags: [Admin]
@@ -1420,6 +1424,7 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
 
   /admin/failed-writes:
     get:
@@ -1492,6 +1497,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/AdminOnly" }
         "413": { $ref: "#/components/responses/PayloadCaptured" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
 
   /admin/tests/{testId}/publish:
     post:
@@ -1553,6 +1559,7 @@ paths:
                             groupId: { type: string }
                             rule: { $ref: "#/components/schemas/ViolationRule" }
                             detail: { type: string }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
 
   /admin/tests/{testId}/export:
     get:
@@ -1611,7 +1618,10 @@ paths:
             }
         "400": { $ref: "#/components/responses/InvalidBody" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/AdminOnly" }
+        "403": { description: "With `ticketId`, the upload ticket belongs to another admin (upload_ticket_not_yours); otherwise the caller is not an admin.", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "404": { description: "With `ticketId`, no such upload ticket (upload_ticket_not_found).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "409": { description: "With `ticketId`, the ticket was already used (upload_ticket_used).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "410": { description: "With `ticketId`, the ticket expired (upload_ticket_expired).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
         "413":
           description: File too large.
           content:
@@ -1620,12 +1630,13 @@ paths:
                 { schema: { $ref: "#/components/schemas/Problem" } },
             }
         "415":
-          description: Unsupported media type.
+          description: Unsupported media type, or with `ticketId` a file that does not match the ticket (mime_kind_mismatch).
           content:
             {
               application/problem+json:
                 { schema: { $ref: "#/components/schemas/Problem" } },
             }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
     get:
       tags: [Admin]
       operationId: listMedia
@@ -1687,6 +1698,7 @@ paths:
         "400": { $ref: "#/components/responses/InvalidBody" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/AdminOnly" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
 
   /admin/media/upload-tickets/{ticketId}:
     get:
@@ -1732,6 +1744,7 @@ paths:
         "410": { description: The ticket expired (upload_ticket_expired)., content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
         "413": { description: File too large (file_too_large)., content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
         "415": { description: The file type does not match the ticket (mime_kind_mismatch); the ticket stays usable., content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
 
   /admin/versions/{versionId}:
     get:
@@ -1773,6 +1786,7 @@ paths:
         "403": { $ref: "#/components/responses/AdminOnly" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { description: A draft already exists (draft_exists) or the quiz was never published (no_published_version)., content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
     delete:
       tags: [Admin]
       operationId: deleteDraft
@@ -1798,6 +1812,7 @@ paths:
         "403": { $ref: "#/components/responses/AdminOnly" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/DraftConflict" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
 
   /admin/tests/{testId}/archive:
     put:
@@ -1812,6 +1827,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/AdminOnly" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
     delete:
       tags: [Admin]
       operationId: unarchiveTest
@@ -1823,6 +1839,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/AdminOnly" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
 
   /admin/drafts/{versionId}:
     patch:
@@ -1841,6 +1858,7 @@ paths:
         "403": { $ref: "#/components/responses/AdminOnly" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/DraftConflict" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
 
   /admin/drafts/{versionId}/validation:
     get:
@@ -1876,6 +1894,7 @@ paths:
         "403": { $ref: "#/components/responses/AdminOnly" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/DraftConflict" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
 
   /admin/drafts/{versionId}/sections/{sectionId}:
     patch:
@@ -1896,6 +1915,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/DraftConflict" }
         "422": { $ref: "#/components/responses/DraftRefused" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
     delete:
       tags: [Admin]
       operationId: removeSection
@@ -1911,6 +1931,7 @@ paths:
         "403": { $ref: "#/components/responses/AdminOnly" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/DraftConflict" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
 
   /admin/drafts/{versionId}/groups:
     post:
@@ -1932,6 +1953,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/DraftConflict" }
         "422": { $ref: "#/components/responses/DraftRefused" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
 
   /admin/drafts/{versionId}/groups/{groupId}:
     patch:
@@ -1952,6 +1974,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/DraftConflict" }
         "422": { $ref: "#/components/responses/DraftRefused" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
     delete:
       tags: [Admin]
       operationId: removeGroup
@@ -1967,6 +1990,7 @@ paths:
         "403": { $ref: "#/components/responses/AdminOnly" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/DraftConflict" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
 
   /admin/drafts/{versionId}/questions:
     post:
@@ -1997,6 +2021,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/DraftConflict" }
         "422": { $ref: "#/components/responses/DraftRefused" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
 
   /admin/drafts/{versionId}/order:
     put:
@@ -2016,6 +2041,7 @@ paths:
         "403": { $ref: "#/components/responses/AdminOnly" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/DraftConflict" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
 
 
 components:
@@ -2121,6 +2147,9 @@ components:
               testId: { type: string }
               archived: { type: boolean }
               archivedAt: { type: [string, "null"], format: date-time }
+    BusyTryAgain:
+      description: The server was busy with this resource (busy_try_again). Nothing was written; retry the same request.
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
     InvalidBody:
       description: |
         The request body did not match this operation's schema. Emitted by the global validation

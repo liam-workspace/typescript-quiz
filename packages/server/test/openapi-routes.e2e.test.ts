@@ -8,7 +8,8 @@ const PATH_METADATA = "path"
 const METHOD_METADATA = "method"
 const VERBS = ["get", "post", "put", "delete", "patch"]
 // The controllers this phase added or changed. Older admin routes are covered by their own plans.
-const OWNED = new Set(["DraftsController", "AdminMediaController", "MediaUploadController"])
+const OWNED = new Set(["AdminController", "DraftsController", "AdminMediaController", "MediaUploadController"])
+const CHECKED_PREFIXES = ["/admin/drafts", "/admin/tests", "/admin/media", "/admin/versions", "/media-uploads"]
 
 const spec = readFileSync(new URL("../../../docs/api/openapi.yaml", import.meta.url), "utf8")
 
@@ -45,10 +46,9 @@ describe("openapi.yaml covers the routes this phase added", () => {
     await app?.close()
   })
 
-  it("lists every route of the owned controllers", () => {
+  it("documents every route of the owned controllers and nothing a controller does not serve", () => {
     const documented = specOperations()
-    const missing: string[] = []
-    let seen = 0
+    const served = new Set<string>()
 
     for (const module of app!.http.get(ModulesContainer).values()) {
       for (const wrapper of module.controllers.values()) {
@@ -72,16 +72,19 @@ describe("openapi.yaml covers the routes this phase added", () => {
           const sub = String(Reflect.getMetadata(PATH_METADATA, handler) ?? "")
           const path = shape(`/${[base, sub].map(trimSlashes).filter(Boolean).join("/")}`)
 
-          seen += 1
-
-          if (!documented.has(`${verb} ${path}`)) {
-            missing.push(`${verb} ${path}`)
-          }
+          served.add(`${verb} ${path}`)
         }
       }
     }
 
-    expect(seen).toBeGreaterThan(20)
+    const missing = [...served].filter((operation) => !documented.has(operation))
+    const orphaned = [...documented].filter(
+      (operation) =>
+        CHECKED_PREFIXES.some((prefix) => operation.split(" ")[1].startsWith(prefix)) && !served.has(operation),
+    )
+
+    expect(served.size).toBeGreaterThan(20)
     expect(missing).toEqual([])
+    expect(orphaned).toEqual([])
   })
 })

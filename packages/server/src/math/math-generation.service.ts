@@ -18,10 +18,12 @@ import {
   claimQueuedGenerationRequest,
   completeGenerationRequest,
   createGenerationRequest,
+  insertAdminAudit,
   listCandidates,
   listGenerationRequests,
   loadCandidateDetail,
   renewGenerationClaim,
+  type AuditActor,
   type CandidateDetail,
   type GenerationCandidateInput,
   type GenerationClaim,
@@ -384,7 +386,7 @@ export class MathGenerationService implements OnModuleInit, OnModuleDestroy {
 
     return outcomes
   }
-  async createRequest(body: unknown, adminSubject: string) {
+  async createRequest(body: unknown, actor: AuditActor) {
     const batch = parse(batchSchema, body)
     const request = await withTransaction(this.pool, async (tx) => {
       const family =
@@ -404,10 +406,11 @@ export class MathGenerationService implements OnModuleInit, OnModuleDestroy {
         promptTemplateVersion: "1",
         seed: randomUUID(),
       })
-      await tx.query(
-        `INSERT INTO admin_audit_log (admin_subject,action,resource_type,resource_id) VALUES ($1,'math_generation_requested','math_generation_request',$2)`,
-        [adminSubject, job.id],
-      )
+      await insertAdminAudit(tx, actor, {
+        action: "math_generation_requested",
+        resourceType: "math_generation_request",
+        resourceId: job.id,
+      })
 
       return job
     })
@@ -442,7 +445,7 @@ export class MathGenerationService implements OnModuleInit, OnModuleDestroy {
 
     return listCandidates(this.pool, id)
   }
-  async detail(id: string, query: unknown, adminSubject: string) {
+  async detail(id: string, query: unknown, actor: AuditActor) {
     const { includeAudit } = parse(detailQuerySchema, query)
     const audit = includeAudit === "true"
     const candidate =
@@ -454,16 +457,17 @@ export class MathGenerationService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (audit) {
-      await this.pool.query(
-        `INSERT INTO admin_audit_log (admin_subject,action,resource_type,resource_id) VALUES ($1,'math_candidate_raw_viewed','math_candidate',$2)`,
-        [adminSubject, id],
-      )
+      await insertAdminAudit(this.pool, actor, {
+        action: "math_candidate_raw_viewed",
+        resourceType: "math_candidate",
+        resourceId: id,
+      })
     }
 
     return candidate
   }
 
-  review(id: string, body: unknown, reviewerSubject: string) {
+  review(id: string, body: unknown, actor: AuditActor) {
     const decision = parse(reviewSchema, body)
 
     if (!z.uuid().safeParse(id).success) {
@@ -514,13 +518,14 @@ export class MathGenerationService implements OnModuleInit, OnModuleDestroy {
                  ELSE jsonb_build_object('previousReports',validator_reports) END
           ) || jsonb_build_object('reviewReason',$4::text)
           WHERE id=$1`,
-        [id, decision.decision, reviewerSubject, decision.reason ?? null],
+        [id, decision.decision, actor.subject, decision.reason ?? null],
       )
-      await tx.query(
-        `INSERT INTO admin_audit_log (admin_subject,action,resource_type,resource_id,metadata)
-          VALUES ($1,'math_candidate_reviewed','math_candidate',$2,$3::jsonb)`,
-        [reviewerSubject, id, JSON.stringify(decision)],
-      )
+      await insertAdminAudit(tx, actor, {
+        action: "math_candidate_reviewed",
+        resourceType: "math_candidate",
+        resourceId: id,
+        metadata: decision,
+      })
       const updated = await loadCandidateDetail(tx, id)
 
       if (!updated) {

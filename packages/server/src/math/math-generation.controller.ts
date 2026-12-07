@@ -15,6 +15,7 @@ import {
   UseGuards,
 } from "@nestjs/common"
 import { ProblemExceptionFilter } from "../attempts/problem.filter.js"
+import { actorOf } from "../admin/admin.controller.js"
 import { AdminGuard } from "../auth/admin.guard.js"
 import { JwksGuard } from "../auth/jwks.guard.js"
 import { MathGenerationService } from "./math-generation.service.js"
@@ -35,7 +36,7 @@ export class MathGenerationController {
   @Post("generation-requests")
   @HttpCode(202)
   create(@Body() body: unknown, @Req() request: AdminRequest) {
-    return this.generation.createRequest(body, request.claims.sub)
+    return this.generation.createRequest(body, actorOf(request))
   }
 
   @Get("generation-requests")
@@ -55,7 +56,7 @@ export class MathGenerationController {
     @Query() query: Record<string, unknown>,
     @Req() request: AdminRequest,
   ) {
-    return this.generation.detail(id, query, request.claims.sub)
+    return this.generation.detail(id, query, actorOf(request))
   }
 
   @Patch("candidates/:id/review")
@@ -64,6 +65,6 @@ export class MathGenerationController {
     @Body() body: unknown,
     @Req() request: AdminRequest,
   ) {
-    return this.generation.review(id, body, request.claims.sub)
+    return this.generation.review(id, body, actorOf(request))
   }
 }

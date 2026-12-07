@@ -81,6 +81,7 @@ describe("every admin change is audited with the admin and the client", () => {
 
   it("leaves one row per change, naming the subject and the client, and none for a refused change", async () => {
     const api = a!
+    const mark = (await sql().query<{ now: Date }>(`SELECT clock_timestamp() AS now`)).rows[0].now
     const made = madeOf(await api.post("/tests").send({ title: "Audit me" }).expect(201))
     const s = madeOf(
       await api
@@ -135,16 +136,21 @@ describe("every admin change is audited with the admin and the client", () => {
       .expect(201)
 
     const rows = await sql().query<{ action: string; admin_subject: string; metadata: { clientId?: string } }>(
-      `SELECT action, admin_subject, metadata FROM admin_audit_log WHERE admin_subject = $1`,
-      [SUB],
+      `SELECT action, admin_subject, metadata FROM admin_audit_log WHERE created_at > $1`,
+      [mark],
     )
+    const perAction = new Map<string, number>()
 
-    expect([...new Set(rows.rows.map((r) => r.action))].sort()).toEqual([
-      "draft_deleted", "draft_question_updated", "draft_reordered", "draft_revised", "draft_updated",
-      "group_added", "group_removed", "group_updated", "media_upload_ticket_completed", "media_upload_ticket_created",
-      "media_uploaded", "question_added", "question_removed", "section_added", "section_removed", "section_updated",
-      "test_archived", "test_created", "test_deleted", "test_imported", "test_published", "test_unarchived",
-    ])
+    for (const row of rows.rows) {
+      perAction.set(row.action, (perAction.get(row.action) ?? 0) + 1)
+    }
+
+    expect(Object.fromEntries([...perAction].sort(([x], [y]) => x.localeCompare(y)))).toEqual({
+      draft_deleted: 1, draft_question_updated: 1, draft_reordered: 1, draft_revised: 1, draft_updated: 1,
+      group_added: 1, group_removed: 1, group_updated: 1, media_upload_ticket_completed: 1, media_upload_ticket_created: 1,
+      media_uploaded: 1, question_added: 2, question_removed: 1, section_added: 1, section_removed: 1, section_updated: 1,
+      test_archived: 1, test_created: 1, test_deleted: 1, test_imported: 1, test_published: 1, test_unarchived: 1,
+    })
     expect(rows.rows.every((r) => r.admin_subject === SUB && r.metadata.clientId === MCP_CLIENT)).toBe(true)
   })
 })

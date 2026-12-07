@@ -4,6 +4,7 @@ import {
   getAuthClient,
   resetAuthClientForTests,
   sessionSub,
+  signOut,
   signOutAndRevoke,
   watchSessionAcrossTabs,
 } from "./auth.js"
@@ -74,6 +75,20 @@ describe("the stored session", () => {
 
     expect(tokenStore.get("sub")).toBeNull()
     expect(tokenStore.get("access_token")).toBeNull()
+  })
+
+  it("forgets the sub when signed out before any client was created", () => {
+    const reload = vi.fn()
+
+    resetAuthClientForTests()
+
+    const stop = watchSessionAcrossTabs(reload)
+
+    signOut()
+    globalThis.dispatchEvent(new StorageEvent("storage", { key: "pp.admin.auth.sub" }))
+    stop()
+
+    expect(reload).not.toHaveBeenCalled()
   })
 
   it("is no session when the id token and the stored sub disagree", () => {

@@ -47,6 +47,18 @@ describe("revokeRefreshToken", () => {
     })
   })
 
+  it("never follows a redirect and keeps both requests alive past the page", async () => {
+    const fetchFn = provider({ revocation_endpoint: `${ISSUER}/token/revocation` })
+
+    await revokeRefreshToken(options(fetchFn))
+
+    for (const call of fetchFn.mock.calls) {
+      expect(call[1]).toMatchObject({ redirect: "error", keepalive: true })
+    }
+
+    expect(fetchFn).toHaveBeenCalledTimes(2)
+  })
+
   it.each([
     ["no revocation endpoint", { issuer: ISSUER }, 200],
     ["a non-string endpoint", { revocation_endpoint: 5 }, 200],

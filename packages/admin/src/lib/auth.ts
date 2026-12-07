@@ -187,6 +187,8 @@ export function signOut(): void {
   client?.signOut()
   // Whatever the library kept, nothing outlives a sign-out.
   tokenStore.clear()
+  // Without a client nothing else updates it, and the next storage event would reload.
+  knownSub = null
 }
 
 // Local sign-out first and always; the provider is told afterwards, best effort.

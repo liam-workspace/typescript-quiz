@@ -16,6 +16,8 @@ async function revocationEndpoint(
   const base = issuer.replace(/\/+$/u, "")
   const response = await fetchFn(`${base}/.well-known/openid-configuration`, {
     signal,
+    redirect: "error",
+    keepalive: true,
   })
 
   if (!response.ok) {
@@ -64,6 +66,7 @@ export async function revokeRefreshToken(options: RevokeOptions): Promise<void> 
         client_id: options.clientId,
       }),
       keepalive: true,
+      redirect: "error",
       signal: controller.signal,
     })
   } catch {

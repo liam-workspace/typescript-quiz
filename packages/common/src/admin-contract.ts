@@ -130,7 +130,9 @@ export interface AdminAttemptDetail extends AdminResultSummary {
 }
 
 export type AdminLearnerLevel = "primary-step-1" | "primary-step-2"
+
 export type AdminTestVisibility = "everyone" | "assigned"
+
 export type AdminAssignmentState = "not_started" | "done" | "overdue"
 
 export interface AdminLearnerSummary {

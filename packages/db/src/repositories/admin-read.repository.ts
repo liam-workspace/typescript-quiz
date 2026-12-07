@@ -11,6 +11,7 @@ import {
   type AdminMediaPage,
   type AdminOverview,
   type AdminPagination,
+  type AdminLearnerLevel,
   type AdminQuestion,
   type AdminQuestionPage,
   type AdminResultPage,
@@ -603,6 +604,7 @@ interface LearnerDbRow {
   id: string
   display_name: string
   email: string
+  level: AdminLearnerLevel | null
   attempt_count: string
   last_attempt_at: Date | null
 }
@@ -615,7 +617,7 @@ export async function listAdminLearners(
   const { rows } = await db.query<LearnerDbRow>(
     `
     WITH page AS (
-      SELECT id, display_name, email FROM student
+      SELECT id, display_name, email, level::text AS level FROM student
        WHERE ($1::text IS NULL OR display_name ILIKE '%' || $1 || '%' OR email ILIKE '%' || $1 || '%')
          AND ($2::text IS NULL OR (display_name, id) > ($2, $3::uuid))
        ORDER BY display_name, id LIMIT $4
@@ -642,6 +644,9 @@ export async function listAdminLearners(
       id: row.id,
       displayName: row.display_name,
       email: row.email,
+      level: row.level,
+      // A7 replaces this: student.disabled_at arrives with migration 1019.
+      disabled: false,
       attemptCount: Number(row.attempt_count),
       lastAttemptAt: row.last_attempt_at?.toISOString() ?? null,
     })),

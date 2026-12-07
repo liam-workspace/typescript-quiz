@@ -712,8 +712,8 @@ describe("admin read projections", () => {
       await finishAttempt(pool, f)
       const otherId = "11111111-1111-1111-1111-111111111112"
       await pool.query(
-        `INSERT INTO student (id, subject_claim, email, display_name)
-        VALUES ($1, 'another', 'other@example.test', 'Tom')`,
+        `INSERT INTO student (id, subject_claim, email, display_name, level)
+        VALUES ($1, 'another', 'other@example.test', 'Tom', 'primary-step-2')`,
         [otherId],
       )
       const first = await listAdminLearners(pool, {
@@ -728,6 +728,8 @@ describe("admin read projections", () => {
           id: f.studentId,
           displayName: "Tom",
           email: "tom@example.test",
+          level: null,
+          disabled: false,
           attemptCount: 1,
         },
       ])
@@ -741,6 +743,8 @@ describe("admin read projections", () => {
           id: otherId,
           displayName: "Tom",
           email: "other@example.test",
+          level: "primary-step-2",
+          disabled: false,
           attemptCount: 0,
           lastAttemptAt: null,
         },

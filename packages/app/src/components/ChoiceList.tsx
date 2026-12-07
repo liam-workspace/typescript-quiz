@@ -51,10 +51,11 @@ const CHOICE_ROW_CLASS = "choice"
 
 // The source pictograms are authored with `stroke="currentColor"` so they
 // pick up `.choice`'s ink/selected colour -- only true of markup rendered
-// straight into the DOM, not an `<img src>`. `imageSvg` is trusted content:
-// it only ever reaches here from `@pp/db`'s import pipeline (admin-gated,
-// `choice_image_svg_shape` + the zod script/handler check at import time),
-// never from a student.
+// straight into the DOM, not an `<img src>`. `imageSvg` is injected
+// with `dangerouslySetInnerHTML` and nothing sanitises it here. The only gate
+// is the server-side zod allowlist (`svgImageSchema` / `isSafeInlineSvg` in
+// `@pp/common` test-document.ts) that every admin write and import passes, so
+// anything that bypasses that schema reaches the DOM unfiltered.
 function ChoiceImage({ svg }: { readonly svg: string }) {
   return (
     <span

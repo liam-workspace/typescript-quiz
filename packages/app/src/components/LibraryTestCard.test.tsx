@@ -62,6 +62,28 @@ describe("LibraryTestCard", () => {
     )
   })
 
+  it.each([
+    ["geometry", "Geometry 4", true],
+    ["math", "Math 4", false],
+  ] as const)(
+    "labels a single %s section and picks its icon",
+    (type, label, shapes) => {
+      renderWithRouter(
+        <LibraryTestCard
+          {...props}
+          test={{ ...fresh, sections: [{ type, questionCount: 4 }] }}
+        />,
+      )
+
+      const card = screen.getByRole("article", { name: "Practice Test 3" })
+      const icon = card.querySelector(".m-ticon svg")
+
+      expect(card).toHaveTextContent(label)
+      expect(icon?.querySelector("circle") !== null).toBe(shapes)
+      expect(card.querySelector(".m-ticon")).toHaveAttribute("data-kind", "math")
+    },
+  )
+
   it("starts a fresh test through onStart, as a button", async () => {
     const user = userEvent.setup()
 

@@ -22,6 +22,7 @@ const NAMES: IconName[] = [
   "trash",
   "book",
   "calc",
+  "shapes",
   "refresh",
   "logout",
   "more",

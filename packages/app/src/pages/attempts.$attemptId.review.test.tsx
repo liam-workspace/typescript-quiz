@@ -576,6 +576,44 @@ describe("attempt review page", () => {
     expect(screen.getByText("Look and listen.")).toBeInTheDocument()
   })
 
+  it("shows the figure under the prompt and names the section Geometry", async () => {
+    const user = userEvent.setup()
+
+    render(
+      <ReviewScreen
+        review={{
+          attemptId: "attempt-1",
+          items: [
+            {
+              ...reviewPayload.items[1],
+              sectionId: "section-geometry",
+              sectionType: "geometry",
+              figure: { kind: "circle", r: 6 },
+            },
+          ],
+        }}
+      />,
+    )
+
+    expect(
+      screen.getByRole("img", { name: /Circle with a radius of 6 cm/ }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Jump to a question" }))
+
+    expect(
+      within(
+        screen.getByRole("dialog", { name: "Jump to a question" }),
+      ).getByRole("heading", { level: 3, name: "Geometry" }),
+    ).toBeInTheDocument()
+  })
+
+  it("shows no figure for an item without one", () => {
+    render(<ReviewScreen review={reviewPayload} />)
+
+    expect(screen.queryByTestId("question-figure")).toBeNull()
+  })
+
   it("renders a picture choice's imageSvg inline in review", () => {
     render(
       <ReviewScreen

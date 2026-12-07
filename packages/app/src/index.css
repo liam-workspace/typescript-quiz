@@ -435,6 +435,57 @@
     background: var(--color-clay-bg);
     color: var(--color-clay);
   }
+  .section-chip[data-section="geometry"],
+  .section-chip--geometry {
+    background: var(--color-clay-bg);
+    color: var(--color-clay);
+  }
+  .fig-wrap {
+    display: flex;
+    justify-content: center;
+    margin: 12px 0;
+  }
+  .fig {
+    width: min(100%, 340px);
+    color: var(--color-ink);
+    background: var(--color-paper);
+    border: 1.5px solid var(--color-line);
+    border-radius: 14px;
+    padding: 8px 10px 4px;
+  }
+  .fig .figsvg {
+    display: block;
+    width: 100%;
+    height: auto;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .fig .sh {
+    fill: var(--color-teal-bg);
+    stroke: var(--color-teal);
+  }
+  .fig .mk {
+    stroke-width: 1.4;
+    stroke: var(--color-teal);
+  }
+  .fig .dot {
+    fill: currentColor;
+    stroke: none;
+  }
+  .fig text {
+    fill: currentColor;
+    stroke: none;
+    font: 800 15px/1 system-ui, sans-serif;
+  }
+  .fig figcaption {
+    text-align: center;
+    font-size: 12px;
+    color: var(--color-ink-2);
+    padding: 2px 0 6px;
+  }
   .section-chip[data-section="other"],
   .section-chip--other {
     background: var(--color-surface);

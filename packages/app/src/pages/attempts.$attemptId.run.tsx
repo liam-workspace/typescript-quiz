@@ -864,7 +864,9 @@ export function RunScreen({
   // Free sections always show Previous (disabled on their first question,
   // acceptance row 15), so the action bar never shifts under the thumb.
   const hasPrevious =
-    (section.type === "reading" || section.type === "math") &&
+    (section.type === "reading" ||
+      section.type === "math" ||
+      section.type === "geometry") &&
     section.navigation === "free"
   const previousEntry =
     hasPrevious && currentIndex > 0 ? entries.at(currentIndex - 1) : undefined
@@ -1120,7 +1122,11 @@ export function RunScreen({
         expired={expired}
       />
     )
-  } else if (section.type === "reading" || section.type === "math") {
+  } else if (
+    section.type === "reading" ||
+    section.type === "math" ||
+    section.type === "geometry"
+  ) {
     runner = (
       <ReadingRunner
         question={question}
@@ -1145,8 +1151,8 @@ export function RunScreen({
       />
     )
   } else {
-    // No runner is built yet for the remaining section types (vocabulary,
-    // grammar) -- out of scope for this plan.
+    // No runner is built yet for vocabulary and grammar sections -- out of
+    // scope for this plan.
     return null
   }
 

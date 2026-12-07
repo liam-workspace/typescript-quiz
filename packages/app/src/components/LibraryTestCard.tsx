@@ -3,7 +3,7 @@ import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import type { TestCard } from "../lib/api-types.js"
 import { testCardActions } from "../lib/testCardState.js"
-import { Icon } from "./Icon.js"
+import { Icon, type IconName } from "./Icon.js"
 
 export interface LibraryTestCardProps {
   readonly test: TestCard
@@ -27,7 +27,16 @@ export function LibraryTestCard({
   const { t } = useTranslation("runner")
   const titleId = `test-card-${test.id}`
   const reasonId = `test-card-reason-${test.id}`
-  const isMath = test.sections.length === 1 && test.sections[0]?.type === "math"
+  const only = test.sections.length === 1 ? test.sections[0]?.type : undefined
+  const isMath = only === "math" || only === "geometry"
+  let iconName: IconName = "headphones"
+
+  if (only === "geometry") {
+    iconName = "shapes"
+  } else if (isMath) {
+    iconName = "calc"
+  }
+
   const running = test.inProgressAttemptId !== null
   const sectionLabels = test.sections.map((section) =>
     t("library.sectionCount", {
@@ -50,7 +59,7 @@ export function LibraryTestCard({
     >
       <div className="m-row" data-align="start">
         <span className="m-ticon" data-kind={isMath ? "math" : "audio"}>
-          <Icon name={isMath ? "calc" : "headphones"} />
+          <Icon name={iconName} />
         </span>
         <div className="min-w-0 flex-1">
           <h2 id={titleId} className="text-[16.5px] font-extrabold">

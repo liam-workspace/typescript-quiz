@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next"
 import { RouteErrorView } from "../components/RouteErrorView.js"
 import { z } from "zod"
 import { choiceLabel } from "../components/ChoiceList.js"
+import { FigureView } from "../components/FigureView.js"
 import { Icon } from "../components/Icon.js"
 import { MathContent } from "../components/MathContent.js"
 import { QuestionNavigator } from "../components/QuestionNavigator.js"
@@ -66,6 +67,7 @@ const sectionTypes = new Set<SectionType>([
   "vocabulary",
   "grammar",
   "math",
+  "geometry",
 ])
 
 type ReviewSectionKind = SectionType | "other"
@@ -415,6 +417,7 @@ export function ReviewScreen({
             current.prompt
           )}
         </h1>
+        {current.figure ? <FigureView figure={current.figure} /> : null}
         {current.outcome === "unanswered" ? (
           <p className="m-notice" role="status">
             {t("review.leftBlankNotice", { ordinal: current.ordinal })}

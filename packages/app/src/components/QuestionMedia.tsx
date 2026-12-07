@@ -138,8 +138,10 @@ export function QuestionMedia({
 
   if (stimulus.type === "image" && stimulus.maxPlays === null) {
     // Inline <svg> (a pictogram above the question -- see Choice.imageSvg
-    // for why) takes priority: it is trusted content from the same import
-    // pipeline as a choice's imageSvg, never from a student.
+    // for why) takes priority. It is injected with
+    // `dangerouslySetInnerHTML` and nothing sanitises it here: the only gate is
+    // the server-side zod allowlist (`svgImageSchema` / `isSafeInlineSvg` in
+    // `@pp/common` test-document.ts), as for a choice's imageSvg.
     if (stimulus.imageSvg) {
       return (
         <span

@@ -1001,6 +1001,37 @@ describe("RunScreen", () => {
     expect(screen.queryByText(/Passage 1 · questions/)).not.toBeInTheDocument()
   })
 
+  it("renders a geometry section like reading, with its figure", () => {
+    const envelope = structuredClone(readingEnvelope)
+    const [section] = envelope.sections
+    section.type = "geometry"
+    const [group] = section.groups
+    delete group.stimulus
+    const [, question] = group.questions
+    question.figure = { kind: "rect", w: 8, h: 5 }
+    renderRunScreen(envelope)
+
+    expect(
+      screen.getByRole("img", { name: /Rectangle, 8 cm long and 5 cm wide/ }),
+    ).toBeInTheDocument()
+    expect(screen.getByText("Geometry")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Previous" })).toBeEnabled()
+    expect(screen.queryByText(/Passage 1 · questions/)).not.toBeInTheDocument()
+  })
+
+  it("hides Previous after the first question in a forward-only geometry section", () => {
+    const envelope = structuredClone(readingEnvelope)
+    const [section] = envelope.sections
+    section.type = "geometry"
+    section.navigation = "forward_only"
+
+    renderRunScreen(envelope)
+
+    expect(
+      screen.queryByRole("button", { name: "Previous" }),
+    ).not.toBeInTheDocument()
+  })
+
   it.each([1, 2])(
     "shows Previous DISABLED at the first question in a free math section, so the bar does not jump (D2; question count: %i)",
     (questionCount) => {

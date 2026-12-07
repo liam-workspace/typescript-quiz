@@ -260,3 +260,39 @@ describe("ReadingRunner", () => {
     expect(title).toHaveAttribute("data-qtitle")
   })
 })
+
+describe("ReadingRunner geometry", () => {
+  afterEach(cleanup)
+
+  it("shows a question's figure under its prompt and names the section Geometry", () => {
+    render(
+      <ReadingRunner
+        {...baseProps}
+        stimulus={undefined}
+        passageOrdinal={null}
+        sectionType="geometry"
+        question={{
+          ...question,
+          prompt: "What is the area of this rectangle?",
+          figure: { kind: "rect", w: 8, h: 5 },
+        }}
+      />,
+    )
+
+    expect(
+      screen.getByRole("img", { name: /Rectangle, 8 cm long and 5 cm wide/ }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Geometry/)).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", {
+        name: "What is the area of this rectangle?",
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it("shows no figure when the question has none", () => {
+    render(<ReadingRunner {...baseProps} sectionType="geometry" />)
+
+    expect(screen.queryByTestId("question-figure")).toBeNull()
+  })
+})

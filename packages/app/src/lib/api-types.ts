@@ -1,4 +1,4 @@
-import type { ContentBlock, SectionType } from "@pp/common"
+import type { ContentBlock, Figure, SectionType } from "@pp/common"
 
 export type { SectionType }
 
@@ -137,6 +137,7 @@ export interface RunnerQuestion {
   type: QuestionType
   prompt: string
   promptBlocks?: ContentBlock[]
+  figure?: Figure
   choices: RunnerChoice[]
 }
 
@@ -420,6 +421,7 @@ export interface ReviewItem {
   sectionType: SectionType
   prompt: string
   promptBlocks?: ContentBlock[]
+  figure?: Figure
   solutionBlocks?: ContentBlock[]
   outcome: "correct" | "incorrect" | "unanswered"
   stimulus?: ReviewStimulus

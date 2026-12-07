@@ -20,6 +20,7 @@ export type IconName =
   | "trash"
   | "book"
   | "calc"
+  | "shapes"
   | "refresh"
   | "logout"
   | "more"
@@ -97,6 +98,13 @@ const GEOMETRY: Record<IconName, ReactNode> = {
     <>
       <rect x="4" y="2" width="16" height="20" rx="2" />
       <path d="M8 6h8M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01" />
+    </>
+  ),
+  shapes: (
+    <>
+      <path d="M8 3 2 13h12z" />
+      <rect x="13" y="12" width="8" height="8" rx="1" />
+      <circle cx="7" cy="18" r="3" />
     </>
   ),
   refresh: <path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5" />,

@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest"
 import { ApiError } from "../src/lib/api-client.js"
+import { accessHold } from "../src/lib/access-hold.js"
 import {
-  heldAnswersModuleCount,
+  hasHeldWork,
   resumeHeldWork,
   retryAccess,
   type HeldWorkDeps,
+  type HeldWorkProbe,
 } from "../src/lib/held-work.js"
 
 function deps(
@@ -102,9 +104,105 @@ describe("retryAccess", () => {
 })
 
 describe("the held-answers seam", () => {
-  // B6: held-answers.ts exists after it lands, so this stops failing; then
-  // flip `it.fails` to `it` and replace the glob with a literal import.
-  it.fails("finds exactly one held-answers module (b6 must flip this)", () => {
-    expect(heldAnswersModuleCount).toBe(1)
+  it("the default drainQueue reaches drainHeldAnswers through a literal import", async () => {
+    const { drainHeldAnswers } = await import("../src/lib/held-answers.js")
+
+    vi.mocked(drainHeldAnswers).mockResolvedValueOnce({
+      sections: 1,
+      sent: 1,
+      held: false,
+    })
+    vi.spyOn(accessHold, "release").mockImplementation(() => undefined)
+
+    const sync = await import("../src/lib/attempt/runtime.js")
+
+    vi.spyOn(sync, "getAttemptRuntime").mockResolvedValue({
+      sync: { syncAll: () => Promise.resolve() },
+    } as never)
+    await resumeHeldWork()
+    expect(drainHeldAnswers).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("hasHeldWork", () => {
+  const attempt = (
+    over: Partial<{
+      attemptId: string
+      ownerSub: string | null
+      serverKnown: boolean
+      syncError: string | null
+    }> = {},
+  ) => ({
+    attemptId: "x",
+    ownerSub: "kid",
+    serverKnown: true,
+    syncError: null,
+    ...over,
+  })
+  const probe = (over: Partial<HeldWorkProbe> = {}): HeldWorkProbe => ({
+    sub: () => "kid",
+    attempts: () => Promise.resolve([]),
+    pendingEvents: () => Promise.resolve(0),
+    queuedSections: () => Promise.resolve([]),
+    ...over,
+  })
+
+  it("is false with nothing unsynced, and with nobody signed in", async () => {
+    expect(
+      await hasHeldWork(
+        probe({ attempts: () => Promise.resolve([attempt()]) }),
+      ),
+    ).toBe(false)
+    expect(
+      await hasHeldWork(
+        probe({ sub: () => null, queuedSections: () => Promise.resolve([{}]) }),
+      ),
+    ).toBe(false)
+  })
+
+  it("counts this learner's unsynced attempt, pending events, sync error and queued answers", async () => {
+    expect(
+      await hasHeldWork(
+        probe({
+          attempts: () => Promise.resolve([attempt({ serverKnown: false })]),
+        }),
+      ),
+    ).toBe(true)
+    expect(
+      await hasHeldWork(
+        probe({
+          attempts: () => Promise.resolve([attempt({ syncError: "x" })]),
+        }),
+      ),
+    ).toBe(true)
+    expect(
+      await hasHeldWork(
+        probe({
+          attempts: () => Promise.resolve([attempt()]),
+          pendingEvents: () => Promise.resolve(2),
+        }),
+      ),
+    ).toBe(true)
+    expect(
+      await hasHeldWork(probe({ queuedSections: () => Promise.resolve([{}]) })),
+    ).toBe(true)
+  })
+
+  it("does not count another learner's unsynced attempt", async () => {
+    expect(
+      await hasHeldWork(
+        probe({
+          attempts: () =>
+            Promise.resolve([
+              attempt({
+                ownerSub: "sibling",
+                serverKnown: false,
+                syncError: "x",
+              }),
+            ]),
+          pendingEvents: () => Promise.resolve(3),
+        }),
+      ),
+    ).toBe(false)
   })
 })

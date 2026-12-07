@@ -1,3 +1,5 @@
+import { currentSubject } from "./attempt/owner.js"
+
 const QUEUE_STORE = "answers"
 const META_STORE = "meta"
 const CLIENT_INSTANCE_KEY = "clientInstanceId"
@@ -13,6 +15,17 @@ export interface QueuedAnswer {
   answeredAt: string
   timeSpentMs: number | null
   terminalRejection: boolean
+  /**
+   * JWT `sub` of the learner who answered. Only that learner's sign-in sends
+   * the answer; another account on the same phone never sees or drops it.
+   * Null (or absent, on a record written before this field) is nobody's.
+   */
+  ownerSub?: string | null
+}
+
+export interface AnswerQueueOptions {
+  /** The signed-in learner's `sub`; defaults to the stored session's. */
+  readonly currentSub?: () => string | null
 }
 
 function keyFor(attemptId: string, questionId: string): string {
@@ -81,17 +94,26 @@ function promisify<T>(request: IDBRequest<T>): Promise<T> {
 export class AnswerQueue {
   private readonly db: IDBDatabase
   private readonly instanceId: string
+  private readonly currentSub: () => string | null
 
-  private constructor(db: IDBDatabase, instanceId: string) {
+  private constructor(
+    db: IDBDatabase,
+    instanceId: string,
+    currentSub: () => string | null,
+  ) {
     this.db = db
     this.instanceId = instanceId
+    this.currentSub = currentSub
   }
 
-  static async open(dbName = "pp-answer-queue"): Promise<AnswerQueue> {
+  static async open(
+    dbName = "pp-answer-queue",
+    options: AnswerQueueOptions = {},
+  ): Promise<AnswerQueue> {
     const db = await openDb(dbName)
     const instanceId = await AnswerQueue.loadOrMintInstanceId(db)
 
-    return new AnswerQueue(db, instanceId)
+    return new AnswerQueue(db, instanceId, options.currentSub ?? currentSubject)
   }
 
   private static async loadOrMintInstanceId(db: IDBDatabase): Promise<string> {
@@ -160,6 +182,7 @@ export class AnswerQueue {
       answeredAt: now.toISOString(),
       timeSpentMs: input.timeSpentMs,
       terminalRejection: false,
+      ownerSub: this.currentSub(),
     }
 
     const tx = this.db.transaction(QUEUE_STORE, "readwrite")
@@ -183,6 +206,48 @@ export class AnswerQueue {
         record.attemptId === attemptId &&
         record.sectionId === sectionId &&
         !record.terminalRejection,
+    )
+  }
+
+  /**
+   * Every (attempt, section) with answers still waiting to be sent, terminal
+   * rejections excluded. What `drainHeldAnswers` walks after a hold is lifted.
+   *
+   * Only the signed-in learner's answers: another account's stay queued for
+   * that account (never sent under this token, never dropped). Fails closed
+   * with nobody signed in, and for a record that names no owner.
+   */
+  async pendingSections(): Promise<
+    Array<{ attemptId: string; sectionId: string; count: number }>
+  > {
+    const me = this.currentSub()
+    const tx = this.db.transaction(QUEUE_STORE, "readonly")
+    const all = await promisify(
+      tx.objectStore(QUEUE_STORE).getAll() as IDBRequest<QueuedAnswer[]>,
+    )
+    const groups = new Map<
+      string,
+      { attemptId: string; sectionId: string; count: number }
+    >()
+
+    for (const record of all) {
+      if (!record.terminalRejection && me !== null && record.ownerSub === me) {
+        const key = `${record.attemptId}:${record.sectionId}`
+        const group = groups.get(key) ?? {
+          attemptId: record.attemptId,
+          sectionId: record.sectionId,
+          count: 0,
+        }
+
+        group.count += 1
+        groups.set(key, group)
+      }
+    }
+
+    return [...groups.values()].sort(
+      (a, b) =>
+        a.attemptId.localeCompare(b.attemptId) ||
+        a.sectionId.localeCompare(b.sectionId),
     )
   }
 

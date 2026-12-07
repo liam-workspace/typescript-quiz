@@ -428,3 +428,113 @@ describe("FlushController", () => {
     await queue.close()
   })
 })
+
+describe("FlushController when the account is refused", () => {
+  const refusal = (type: string, status = 403) => ({
+    kind: "http-error" as const,
+    status,
+    body: { type, title: "x", status },
+  })
+
+  it.each(["student_disabled", "role_not_granted"])(
+    "%s: one request, answers stay queued, outcome 'held', pending state, no terminal marking",
+    async (type) => {
+      const queue = await AnswerQueue.open(`pp-flush-held-${type}`)
+      await queue.recordAnswer(
+        {
+          attemptId: "a1",
+          sectionId: "s1",
+          questionId: "q1",
+          selectedChoiceIds: ["c1"],
+          timeSpentMs: null,
+        },
+        NOW,
+      )
+      const patch = vi.fn().mockResolvedValue(refusal(type))
+      const scheduler = fakeScheduler()
+      const controller = new FlushController(
+        queue,
+        { patch },
+        scheduler.schedule,
+      )
+
+      const result = await controller.flushSection(
+        "a1",
+        "s1",
+        "/attempts/a1/responses",
+      )
+
+      expect(result).toEqual({
+        flushed: false,
+        rejectedQuestionIds: [],
+        saveState: { status: "pending", pendingCount: 1 },
+        outcome: "held",
+      })
+      expect(patch).toHaveBeenCalledTimes(1)
+      expect(scheduler.delays).toEqual([])
+      expect(await queue.snapshotForSection("a1", "s1")).toHaveLength(1)
+      expect(await queue.terminalRejectionsForAttempt("a1")).toEqual([])
+    },
+  )
+
+  it("another 403 stays a terminal envelope failure, as before", async () => {
+    const queue = await AnswerQueue.open("pp-flush-held-other")
+    await queue.recordAnswer(
+      {
+        attemptId: "a1",
+        sectionId: "s1",
+        questionId: "q1",
+        selectedChoiceIds: ["c1"],
+        timeSpentMs: null,
+      },
+      NOW,
+    )
+    const controller = new FlushController(
+      queue,
+      { patch: vi.fn().mockResolvedValue(refusal("not_your_attempt")) },
+      fakeScheduler().schedule,
+    )
+
+    expect(
+      (await controller.flushSection("a1", "s1", "/attempts/a1/responses"))
+        .outcome,
+    ).toBe("terminal-failure")
+  })
+
+  it("after the hold is lifted the very same answers are sent and acked", async () => {
+    const queue = await AnswerQueue.open("pp-flush-held-then-ok")
+    await queue.recordAnswer(
+      {
+        attemptId: "a1",
+        sectionId: "s1",
+        questionId: "q1",
+        selectedChoiceIds: ["c1"],
+        timeSpentMs: null,
+      },
+      NOW,
+    )
+    const patch = vi
+      .fn()
+      .mockResolvedValueOnce(refusal("student_disabled"))
+      .mockResolvedValueOnce({
+        kind: "ok",
+        status: 200,
+        body: { results: [{ questionId: "q1", status: "applied" }] },
+      })
+    const controller = new FlushController(
+      queue,
+      { patch },
+      fakeScheduler().schedule,
+    )
+
+    expect(
+      (await controller.flushSection("a1", "s1", "/attempts/a1/responses"))
+        .outcome,
+    ).toBe("held")
+    expect(
+      (await controller.flushSection("a1", "s1", "/attempts/a1/responses"))
+        .saveState,
+    ).toEqual({ status: "saved", pendingCount: 0 })
+    expect(await queue.snapshotForSection("a1", "s1")).toEqual([])
+  })
+})

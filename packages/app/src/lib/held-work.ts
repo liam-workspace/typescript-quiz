@@ -1,6 +1,8 @@
 import i18n from "../i18n.js"
+import { AnswerQueue } from "./answerQueue.js"
 import { accessHold, holdReasonOf } from "./access-hold.js"
 import { ApiError } from "./api-client.js"
+import { currentSubject, isOwnedBy } from "./attempt/owner.js"
 import { hasSession, startSignIn } from "./auth.js"
 import { toastStore } from "./toast.js"
 
@@ -65,38 +67,76 @@ export async function retryAccess(
   return "restored"
 }
 
-/** Is there anything on this phone the hold is keeping from the server? */
-export async function hasHeldWork(): Promise<boolean> {
-  const { getAttemptRuntime } = await import("./attempt/runtime.js")
-  const { AnswerQueue } = await import("./answerQueue.js")
-  const runtime = await getAttemptRuntime().catch(() => null)
-  const status = runtime ? await runtime.journal.listAttempts() : []
-  const queue = await AnswerQueue.open().catch(() => null)
+export interface HeldWorkProbe {
+  /** The signed-in learner, or null. */
+  readonly sub: () => string | null
+  readonly attempts: () => Promise<
+    ReadonlyArray<{
+      attemptId: string
+      ownerSub: string | null
+      serverKnown: boolean
+      syncError: string | null
+    }>
+  >
+  readonly pendingEvents: (attemptId: string) => Promise<number>
+  readonly queuedSections: () => Promise<readonly unknown[]>
+}
 
-  try {
-    return (
-      status.length > 0 || ((await queue?.pendingSections()) ?? []).length > 0
-    )
-  } finally {
-    void queue?.close()
+function browserProbe(): HeldWorkProbe {
+  return {
+    sub: currentSubject,
+    attempts: async () => {
+      const { getAttemptRuntime } = await import("./attempt/runtime.js")
+
+      return (await getAttemptRuntime()).journal.listAttempts()
+    },
+    pendingEvents: async (attemptId) => {
+      const { getAttemptRuntime } = await import("./attempt/runtime.js")
+
+      return (await getAttemptRuntime()).journal.pendingCount(attemptId)
+    },
+    queuedSections: async () => {
+      const queue = await AnswerQueue.open()
+
+      try {
+        return await queue.pendingSections()
+      } finally {
+        void queue.close()
+      }
+    },
   }
 }
 
 /**
- * `held-answers.ts` (the answer-queue half) lands in a later task. `import.meta.glob`
- * resolves it lazily when it exists and yields nothing when it does not, so this
- * module bundles and loads under vitest either way, where a literal
- * `import("./held-answers.js")` fails to resolve until the file exists.
- *
- * b6: replace with a literal import of ./held-answers, and flip the `it.fails`
- * in test/held-work.test.ts.
+ * Is there anything of THIS learner on this phone that the server does not
+ * have yet? Another account's work, and work already synced, do not count.
  */
-const heldAnswers = import.meta.glob<{
-  drainHeldAnswers: () => Promise<DrainResult>
-}>("./held-answers.ts")
+export async function hasHeldWork(
+  probe: HeldWorkProbe = browserProbe(),
+): Promise<boolean> {
+  const me = probe.sub()
 
-/** How many modules the seam above found: 0 until b6, exactly 1 after. */
-export const heldAnswersModuleCount = Object.keys(heldAnswers).length
+  if (me === null) {
+    return false
+  }
+
+  const attempts = await probe.attempts().catch(() => [])
+
+  for (const attempt of attempts) {
+    if (isOwnedBy(attempt, me)) {
+      // eslint-disable-next-line no-await-in-loop
+      const pending = await probe
+        .pendingEvents(attempt.attemptId)
+        .catch(() => 0)
+
+      if (!attempt.serverKnown || attempt.syncError !== null || pending > 0) {
+        return true
+      }
+    }
+  }
+
+  return (await probe.queuedSections().catch(() => [])).length > 0
+}
 
 function defaultDeps(): HeldWorkDeps {
   return {
@@ -109,21 +149,9 @@ function defaultDeps(): HeldWorkDeps {
       await (await getAttemptRuntime()).sync.syncAll()
     },
     drainQueue: async () => {
-      const load = Object.values(heldAnswers).at(0)
+      const { drainHeldAnswers } = await import("./held-answers.js")
 
-      if (!load) {
-        throw new Error(
-          "held-answers.ts is missing: held answers cannot be sent",
-        )
-      }
-
-      const mod = await load()
-
-      if (typeof mod.drainHeldAnswers !== "function") {
-        throw new Error("held-answers.ts does not export drainHeldAnswers")
-      }
-
-      return mod.drainHeldAnswers()
+      return drainHeldAnswers()
     },
     hasSession,
     establishSession: async () => {

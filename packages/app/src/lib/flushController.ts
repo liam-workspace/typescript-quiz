@@ -1,4 +1,5 @@
 import type { AnswerQueue } from "./answerQueue.js"
+import { holdReasonOf } from "./access-hold.js"
 import { classifyForRetry } from "./retryClassifier.js"
 
 export type Scheduler = (delayMs: number) => Promise<void>
@@ -30,7 +31,11 @@ export interface FlushResult {
   readonly flushed: boolean
   readonly rejectedQuestionIds: string[]
   readonly saveState: SettledSaveState
-  readonly outcome: "success" | "retryable-failure" | "terminal-failure"
+  readonly outcome:
+    | "success"
+    | "retryable-failure"
+    | "terminal-failure"
+    | "held"
 }
 
 /**
@@ -123,6 +128,22 @@ export class FlushController {
           // eslint-disable-next-line no-await-in-loop
           saveState: await this.pendingStateFor(attemptId, sectionId),
           outcome: "success",
+        }
+      }
+
+      // The ACCOUNT is refused, not the answers: no retry (it would only be
+      // refused again), no ack, no terminal marking. Everything stays queued
+      // and `drainHeldAnswers` sends it after the next sign-in.
+      if (
+        response.kind === "http-error" &&
+        holdReasonOf(response.status, response.body) !== null
+      ) {
+        return {
+          flushed: false,
+          rejectedQuestionIds: [],
+          // eslint-disable-next-line no-await-in-loop
+          saveState: await this.pendingStateFor(attemptId, sectionId),
+          outcome: "held",
         }
       }
 

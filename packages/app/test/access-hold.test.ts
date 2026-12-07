@@ -78,3 +78,21 @@ describe("the access hold store", () => {
     }
   })
 })
+
+describe("the access hold is keyed by sub", () => {
+  it("is seen only by the learner it was raised for, also after a reload", () => {
+    const storage = memory()
+    let sub: string | null = "kid-a"
+    const store = createAccessHoldStore(storage, () => sub)
+
+    store.hold("student_disabled")
+    expect(store.get()).toBe("student_disabled")
+    sub = "kid-b"
+    expect(store.get()).toBeNull()
+    expect(createAccessHoldStore(storage, () => sub).get()).toBeNull()
+    sub = "kid-a"
+    expect(createAccessHoldStore(storage, () => sub).get()).toBe(
+      "student_disabled",
+    )
+  })
+})

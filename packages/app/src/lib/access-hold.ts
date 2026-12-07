@@ -1,3 +1,5 @@
+import { currentSubject } from "./attempt/owner.js"
+
 export type HoldReason = "student_disabled" | "role_not_granted"
 
 const KEY = "pp.access-hold"
@@ -35,30 +37,63 @@ export interface AccessHoldStore {
   subscribe(listener: () => void): () => void
 }
 
+interface StoredHold {
+  readonly reason: HoldReason
+  /** The learner the refusal was for; another account never sees this hold. */
+  readonly sub: string | null
+}
+
+function parseHold(raw: string | null): StoredHold | null {
+  if (raw === null) {
+    return null
+  }
+
+  try {
+    const value: unknown = JSON.parse(raw)
+
+    if (
+      typeof value === "object" &&
+      value !== null &&
+      "reason" in value &&
+      typeof value.reason === "string" &&
+      REASONS.includes(value.reason) &&
+      "sub" in value &&
+      (value.sub === null || typeof value.sub === "string")
+    ) {
+      return { reason: value.reason as HoldReason, sub: value.sub }
+    }
+  } catch {
+    // Not ours (or an older bare value): no hold. The next refusal re-holds.
+  }
+
+  return null
+}
+
 /**
  * Persisted so a reload still knows. Losing it is harmless: the next request
  * is refused again and holds again. Storage may be blocked or missing; the
  * store then works in memory.
+ *
+ * Keyed by `sub`: the hold records which learner was refused and is only seen
+ * while that learner is the signed-in one, so a sibling who signs in on the
+ * same phone is not shown "Your practice is paused" on the other's behalf.
  */
 export function createAccessHoldStore(
   storage: Storage_ | null,
+  currentSub: () => string | null = currentSubject,
 ): AccessHoldStore {
   const listeners = new Set<() => void>()
-  const read = (): HoldReason | null => {
+  const read = (): StoredHold | null => {
     try {
-      const value = storage?.getItem(KEY) ?? null
-
-      return value !== null && REASONS.includes(value)
-        ? (value as HoldReason)
-        : null
+      return parseHold(storage?.getItem(KEY) ?? null)
     } catch {
       return null
     }
   }
-  let current: HoldReason | null = read()
+  let current: StoredHold | null = read()
 
-  function set(next: HoldReason | null): void {
-    if (next === current) {
+  function set(next: StoredHold | null): void {
+    if (next?.reason === current?.reason && next?.sub === current?.sub) {
       return
     }
 
@@ -68,7 +103,7 @@ export function createAccessHoldStore(
       if (next === null) {
         storage?.removeItem(KEY)
       } else {
-        storage?.setItem(KEY, next)
+        storage?.setItem(KEY, JSON.stringify(next))
       }
     } catch {
       // Memory is enough.
@@ -80,9 +115,10 @@ export function createAccessHoldStore(
   }
 
   return {
-    get: () => current,
+    get: () =>
+      current !== null && current.sub === currentSub() ? current.reason : null,
     hold: (reason) => {
-      set(reason)
+      set({ reason, sub: currentSub() })
     },
     release: () => {
       set(null)

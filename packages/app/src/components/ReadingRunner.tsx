@@ -45,7 +45,12 @@ export interface ReadingRunnerProps {
   readonly saveFailed: boolean
   // Names the section in the "<section> · Question N of M" line (math
   // shares this component with reading).
-  readonly sectionType: "reading" | "math" | "geometry"
+  readonly sectionType:
+    | "reading"
+    | "math"
+    | "geometry"
+    | "vocabulary"
+    | "grammar"
   readonly positionInSection: number
   readonly sectionQuestionCount: number
   readonly expired: ReadingExpiredState | null

@@ -1001,6 +1001,30 @@ describe("RunScreen", () => {
     expect(screen.queryByText(/Passage 1 · questions/)).not.toBeInTheDocument()
   })
 
+  it.each([
+    ["vocabulary", "Vocabulary"],
+    ["grammar", "Grammar"],
+  ] as const)(
+    "renders a %s section through the reading runner and lets the learner answer",
+    async (type, chip) => {
+      const envelope = structuredClone(readingEnvelope)
+      const [section] = envelope.sections
+      section.type = type
+      const [group] = section.groups
+      delete group.stimulus
+      const [, question] = group.questions
+      renderRunScreen(envelope)
+
+      expect(screen.getByTestId("reading-runner")).toBeInTheDocument()
+      expect(screen.getAllByText(chip).length).toBeGreaterThan(0)
+      expect(screen.getByRole("button", { name: "Previous" })).toBeEnabled()
+      const [choice] = screen.getAllByRole("radio")
+      await userEvent.click(choice)
+      expect(choice).toBeChecked()
+      expect(question.choices.length).toBeGreaterThan(0)
+    },
+  )
+
   it("renders a geometry section like reading, with its figure", () => {
     const envelope = structuredClone(readingEnvelope)
     const [section] = envelope.sections

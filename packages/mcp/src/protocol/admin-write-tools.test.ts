@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { figureSchema } from "@pp/common"
+// Relative imports on purpose: the gateway has no run-time dependency on @pp/common; only these pins read it.
+import { addGroupSchema, reorderSchema, stimulusIssues } from "../../../common/src/draft-contract.js"
+import { figureSchema } from "../../../common/src/figure.js"
 import { ZodError } from "zod"
 import { adminWriteTools, figureArgument } from "./admin-write-tools.js"
 
@@ -168,5 +170,80 @@ describe("content tools", () => {
     ["reorder_draft", { versionId: V, revision: 1, questions: { nope: [Q] } }],
   ])("refuses %s %j", (name, args) => {
     expect(() => byName(name).requestFor(args)).toThrow(ZodError)
+  })
+})
+
+const accepts = (call: () => unknown): boolean => {
+  try {
+    call()
+
+    return true
+  } catch {
+    return false
+  }
+}
+
+describe("copied rules stay equal to the shared schemas", () => {
+  const stimuli: unknown[] = [
+    { type: "passage", bodyText: "Text" }, { type: "passage" }, { type: "passage", bodyText: "T", mediaFilename: "a.mp3" },
+    { type: "audio", mediaFilename: "a.mp3" }, { type: "audio" }, { type: "audio", bodyText: "T" },
+    { type: "image", mediaFilename: "a.png" }, { type: "image", imageSvg: "<svg></svg>" }, { type: "image" },
+    { type: "mixed", bodyText: "T", mediaFilename: "a.mp3" }, { type: "mixed", bodyText: "T" }, { type: "mixed", mediaFilename: "a.mp3" },
+    { type: "video" }, { type: "audio", mediaFilename: "a.mp3", maxPlays: 0 },
+  ]
+
+  it("a stimulus gets the same verdict from add_question_group and addGroupSchema", () => {
+    for (const stimulus of stimuli) {
+      const accepted = accepts(() => byName("add_question_group").requestFor({ versionId: V, revision: 1, sectionId: S, stimulus }))
+
+      expect(accepted, JSON.stringify(stimulus)).toBe(addGroupSchema.safeParse({ revision: 1, sectionId: S, stimulus }).success)
+    }
+  })
+
+  it("update_question_group agrees too, and stimulusIssues is what the shared schema applies", () => {
+    for (const stimulus of stimuli) {
+      const accepted = accepts(() => byName("update_question_group").requestFor({ versionId: V, groupId: G, revision: 1, stimulus }))
+
+      expect(accepted, JSON.stringify(stimulus)).toBe(addGroupSchema.safeParse({ revision: 1, sectionId: S, stimulus }).success)
+    }
+
+    expect(stimulusIssues({ type: "audio" })).toHaveLength(1)
+  })
+
+  it("the reorder caps equal reorderSchema", () => {
+    const ids = (n: number) => Array.from({ length: n }, () => Q)
+    const orders: Array<Record<string, unknown>> = [
+      { sections: ids(100) }, { sections: ids(101) },
+      { groups: { [S]: ids(200) } }, { groups: { [S]: ids(201) } },
+      { questions: { [G]: ids(500) } }, { questions: { [G]: ids(501) } },
+    ]
+
+    for (const order of orders) {
+      const accepted = accepts(() => byName("reorder_draft").requestFor({ versionId: V, revision: 1, ...order }))
+
+      expect(accepted, Object.keys(order).join()).toBe(reorderSchema.safeParse({ revision: 1, ...order }).success)
+    }
+  })
+
+  it("the formula bound equals the one renderFormula enforces", () => {
+    const source = readFileSync(new URL("../../../db/src/formula.ts", import.meta.url), "utf8")
+    const bound = Number(/tex\.length > (\d+)/u.exec(source)?.[1])
+    const call = (tex: string) => () => byName("add_question").requestFor({ versionId: V, revision: 1, groupId: G, prompt: "p", type: "single_choice", points: 1, choices, promptBlocks: [{ kind: "math", tex, display: false }] })
+
+    expect(call("x".repeat(bound))).not.toThrow()
+    expect(call("x".repeat(bound + 1))).toThrow(ZodError)
+  })
+})
+
+describe("path ids", () => {
+  const seeded = "a0000000-0000-0000-0000-000000000001"
+
+  it("accepts a non-RFC-4122 hex id, as the server does, and refuses malformed ones", () => {
+    expect(byName("get_version").requestFor({ versionId: seeded })).toMatchObject({ path: `/api/admin/versions/${seeded}` })
+    expect(byName("remove_section").requestFor({ versionId: seeded, sectionId: seeded, revision: 1 })).toMatchObject({ method: "DELETE" })
+    expect(byName("revise_quiz").requestFor({ testId: seeded.toUpperCase() })).toMatchObject({ method: "POST" })
+    for (const bad of ["a0000000-0000-0000-0000-00000000000", "a0000000-0000-0000-0000-00000000000g", `${seeded}/..`, `${seeded}?x=1`, ""]) {
+      expect(() => byName("get_version").requestFor({ versionId: bad }), bad).toThrow(ZodError)
+    }
   })
 })

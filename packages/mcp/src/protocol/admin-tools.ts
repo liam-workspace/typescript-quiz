@@ -53,7 +53,10 @@ export const cursor = z.string().min(1).max(2_000).optional()
 
 export const search = z.string().trim().max(200).optional()
 
-const id = z.uuid()
+/** The server's own id rule (`idSchema` in @pp/common): any 8-4-4-4-12 hex id, not only RFC-4122 variants. */
+export const id = z
+  .string()
+  .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu)
 
 export const limitProperty = {
   type: "integer",

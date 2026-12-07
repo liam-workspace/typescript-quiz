@@ -3,11 +3,11 @@ import {
   DESTRUCTIVE,
   WRITE,
   defineTool,
+  id,
   uuidProperty,
   type AdminTool,
 } from "./admin-tools.js"
 
-const id = z.uuid()
 const level = z.enum(["primary-step-1", "primary-step-2"])
 const levelProperty = {
   type: "string",
@@ -454,7 +454,7 @@ export const adminWriteTools: readonly AdminTool[] = [
   defineTool({
     name: "update_question",
     description:
-      "Change a question: send only what changes. choices, when sent, is the whole new list. figure null removes the figure. A question with a verified worked solution (locked: true in get_version) cannot be edited: move it with reorder_draft, or remove it and add a new one.",
+      "Change a question: send only what changes. choices, when sent, is the whole new list. figure null removes the figure. Choices sent without an id get new ids, so replaying the same call is refused with draft_changed (the revision is stale). A question with a verified worked solution (locked: true in get_version) cannot be edited: move it with reorder_draft, or remove it and add a new one.",
     contractPath: "/admin/drafts/{versionId}/questions/{questionId}",
     method: "PATCH",
     annotations: { ...WRITE, idempotentHint: true },

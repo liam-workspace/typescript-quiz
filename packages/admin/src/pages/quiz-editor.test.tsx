@@ -253,6 +253,30 @@ describe("the draft editor", () => {
     expect(screen.getByRole("button", { name: "Save" })).toHaveFocus()
   })
 
+  it("a move that was ignored because another is running does not take the focus later", async () => {
+    let finish: (value: { revision: number }) => void = () => undefined
+    const swapped = versionDetail({ revision: 4 })
+
+    swapped.sections[0].groups[0].questions.reverse()
+    vi.mocked(quizApi.reorderDraft).mockReset()
+    vi.mocked(quizApi.reorderDraft).mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+    vi.mocked(quizApi.getVersion).mockResolvedValue(swapped)
+    renderWithRouter(<DraftEditorScreen test={test} initial={versionDetail()} node={null} onNode={vi.fn()} />, "/quizzes")
+
+    const down = screen.getByRole("button", { name: /Move 1\. What is the area.* down/ })
+    const up = screen.getByRole("button", { name: /Move 2\. Which picture.* up/ })
+
+    await act(async () => {
+      down.click()
+      up.click()
+    })
+    expect(quizApi.reorderDraft).toHaveBeenCalledTimes(1)
+    await act(async () => { finish({ revision: 4 }) })
+
+    expect(screen.getByRole("button", { name: /Move 2\. What is the area.* up/ })).toHaveFocus()
+    vi.mocked(quizApi.reorderDraft).mockReset()
+  })
+
   it("keeps focus on the same button while the item can still move that way", async () => {
     const d = versionDetail()
     const [first, second] = d.sections[0].groups[0].questions

@@ -119,9 +119,17 @@ export function DraftEditorScreen({
   ): Promise<void> {
     const order = moveInOrder(detail, kind, id, direction)
 
-    rememberMove(kind, id, direction)
+    if (!order) {
+      return
+    }
 
-    if (order && (await editor.apply((revision) => reorderDraft(detail.versionId, { revision, ...order })))) {
+    const sent = (revision: number): Promise<unknown> => {
+      rememberMove(kind, id, direction)
+
+      return reorderDraft(detail.versionId, { revision, ...order })
+    }
+
+    if (await editor.apply(sent)) {
       setAnnouncement(`Moved ${direction === -1 ? "up" : "down"}. Order saved.`)
     }
   }

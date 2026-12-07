@@ -1169,7 +1169,7 @@ async function refuseIfArchived(tx: PgQueryable, slug: string, studentId: string
     [slug, studentId],
   )
 
-  if (rows.length === 0 || rows[0].archived || rows[0].visible !== true) {
+  if (rows.length === 0 || rows[0].archived || !rows[0].visible) {
     throw new TestNotFoundError(slug)
   }
 }

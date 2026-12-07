@@ -87,7 +87,7 @@ describe("who sees a quiz: library list, brief, offline bundle", () => {
 describe("starting and resuming under a hidden quiz", () => {
   const start = (pool: import("pg").Pool, studentId: string, slug: string) =>
     startOrResumeAttempt(pool, { studentId, slug, now: new Date() })
-  const attempts = async (pool: import("pg").Pool) => (await pool.query(`SELECT count(*)::int AS n FROM attempt`)).rows[0].n
+  const attempts = async (pool: import("pg").Pool) => (await pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM attempt`)).rows[0].n
 
   it("refuses a new attempt on a hidden quiz, allows it once assigned", async () => {
     await withDatabase(async (pool) => {
@@ -149,7 +149,7 @@ describe("starting and resuming under a hidden quiz", () => {
       )
       await setVisibility(pool, fx.testId, "assigned")
       await expect(start(pool, fx.studentId, fx.slug)).rejects.toBeInstanceOf(TestNotFoundError)
-      expect((await pool.query(`SELECT status FROM attempt WHERE id = $1`, [stale])).rows[0].status).toBe("in_progress")
+      expect((await pool.query<{ status: string }>(`SELECT status FROM attempt WHERE id = $1`, [stale])).rows[0].status).toBe("in_progress")
       expect(await attempts(pool)).toBe(1)
     })
   }, 120_000)

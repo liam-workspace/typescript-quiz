@@ -35,3 +35,16 @@ export async function finishAttempt(pool: pg.Pool, studentId: string, versionId:
 
   return id
 }
+
+/** A second published quiz (no sections), hidden from learners unless assigned. */
+export async function addHiddenQuiz(pool: pg.Pool, slug: string): Promise<{ testId: string, versionId: string }> {
+  const testId = randomUUID()
+  const versionId = randomUUID()
+
+  await pool.query(`INSERT INTO test (id, slug, visibility) VALUES ($1, $2, 'assigned')`, [testId, slug])
+  await pool.query(`INSERT INTO test_version (id, test_id, version, title, duration_seconds) VALUES ($1, $2, 1, $3, 3000)`, [versionId, testId, `Quiz ${slug}`])
+  await pool.query(`UPDATE test_version SET published_at = now() WHERE id = $1`, [versionId])
+  await pool.query(`UPDATE test SET current_version_id = $1 WHERE id = $2`, [versionId, testId])
+
+  return { testId, versionId }
+}

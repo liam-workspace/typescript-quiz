@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { listPublishedTests, loadTestBrief } from "../src/repositories/catalog.repository.js"
 import { loadOfflineBundle } from "../src/repositories/offline-bundle.repository.js"
-import { addStudent, assignRow, setVisibility } from "./helpers/access.js"
+import { addHiddenQuiz, addStudent, assignRow, setVisibility } from "./helpers/access.js"
 import { withDatabase } from "./helpers/database.js"
 import { seedPublishedTest } from "./helpers/fixtures.js"
 
@@ -46,6 +46,38 @@ describe("who sees a quiz: library list, brief, offline bundle", () => {
       expect(tests).toHaveLength(1)
       expect(tests[0].inProgressAttemptId).not.toBeNull()
       expect(await loadTestBrief(pool, { slug: fx.slug, studentId: fx.studentId })).not.toBeNull()
+    })
+  }, 120_000)
+
+  it("an assignment unhides only its own quiz", async () => {
+    await withDatabase(async (pool) => {
+      const fx = await seedPublishedTest(pool)
+      const quizB = await addHiddenQuiz(pool, "quiz-b")
+      await setVisibility(pool, fx.testId, "assigned")
+      await assignRow(pool, fx.testId, fx.studentId)
+      const { tests } = await listPublishedTests(pool, { studentId: fx.studentId, ...page })
+      expect(tests.map((t) => t.slug)).toEqual([fx.slug])
+      expect(await loadTestBrief(pool, { slug: fx.slug, studentId: fx.studentId })).not.toBeNull()
+      expect(await loadOfflineBundle(pool, { slug: fx.slug, studentId: fx.studentId })).not.toBeNull()
+      expect(await loadTestBrief(pool, { slug: "quiz-b", studentId: fx.studentId })).toBeNull()
+      expect(await loadOfflineBundle(pool, { slug: "quiz-b", studentId: fx.studentId })).toBeNull()
+      expect(quizB.testId).not.toBe(fx.testId)
+    })
+  }, 120_000)
+
+  it("a live attempt unhides only that learner's own quiz", async () => {
+    await withDatabase(async (pool) => {
+      const fx = await seedPublishedTest(pool)
+      const other = await addStudent(pool, "Other")
+      await addHiddenQuiz(pool, "quiz-b")
+      await setVisibility(pool, fx.testId, "assigned")
+      await pool.query(`INSERT INTO attempt (student_id, test_version_id, status) VALUES ($1, $2, 'in_progress')`, [fx.studentId, fx.versionId])
+      const mine = await listPublishedTests(pool, { studentId: fx.studentId, ...page })
+      const theirs = await listPublishedTests(pool, { studentId: other, ...page })
+      expect(mine.tests.map((t) => t.slug)).toEqual([fx.slug])
+      expect(theirs.tests).toHaveLength(0)
+      expect(await loadTestBrief(pool, { slug: fx.slug, studentId: other })).toBeNull()
+      expect(await loadTestBrief(pool, { slug: "quiz-b", studentId: fx.studentId })).toBeNull()
     })
   }, 120_000)
 })

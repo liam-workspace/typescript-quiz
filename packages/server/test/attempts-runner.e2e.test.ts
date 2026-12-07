@@ -363,7 +363,7 @@ describe("GET /attempts/:id", () => {
       await request(server)
         .patch(`/api/admin/drafts/${versionId}/questions/${draftQuestion.id}`)
         .set("Authorization", admin)
-        .send({ prompt, choices: attemptedChoices })
+        .send({ revision: 1, prompt, choices: attemptedChoices })
         .expect(409)
         .expect((res) => {
           expect(res.body).toMatchObject({ type: "math_question_locked" })

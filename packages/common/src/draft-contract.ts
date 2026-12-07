@@ -156,13 +156,12 @@ const updateChoiceSchema = testChoiceSchema.extend({
 /**
  * `choices`, when sent, is the question's whole new list; `figure: null` removes it.
  *
- * `revision` is optional ONLY while the admin draft editor (replaced in Task 33)
- * still sends none; the server then saves last-write-wins. Task 39 has an explicit extra step that makes it required
- * and drops the revision-less server path.
+ * `revision` is required, like every other draft write: a missing one is a 400,
+ * a stale one a 409 `draft_changed`.
  */
 export const updateQuestionSchema = z
   .strictObject({
-    revision: revisionSchema.optional(),
+    revision: revisionSchema,
     prompt: z.string().trim().min(1).max(20_000).optional(),
     promptBlocks: z.array(contentBlockSchema).nullable().optional(),
     type: z.enum(["single_choice", "multi_choice"]).optional(),

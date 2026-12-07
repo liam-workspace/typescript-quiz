@@ -72,8 +72,9 @@ describe("admin contracts", () => {
     ).toBe(true)
   })
 
-  it("still accepts a patch with no revision until the extra step in Task 39 makes it required", () => {
-    expect(draftQuestionPatchSchema.safeParse({ prompt: "x" }).success).toBe(true)
+  it("requires the revision on a question patch", () => {
+    expect(draftQuestionPatchSchema.safeParse({ prompt: "x" }).success).toBe(false)
+    expect(draftQuestionPatchSchema.safeParse({ revision: 1, prompt: "x" }).success).toBe(true)
   })
 
   it("refuses a malformed choice id and a missing isCorrect", () => {

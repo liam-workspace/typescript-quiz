@@ -71,12 +71,12 @@ describe("draft lock and revision", () => {
     })
   }, 120_000)
 
-  it("the interim revision-less question patch bumps the revision once, so an old-revision writer conflicts", async () => {
+  it("a question save bumps the revision once, so an old-revision writer conflicts", async () => {
     await withDatabase(async (pool) => {
       const { versionId } = await importDraft(pool)
       const { questionIds } = await idsOf(pool, versionId)
 
-      await patchDraftQuestion(pool, { versionId, questionId: questionIds[0], patch: { prompt: "Changed?" } })
+      await patchDraftQuestion(pool, { versionId, questionId: questionIds[0], patch: { revision: 1, prompt: "Changed?" }, actor: ACTOR })
 
       expect(await revisionOf(pool, versionId)).toBe(2)
 

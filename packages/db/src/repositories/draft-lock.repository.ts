@@ -17,7 +17,8 @@ export interface LockedDraft {
  * Takes the draft's row lock (the same one publication takes), then compares
  * the revision the caller read. Whoever gets the lock first wins; the loser
  * re-reads under the lock and sees the winner's revision. `revision` undefined
- * skips the comparison (operator scripts only; the HTTP layer always sends one).
+ * skips the comparison (operator scripts only; the HTTP layer always sends one,
+ * and question saves require it).
  */
 export async function lockDraft(
   tx: PgQueryable,

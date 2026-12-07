@@ -178,17 +178,22 @@ describe("draft editing over HTTP", () => {
     }
   })
 
-  it("a stale revision on a question save is 409 draft_changed with the current revision; no revision still saves", async () => {
+  it("a question save needs the revision: missing is 400, stale is 409 draft_changed with the current revision, current saves", async () => {
     const q = await scaffold("Stale question")
     const added = reply(await api().post(`/drafts/${q.versionId}/questions`).send({ revision: q.revision, groupId: q.groupId, ...rect() }).expect(201))
+    const path = `/drafts/${q.versionId}/questions/${added.id}`
 
-    const stale = reply(await api().patch(`/drafts/${q.versionId}/questions/${added.id}`).send({ revision: q.revision, prompt: "Late" }).expect(409))
+    const missing = reply(await api().patch(path).send({ prompt: "No revision sent" }).expect(400))
+
+    expect(missing).toMatchObject({ type: "invalid_draft_question_patch", status: 400 })
+
+    const stale = reply(await api().patch(path).send({ revision: q.revision, prompt: "Late" }).expect(409))
 
     expect(stale).toMatchObject({ type: "draft_changed", status: 409, revision: added.revision })
 
-    const interim = reply(await api().patch(`/drafts/${q.versionId}/questions/${added.id}`).send({ prompt: "No revision sent" }).expect(200))
+    const saved = reply(await api().patch(path).send({ revision: added.revision, prompt: "Current revision" }).expect(200))
 
-    expect(interim).toMatchObject({ prompt: "No revision sent", revision: added.revision + 1 })
+    expect(saved).toMatchObject({ prompt: "Current revision", revision: added.revision + 1 })
   })
 
   it("a refused question edit is 422 validation_failed with violations and leaves the draft unchanged", async () => {

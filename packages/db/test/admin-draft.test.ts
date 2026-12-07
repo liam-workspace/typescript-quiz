@@ -79,10 +79,14 @@ async function readQuestion(pool: pg.Pool, questionId: string) {
   return rows
 }
 
-async function patchHead(pool: pg.Pool, input: Parameters<typeof patchDraftQuestion>[1]) {
+type HeadInput = Omit<Parameters<typeof patchDraftQuestion>[1], "patch"> & {
+  patch: Omit<Parameters<typeof patchDraftQuestion>[1]["patch"], "revision"> & { revision?: number }
+}
+
+async function patchHead(pool: pg.Pool, input: HeadInput) {
   const { rows } = await pool.query<{ revision: number }>(`SELECT revision FROM test_version WHERE id = $1`, [input.versionId])
 
-  return patchDraftQuestion(pool, { ...input, patch: { revision: rows[0]?.revision ?? 1, ...input.patch } as never })
+  return patchDraftQuestion(pool, { ...input, patch: { revision: rows[0]?.revision ?? 1, ...input.patch } })
 }
 
 describe("patchDraftQuestion", () => {

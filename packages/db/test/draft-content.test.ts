@@ -570,13 +570,14 @@ describe("updating a question", () => {
     })
   }, 120_000)
 
-  it("the interim revision-less save still bumps the revision and writes no audit row without an actor", async () => {
+  it("refuses a question save with no revision, and writes nothing", async () => {
     await withDatabase(async (pool) => {
       const f = await one(pool)
-      const out = await patchDraftQuestion(pool, { versionId: f.versionId, questionId: f.questionId, patch: { prompt: "Interim?" } })
 
-      expect(out.revision).toBe(2)
-      expect(await revisionOf(pool, f.versionId)).toBe(2)
+      expect(() =>
+        patchDraftQuestion(pool, { versionId: f.versionId, questionId: f.questionId, actor: ACTOR, patch: { prompt: "No revision?" } as never }),
+      ).toThrow()
+      expect(await revisionOf(pool, f.versionId)).toBe(1)
       expect(await audits(pool)).toEqual([])
     })
   }, 120_000)

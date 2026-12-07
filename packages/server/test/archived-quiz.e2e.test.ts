@@ -6,6 +6,17 @@ import { adminApi, type AdminApi } from "./helpers/admin-api.js"
 import { createTestApp, type TestApp } from "./helpers/app.js"
 import { provisionStudent } from "./helpers/write-fixture.js"
 
+const testIdOf = (res: { body: unknown }): { testId: string } =>
+  res.body as { testId: string }
+const idOf = (res: { body: unknown }): { id: string } =>
+  res.body as { id: string }
+const typeOf = (res: { body: unknown }): { type: string } =>
+  res.body as { type: string }
+const detailOf = (res: { body: unknown }): { inProgressAttemptId: string } =>
+  res.body as { inProgressAttemptId: string }
+const listOf = (res: { body: unknown }): { tests: Array<{ slug: string }> } =>
+  res.body as { tests: Array<{ slug: string }> }
+
 describe("an archived quiz, seen by a learner", () => {
   let app: TestApp | undefined
   let a: AdminApi | undefined
@@ -20,7 +31,7 @@ describe("an archived quiz, seen by a learner", () => {
 
   it("leaves the library, takes no new attempt, and lets a started attempt carry on", async () => {
     const slug = "archive-visible"
-    const imported = (
+    const imported = testIdOf(
       await a!
         .post("/tests/import")
         .send(
@@ -56,8 +67,8 @@ describe("an archived quiz, seen by a learner", () => {
             ],
           }),
         )
-        .expect(201)
-    ).body
+        .expect(201),
+    )
 
     await a!.post(`/tests/${imported.testId}/publish`).send({ revision: 1 }).expect(200)
 
@@ -66,23 +77,23 @@ describe("an archived quiz, seen by a learner", () => {
     const learner = (verb: "get" | "post", path: string) =>
       request(http())[verb](`/api/${path}`).set("Authorization", `Bearer ${token}`)
     const listed = async () =>
-      ((await learner("get", "tests").expect(200)).body.tests as Array<{ slug: string }>).map((t) => t.slug)
+      listOf(await learner("get", "tests").expect(200)).tests.map((t) => t.slug)
 
     expect(await listed()).toContain(slug)
     await a!.put(`/tests/${imported.testId}/archive`).expect(200)
     expect(await listed()).not.toContain(slug)
-    expect((await learner("get", `tests/${slug}`).expect(404)).body.type).toBe("test_not_found")
-    expect((await learner("post", "attempts").send({ slug }).expect(409)).body.type).toBe("test_not_published")
+    expect(typeOf(await learner("get", `tests/${slug}`).expect(404)).type).toBe("test_not_found")
+    expect(typeOf(await learner("post", "attempts").send({ slug }).expect(409)).type).toBe("test_not_published")
 
     await a!.del(`/tests/${imported.testId}/archive`).expect(200)
-    const started = await learner("post", "attempts").send({ slug }).expect(201)
+    const started = idOf(await learner("post", "attempts").send({ slug }).expect(201))
     await a!.put(`/tests/${imported.testId}/archive`).expect(200)
 
     expect(await listed()).not.toContain(slug)
-    expect((await learner("get", `tests/${slug}`).expect(200)).body.inProgressAttemptId).toBe(started.body.id)
+    expect(detailOf(await learner("get", `tests/${slug}`).expect(200)).inProgressAttemptId).toBe(started.id)
 
     const resumed = await learner("post", "attempts").send({ slug }).expect(200)
 
-    expect(resumed.body).toMatchObject({ id: started.body.id, resumed: true })
+    expect(resumed.body).toMatchObject({ id: started.id, resumed: true })
   })
 })

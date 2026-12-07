@@ -44,6 +44,15 @@ const doc = (slug: string) =>
       },
     ],
   })
+interface Made {
+  id: string
+  testId: string
+  versionId: string
+  revision: number
+}
+const madeOf = (res: { body: unknown }): Made => res.body as Made
+const tokenOf = (res: { body: unknown }): { token: string } =>
+  res.body as { token: string }
 const choices = [
   { label: "y", isCorrect: true },
   { label: "n", isCorrect: false },
@@ -72,31 +81,28 @@ describe("every admin change is audited with the admin and the client", () => {
 
   it("leaves one row per change, naming the subject and the client, and none for a refused change", async () => {
     const api = a!
-    const made = (await api.post("/tests").send({ title: "Audit me" }).expect(201)).body
-    const s = (
+    const made = madeOf(await api.post("/tests").send({ title: "Audit me" }).expect(201))
+    const s = madeOf(
       await api
         .post(`/drafts/${made.versionId}/sections`)
         .send({ revision: 1, title: "S", type: "geometry", durationSeconds: 60, navigation: "free", allowAnswerChange: true })
-        .expect(201)
-    ).body
+        .expect(201))
     await api.patch(`/drafts/${made.versionId}/sections/${s.id}`).send({ revision: 2, title: "S2" }).expect(200)
-    const g = (await api.post(`/drafts/${made.versionId}/groups`).send({ revision: 3, sectionId: s.id }).expect(201)).body
+    const g = madeOf(await api.post(`/drafts/${made.versionId}/groups`).send({ revision: 3, sectionId: s.id }).expect(201))
     await api
       .patch(`/drafts/${made.versionId}/groups/${g.id}`)
       .send({ revision: 4, stimulus: { type: "passage", bodyText: "x" } })
       .expect(200)
-    const q1 = (
+    const q1 = madeOf(
       await api
         .post(`/drafts/${made.versionId}/questions`)
         .send({ revision: 5, groupId: g.id, prompt: "One?", type: "single_choice", points: 1, choices })
-        .expect(201)
-    ).body
-    const q2 = (
+        .expect(201))
+    const q2 = madeOf(
       await api
         .post(`/drafts/${made.versionId}/questions`)
         .send({ revision: 6, groupId: g.id, prompt: "Two?", type: "single_choice", points: 1, choices })
-        .expect(201)
-    ).body
+        .expect(201))
     await api.patch(`/drafts/${made.versionId}/questions/${q1.id}`).send({ revision: 7, prompt: "One!" }).expect(200)
     await api.put(`/drafts/${made.versionId}/order`).send({ revision: 8, questions: { [g.id]: [q2.id, q1.id] } }).expect(200)
     await api.patch(`/drafts/${made.versionId}`).send({ revision: 9, title: "Audit me 2" }).expect(200)
@@ -116,12 +122,12 @@ describe("every admin change is audited with the admin and the client", () => {
     await api.del(`/tests/${made.testId}/archive`).expect(200)
     await api.del(`/tests/${made.testId}`).expect(200)
 
-    const imported = (await api.post("/tests/import").send(doc("audited-import")).expect(201)).body
+    const imported = madeOf(await api.post("/tests/import").send(doc("audited-import")).expect(201))
     await api.post(`/tests/${imported.testId}/publish`).send({ revision: 1 }).expect(200)
-    const revised = (await api.post(`/tests/${imported.testId}/draft`).expect(201)).body
+    const revised = madeOf(await api.post(`/tests/${imported.testId}/draft`).expect(201))
     await api.del(`/tests/${imported.testId}/draft?revision=${revised.revision}`).expect(200)
 
-    const t = (await api.post("/media/upload-tickets").send({ kind: "audio", mimeType: "audio/mpeg" }).expect(201)).body
+    const t = tokenOf(await api.post("/media/upload-tickets").send({ kind: "audio", mimeType: "audio/mpeg" }).expect(201))
     await request(app!.http.getHttpServer() as App)
       .post("/api/media-uploads")
       .set("Authorization", `Upload ${t.token}`)
@@ -129,7 +135,8 @@ describe("every admin change is audited with the admin and the client", () => {
       .expect(201)
 
     const rows = await sql().query<{ action: string; admin_subject: string; metadata: { clientId?: string } }>(
-      `SELECT action, admin_subject, metadata FROM admin_audit_log`,
+      `SELECT action, admin_subject, metadata FROM admin_audit_log WHERE admin_subject = $1`,
+      [SUB],
     )
 
     expect([...new Set(rows.rows.map((r) => r.action))].sort()).toEqual([

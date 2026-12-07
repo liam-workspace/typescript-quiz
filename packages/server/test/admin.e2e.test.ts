@@ -1258,7 +1258,7 @@ describe("admin routes", () => {
         action: "attempt_detail_viewed",
         resource_type: "attempt",
         resource_id: fixture.attemptId,
-        metadata: { clientId: expect.any(String) },
+        metadata: { clientId: expect.any(String) as string },
       },
     ])
     await request(a.http.getHttpServer() as App)

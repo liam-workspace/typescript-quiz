@@ -235,7 +235,7 @@ it.each<[string, CandidatePresentation["solutionBlocks"]]>([
       ).toEqual([
         {
           admin_subject: "admin",
-          metadata: expect.objectContaining({ clientId: "quiz-admin-web" }),
+          metadata: expect.objectContaining({ clientId: "quiz-admin-web" }) as object,
         },
       ])
     })

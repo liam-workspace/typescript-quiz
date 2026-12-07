@@ -234,7 +234,7 @@ describe("quiz detail", () => {
     expect(await screen.findByText(/"slug": "shapes"/)).toBeInTheDocument()
     expect(fetch.mock.calls.at(-1)?.[0]).toBe("/api/admin/tests/q1/export?version=2")
 
-    for (const bad of ["abc", "0", "-1", "1.5"]) {
+    for (const bad of ["abc", "0", "-1", "1.5", "1e21", "9007199254740993"]) {
       cleanup()
       fetch.mockClear()
       visit(`/quizzes/q1/export?version=${bad}`)
@@ -281,25 +281,30 @@ describe("quiz detail", () => {
       expect(await screen.findByRole("button", { name: /Unarchive/ })).toBeInTheDocument()
     })
 
-    it("deleting the draft of an archived quiz offers Revise again", async () => {
-      const archivedWithDraft = { ...published, status: "archived", archived: true, draftVersionId: "v2", draftVersion: 2, draftRevision: 4 }
+    it("deleting the draft of an archived quiz leaves no Edit draft or Delete draft", async () => {
+      const archivedWithDraft = { ...published, versionId: "v2", revision: 4, status: "archived", archived: true, draftVersionId: "v2", draftVersion: 2, draftRevision: 4 }
+      const archivedPublished = { ...published, status: "archived", archived: true }
       let current: object = archivedWithDraft
 
       answer({
         "/api/admin/tests/q1": () => Response.json(current),
         [questions]: page([]),
         "/api/admin/tests/q1/draft?revision=4": () => {
-          current = published
+          current = archivedPublished
 
           return Response.json({ testId: "q1", deletedVersion: 2, releasedCandidates: 0 })
         },
       })
       visit("/quizzes/q1")
-      await userEvent.click(await screen.findByRole("button", { name: "More actions" }))
+      expect(await screen.findByRole("link", { name: "Edit draft" })).toBeInTheDocument()
+      await userEvent.click(screen.getByRole("button", { name: "More actions" }))
       await userEvent.click(screen.getByRole("button", { name: /Delete draft/ }))
       await userEvent.click(screen.getByRole("button", { name: "Delete draft" }))
 
       expect(await screen.findByRole("button", { name: "Revise" })).toBeInTheDocument()
+      expect(screen.queryByRole("link", { name: "Edit draft" })).toBeNull()
+      await userEvent.click(screen.getByRole("button", { name: "More actions" }))
+      expect(screen.getByRole("button", { name: /Delete draft/ })).toBeDisabled()
     })
   })
 

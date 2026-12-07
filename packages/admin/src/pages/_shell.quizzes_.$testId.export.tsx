@@ -13,7 +13,8 @@ export const Route = createFileRoute("/_shell/quizzes_/$testId/export")({
   // returned here, so a bad value must be overwritten, not left out.
   validateSearch: (search: Record<string, unknown>): { version?: number | undefined } => ({
     version:
-      Number.isInteger(Number(search.version)) && Number(search.version) > 0
+      Number.isInteger(Number(search.version)) && Number(search.version) > 0 &&
+      Number(search.version) <= Number.MAX_SAFE_INTEGER
         ? Number(search.version)
         : undefined,
   }),
@@ -31,6 +32,13 @@ function ExportRoute(): JSX.Element {
       version={version}
     />
   )
+}
+
+// Only letters, digits and dashes reach the file name.
+function fileStem(slug: string | undefined): string {
+  const stem = (slug ?? "").toLowerCase().replace(/[^a-z0-9-]/gu, "")
+
+  return stem === "" ? "quiz" : stem
 }
 
 export function ExportScreen({
@@ -86,7 +94,7 @@ export function ExportScreen({
               type="button"
               disabled={doc === null}
               onClick={() => {
-                saveTextFile(`${doc?.slug ?? "quiz"}.json`, json, "application/json")
+                saveTextFile(`${fileStem(doc?.slug)}.json`, json, "application/json")
               }}
             >
               <Icon name="download" size="sm" />

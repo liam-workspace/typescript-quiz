@@ -365,7 +365,7 @@ export const Route = createFileRoute("/_shell/quizzes/$testId")({
 
     return data ? (
       <AdminQuizDetailScreen
-        key={`${data.quiz.id}:${data.quiz.status}`}
+        key={`${data.quiz.id}:${data.quiz.versionId}:${String(data.quiz.revision ?? "")}:${String(data.quiz.archived ?? false)}`}
         initialData={data}
       />
     ) : (

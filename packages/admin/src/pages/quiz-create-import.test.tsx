@@ -121,6 +121,16 @@ describe("import", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("This quiz already has a draft. Edit or delete it first.")
   })
 
+  it("a busy server (503) says to try again, and keeps the document", async () => {
+    vi.mocked(quizApi.importQuiz).mockRejectedValueOnce(problem({ type: "busy_try_again", title: "The server was busy with this resource. Try again.", status: 503 }))
+    renderWithRouter(<ImportScreen onImported={vi.fn()} initialText={JSON.stringify(doc)} />)
+    await userEvent.click(screen.getByRole("button", { name: "Import as draft" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The server was busy with this resource. Try again.")
+    expect(screen.getByLabelText("Quiz document")).toHaveValue(JSON.stringify(doc))
+    expect(screen.getByRole("button", { name: "Import as draft" })).toBeEnabled()
+  })
+
   it("lists each violation of a refused document as its own item, and clears them on the next try", async () => {
     vi.mocked(quizApi.importQuiz).mockRejectedValueOnce(problem({ type: "validation_failed", title: "Refused", status: 422, violations: [{ rule: "a", detail: "Question q1 has no correct choice." }, { rule: "b", detail: "Section V has no questions." }] }))
     renderWithRouter(<ImportScreen onImported={vi.fn()} initialText={JSON.stringify(doc)} />)
@@ -210,7 +220,10 @@ describe("export", () => {
     vi.mocked(quizApi.exportQuiz).mockResolvedValue(shapes as never)
     const create = vi.fn(() => "blob:x")
     const revoke = vi.fn()
-    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined)
+    let revokedAtClick = -1
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {
+      revokedAtClick = revoke.mock.calls.length
+    })
 
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke }))
     render(<ExportScreen testId="t1" version={undefined} />)
@@ -223,7 +236,25 @@ describe("export", () => {
     expect(blob.type).toBe("application/json")
     expect(click).toHaveBeenCalledTimes(1)
     expect(click.mock.contexts[0]).toMatchObject({ download: "shapes.json", href: "blob:x" })
-    expect(revoke).toHaveBeenCalledWith("blob:x")
+    expect(revokedAtClick).toBe(0)
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:x"))
+    click.mockRestore()
+  })
+
+  it.each([
+    ["Fractions 1/2: ../Test", "fractions12test"],
+    ["???", "quiz"],
+    ["", "quiz"],
+  ])("a slug of %j is saved as %s.json", async (slug, stem) => {
+    vi.mocked(quizApi.exportQuiz).mockResolvedValue({ ...shapes, slug } as never)
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined)
+
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() }))
+    render(<ExportScreen testId="t1" version={undefined} />)
+    await screen.findByText(/"title": "Shapes"/)
+    await userEvent.click(screen.getByRole("button", { name: "Download" }))
+
+    expect(click.mock.contexts[0]).toMatchObject({ download: `${stem}.json` })
     click.mockRestore()
   })
 

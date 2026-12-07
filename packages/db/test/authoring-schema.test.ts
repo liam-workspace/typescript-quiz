@@ -30,8 +30,8 @@ describe("migration 1018", () => {
   it("adds the new columns with their defaults", async () => {
     await withDatabase(async (pool) => {
       const { versionId, testId } = await draft(pool)
-      const v = await pool.query(`SELECT revision FROM test_version WHERE id = $1`, [versionId])
-      const t = await pool.query(`SELECT archived_at FROM test WHERE id = $1`, [testId])
+      const v = await pool.query<{ revision: number }>(`SELECT revision FROM test_version WHERE id = $1`, [versionId])
+      const t = await pool.query<{ archived_at: Date | null }>(`SELECT archived_at FROM test WHERE id = $1`, [testId])
       const cols = await pool.query<{ column_name: string }>(
         `SELECT column_name FROM information_schema.columns
           WHERE (table_name, column_name) IN (('question','figure'),('media_asset','original_name'))`,
@@ -62,9 +62,9 @@ describe("migration 1018", () => {
           [versionId, g.rows[0].id, `k${ordinal}`, ordinal, figure],
         )
 
-      await insert('{"kind":"rect","w":8,"h":5}', 1)
-      await expect(insert('{"kind":"hexagon"}', 2)).rejects.toThrow(/question_figure_shape/)
-      await expect(insert('[1]', 3)).rejects.toThrow(/question_figure_shape/)
+      await insert("{\"kind\":\"rect\",\"w\":8,\"h\":5}", 1)
+      await expect(insert("{\"kind\":\"hexagon\"}", 2)).rejects.toThrow(/question_figure_shape/)
+      await expect(insert("[1]", 3)).rejects.toThrow(/question_figure_shape/)
     })
   }, 120_000)
 

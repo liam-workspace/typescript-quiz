@@ -7,7 +7,7 @@ import { withDatabase } from "./helpers/database.js"
 import { seedPublishedTest } from "./helpers/fixtures.js"
 
 const EXPECTED_ENUMS = {
-  section_type: ["listening", "reading", "vocabulary", "grammar", "math"],
+  section_type: ["listening", "reading", "vocabulary", "grammar", "math", "geometry"],
   nav_mode: ["free", "forward_only"],
   stimulus_type: ["audio", "passage", "image", "mixed"],
   question_type: ["single_choice", "multi_choice"],

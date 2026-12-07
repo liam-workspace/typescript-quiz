@@ -129,5 +129,71 @@ CREATE OR REPLACE VIEW publication_violation AS
   `)
 }
 
-// An enum value cannot be removed in place, and 1018's rows may use it.
-exports.down = false
+// The 'geometry' enum value stays: PostgreSQL cannot drop an enum value in place and it is harmless
+// unused. The restored duration check is NOT VALID so zero-length drafts do not block the rollback.
+exports.down = (pgm) => {
+  pgm.sql(`
+DROP VIEW publication_violation;
+DROP TABLE media_upload_ticket;
+
+ALTER TABLE media_asset
+    DROP CONSTRAINT media_original_name_length,
+    DROP COLUMN original_name;
+ALTER TABLE test DROP COLUMN archived_at;
+
+ALTER TABLE test_version DROP CONSTRAINT test_version_duration_positive;
+ALTER TABLE test_version ADD CONSTRAINT test_version_duration_positive CHECK (duration_seconds > 0) NOT VALID;
+ALTER TABLE test_version DROP CONSTRAINT test_version_revision_positive, DROP COLUMN revision;
+
+ALTER TABLE question DROP CONSTRAINT question_figure_shape, DROP COLUMN figure;
+
+CREATE OR REPLACE VIEW publication_violation AS
+    SELECT q.test_version_id, q.id AS question_id, NULL::uuid AS section_id,
+           'too_few_choices' AS rule,
+           'Question ' || q.ordinal || ' has ' || count(c.id) || ' choice(s); at least 2 are required' AS detail
+      FROM question q LEFT JOIN choice c ON c.question_id = q.id
+     GROUP BY q.test_version_id, q.id, q.ordinal
+    HAVING count(c.id) < 2
+
+    UNION ALL
+    SELECT q.test_version_id, q.id, NULL::uuid,
+           'wrong_correct_count',
+           'Question ' || q.ordinal || ' is ' || q.type || ' but has '
+           || count(c.id) FILTER (WHERE c.is_correct) || ' correct choice(s)'
+      FROM question q LEFT JOIN choice c ON c.question_id = q.id
+     GROUP BY q.test_version_id, q.id, q.ordinal, q.type
+    HAVING (q.type = 'single_choice' AND count(c.id) FILTER (WHERE c.is_correct) <> 1)
+        OR (q.type = 'multi_choice'  AND count(c.id) FILTER (WHERE c.is_correct) < 1)
+
+    UNION ALL
+    SELECT s.test_version_id, NULL::uuid, ts.id,
+           'playback_loosened',
+           'A stimulus in section ' || ts.title || ' allows more than the section default'
+      FROM stimulus s
+      JOIN question_group g ON g.stimulus_id = s.id
+      JOIN test_section ts  ON ts.id = g.test_section_id
+     WHERE (s.max_plays   IS NOT NULL AND ts.default_max_plays IS NOT NULL AND s.max_plays > ts.default_max_plays)
+        OR (s.allow_pause IS TRUE AND ts.default_allow_pause IS FALSE)
+        OR (s.allow_seek  IS TRUE AND ts.default_allow_seek  IS FALSE)
+
+    UNION ALL
+    SELECT tv.id, NULL::uuid, NULL::uuid,
+           'duration_mismatch',
+           'Sections total ' || COALESCE(sum(ts.duration_seconds), 0)
+           || 's but the test declares ' || tv.duration_seconds || 's'
+      FROM test_version tv LEFT JOIN test_section ts ON ts.test_version_id = tv.id
+     GROUP BY tv.id, tv.duration_seconds
+    HAVING COALESCE(sum(ts.duration_seconds), 0) <> tv.duration_seconds
+
+    UNION ALL
+    SELECT s.test_version_id, NULL::uuid, ts.id,
+           'capped_image_unviewable',
+           'A capped image stimulus in section ' || ts.title || ' cannot be presented by the runner'
+      FROM stimulus s
+      JOIN question_group g   ON g.stimulus_id = s.id
+      JOIN test_section ts    ON ts.id = g.test_section_id
+      LEFT JOIN media_asset ma ON ma.id = s.media_asset_id
+     WHERE COALESCE(s.max_plays, ts.default_max_plays) IS NOT NULL
+       AND (s.type = 'image' OR (s.type = 'mixed' AND ma.kind = 'image'));
+  `)
+}

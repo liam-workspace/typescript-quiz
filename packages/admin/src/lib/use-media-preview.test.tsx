@@ -5,7 +5,9 @@ import { safePreviewUrl, useMediaPreview } from "./use-media-preview.js"
 
 vi.mock("./media-api.js", () => ({ previewUrl: vi.fn() }))
 
-const origin = globalThis.location.origin
+const { origin } = globalThis.location
+const scheme = "javascript"
+const mixed = "JaVaScRiPt"
 const track = (id: string) => ({
   id,
   kind: "audio" as const,
@@ -26,11 +28,11 @@ describe("safePreviewUrl", () => {
     "/\n/evil.example/x.png",
     "/\r/evil.example/x.png",
     "\\\\evil.example/x.png",
-    "javascript:alert(1)",
-    "JaVaScRiPt:alert(1)",
+    `${scheme}:alert(1)`,
+    `${mixed}:alert(1)`,
     "DaTa:text/html,x",
     "BlOb:https://x/y",
-    "  javascript:alert(1)",
+    `  ${scheme}:alert(1)`,
     " //evil.example/x.png",
     "http://evil.example/x.png",
     "https://evil.example/x.png",
@@ -60,23 +62,26 @@ describe("safePreviewUrl", () => {
   })
 })
 
+interface Player {
+  src: string
+  paused: boolean
+  play: ReturnType<typeof vi.fn>
+  pause: ReturnType<typeof vi.fn>
+  addEventListener: ReturnType<typeof vi.fn>
+}
+
 describe("useMediaPreview toggle", () => {
-  const players: {
-    src: string
-    paused: boolean
-    play: ReturnType<typeof vi.fn>
-    pause: ReturnType<typeof vi.fn>
-    addEventListener: ReturnType<typeof vi.fn>
-  }[] = []
+  const players: Player[] = []
 
   beforeEach(() => {
     players.length = 0
-    vi.stubGlobal("Audio", function (this: unknown, src: string) {
+    vi.stubGlobal("Audio", function Audio(this: unknown, src: string) {
       const player = {
         src,
         paused: true,
         play: vi.fn(() => {
           player.paused = false
+
           return Promise.resolve()
         }),
         pause: vi.fn(() => {

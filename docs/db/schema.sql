@@ -1211,8 +1211,8 @@ CREATE OR REPLACE VIEW publication_violation AS
 
 -- =====================================================================
 -- Assignment. Read by the library, the brief, attempt start and the offline
--- bundle when test.visibility = 'assigned'; never when resuming an attempt or
--- syncing offline work. due_date is a calendar day, shown and never enforced.
+-- bundle when test.visibility = 'assigned'; never when resuming an attempt. Offline
+-- sync may adopt a new attempt only for a visible quiz or an issued bundle. due_date is a calendar day, shown and never enforced.
 -- assigned_by is the admin subject (a claim, not a foreign key).
 -- =====================================================================
 
@@ -1228,3 +1228,13 @@ CREATE TABLE test_assignment (
     CONSTRAINT test_assignment_assigned_by_not_blank CHECK (length(btrim(assigned_by)) > 0)
 );
 CREATE INDEX test_assignment_student_idx ON test_assignment (student_id);
+
+-- An offline bundle handed to a learner for one test version. Written only
+-- after the visibility check passes; lets that learner's offline attempt be
+-- adopted on sync even if the quiz is hidden from them in the meantime.
+CREATE TABLE offline_bundle_issue (
+    student_id       uuid        NOT NULL REFERENCES student (id) ON DELETE CASCADE,
+    test_version_id  uuid        NOT NULL REFERENCES test_version (id) ON DELETE CASCADE,
+    issued_at        timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (student_id, test_version_id)
+);

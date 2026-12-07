@@ -22,9 +22,9 @@ const defaultDeps: LoadCallbackDeps = {
   completeSignIn: completeSignInImpl,
   readAndClearPostSignInRedirect: readAndClearPostSignInRedirectImpl,
   afterSignIn: () => {
-    void import("../lib/held-work.js").then(({ resumeHeldWork }) =>
-      resumeHeldWork(),
-    )
+    void import("../lib/held-work.js")
+      .then(({ resumeHeldWork }) => resumeHeldWork())
+      .catch(() => undefined)
   },
 }
 

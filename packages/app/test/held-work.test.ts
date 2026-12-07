@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { ApiError } from "../src/lib/api-client.js"
 import {
+  heldAnswersModuleCount,
   resumeHeldWork,
   retryAccess,
   type HeldWorkDeps,
@@ -97,5 +98,13 @@ describe("retryAccess", () => {
         }),
       ),
     ).rejects.toThrow("offline")
+  })
+})
+
+describe("the held-answers seam", () => {
+  // B6: held-answers.ts exists after it lands, so this stops failing; then
+  // flip `it.fails` to `it` and replace the glob with a literal import.
+  it.fails("finds exactly one held-answers module (b6 must flip this)", () => {
+    expect(heldAnswersModuleCount).toBe(1)
   })
 })

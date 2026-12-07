@@ -2,6 +2,13 @@ import { useTranslation } from "react-i18next"
 import type { HoldReason } from "../lib/access-hold.js"
 import { Icon } from "./Icon.js"
 
+// A 403 swaps this screen in with no route change, so focus would drop to
+// <body> and nothing would be announced: focus the title when it mounts. A
+// stable function, so a re-render (busy, failed) does not pull focus back.
+function focusOnMount(element: HTMLElement | null): void {
+  element?.focus()
+}
+
 export interface AccessHoldScreenProps {
   readonly reason: HoldReason
   readonly busy: boolean
@@ -33,7 +40,13 @@ export function AccessHoldScreen({
         {/* No alert wrapper here (unlike the library's no-access screen): the
             title takes focus as the page title, and the only alert is the
             "still blocked" line after a failed retry. */}
-        <h1 className="m-title" tabIndex={-1} data-page-title data-size="long">
+        <h1
+          ref={focusOnMount}
+          className="m-title"
+          tabIndex={-1}
+          data-page-title
+          data-size="long"
+        >
           {t(paused ? "access.paused.title" : "library.noAccess")}
         </h1>
         <p className="m-sub">

@@ -57,6 +57,9 @@ describe("the root route while access is on hold", () => {
       await screen.findByRole("heading", { name: "Your practice is paused" }),
     ).toBeInTheDocument()
     expect(screen.queryByText("library content")).toBeNull()
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Your practice is paused" }),
+    )
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent(
         "saved on this device",

@@ -169,11 +169,24 @@ Streamable HTTP at `POST /mcp` and OAuth protected-resource metadata at
 
 `initialize` and `tools/list` probe `GET /api/admin/me`: an invalid token gets the OAuth
 challenge, and a valid token that is not a quiz admin's gets "This account is not a quiz
-admin." The tools are read-only: `get_admin_overview`, `list_quizzes`, `get_quiz`,
+admin." The read tools are `get_admin_overview`, `list_quizzes`, `get_quiz`,
 `export_quiz`, `search_questions`, `list_learners`, `list_attempts`, `get_attempt`,
 `get_result_rollups`. List tools take `limit` 1 to 100 (the API's range) and a `cursor`.
 `get_attempt` shows a learner's answers and is audited. Errors come back as the API's problem
 type, title and violations; never as a token or stack trace.
+
+Phase 2 adds the write tools. Quizzes: `create_quiz`, `update_draft`, `revise_quiz`,
+`delete_draft`, `delete_quiz`, `archive_quiz`, `unarchive_quiz`, `import_quiz`,
+`validate_draft`, `publish_quiz`, and `get_version` (every id, the answer key and the draft's
+`revision`). Content: `add_section`, `update_section`, `remove_section`, `add_question_group`,
+`update_question_group`, `remove_question_group`, `add_question` (with a geometry `figure`),
+`update_question`, `remove_question`, `reorder_draft`. Media: `list_media`,
+`create_media_upload`, `get_media_upload`. Every draft change sends the `revision` it read; a
+newer draft answers `draft_changed` with the current revision. Publish, delete, remove and
+archive carry `destructiveHint`, so the client asks the person first. Uploading a file is two
+steps because a model cannot reliably type a file: `create_media_upload` returns a one-time
+`curl` command (Claude Code) and a browser link (claude.ai), and `get_media_upload` returns the
+filename to cite.
 
 Add it to Claude Code (client `quiz-admin-mcp` is registered at the sign-in service):
 

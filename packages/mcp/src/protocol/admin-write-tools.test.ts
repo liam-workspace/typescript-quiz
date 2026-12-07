@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 // Relative imports on purpose: the gateway has no run-time dependency on @pp/common; only these pins read it.
-import { addGroupSchema, reorderSchema, stimulusIssues } from "../../../common/src/draft-contract.js"
+import { MEDIA_MIME_TYPES, addGroupSchema, idSchema, reorderSchema, stimulusIssues, uploadTicketRequestSchema } from "../../../common/src/draft-contract.js"
 import { figureSchema } from "../../../common/src/figure.js"
 import { ZodError } from "zod"
+import { ADMIN_LIST_LIMIT, ID_PATTERN, adminTools, id } from "./admin-tools.js"
 import { adminWriteTools, figureArgument } from "./admin-write-tools.js"
 
 const V = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
 const T = "9b2d1f4e-7a53-4c18-8e60-5d1b3a7c2f90"
+const sampleTicket = "5a1e4c3b-2d7f-4b8a-9c6e-1f0a2b3c4d5e"
 const byName = (name: string) => adminWriteTools.find((tool) => tool.name === name)!
 const spec = readFileSync(new URL("../../../../docs/api/openapi.yaml", import.meta.url), "utf8")
 
@@ -61,7 +63,7 @@ describe("lifecycle tools", () => {
   it("states idempotency: reads, archive, unarchive, edits in place and reorder are idempotent, the rest are not", () => {
     const idempotent = adminWriteTools.filter((t) => t.annotations?.idempotentHint === true).map((t) => t.name)
 
-    expect(idempotent.sort()).toEqual(["archive_quiz", "get_version", "reorder_draft", "unarchive_quiz", "update_question", "update_question_group", "update_section", "validate_draft"])
+    expect(idempotent.sort()).toEqual(["archive_quiz", "get_media_upload", "get_version", "list_media", "reorder_draft", "unarchive_quiz", "update_question", "update_question_group", "update_section", "validate_draft"])
   })
 
   it("documents exactly the arguments the validator accepts, and nothing else", () => {
@@ -244,6 +246,92 @@ describe("path ids", () => {
     expect(byName("revise_quiz").requestFor({ testId: seeded.toUpperCase() })).toMatchObject({ method: "POST" })
     for (const bad of ["a0000000-0000-0000-0000-00000000000", "a0000000-0000-0000-0000-00000000000g", `${seeded}/..`, `${seeded}?x=1`, ""]) {
       expect(() => byName("get_version").requestFor({ versionId: bad }), bad).toThrow(ZodError)
+    }
+  })
+})
+
+describe("media tools and the whole list", () => {
+  it("maps the media tools", () => {
+    expect(byName("list_media").requestFor({ kind: "audio", search: "farm", limit: 10, cursor: "c" })).toEqual({ method: "GET", path: "/api/admin/media?kind=audio&search=farm&limit=10&cursor=c" })
+    expect(byName("list_media").requestFor({})).toEqual({ method: "GET", path: "/api/admin/media" })
+    expect(byName("create_media_upload").requestFor({ kind: "audio", mimeType: "audio/mpeg" })).toEqual({ method: "POST", path: "/api/admin/media/upload-tickets", body: { kind: "audio", mimeType: "audio/mpeg" } })
+    expect(byName("get_media_upload").requestFor({ ticketId: sampleTicket })).toEqual({ method: "GET", path: `/api/admin/media/upload-tickets/${sampleTicket}` })
+  })
+
+  it("refuses a MIME type that does not match the kind, a bad limit and a bad ticket id", () => {
+    expect(() => byName("create_media_upload").requestFor({ kind: "audio", mimeType: "image/png" })).toThrow(ZodError)
+    expect(() => byName("create_media_upload").requestFor({ kind: "image", mimeType: "image/gif" })).toThrow(ZodError)
+    expect(() => byName("create_media_upload").requestFor({ kind: "image", mimeType: "image/svg+xml" })).toThrow(ZodError)
+    expect(() => byName("create_media_upload").requestFor({ kind: "image", mimeType: "image/png", extra: 1 })).toThrow(ZodError)
+    expect(() => byName("list_media").requestFor({ limit: 101 })).toThrow(ZodError)
+    expect(() => byName("list_media").requestFor({ limit: 0 })).toThrow(ZodError)
+    expect(() => byName("list_media").requestFor({ kind: "video" })).toThrow(ZodError)
+    expect(() => byName("get_media_upload").requestFor({ ticketId: "../x" })).toThrow(ZodError)
+    expect(() => byName("get_media_upload").requestFor({ ticketId: `${sampleTicket}/..` })).toThrow(ZodError)
+  })
+
+  it("the ticket tool tells Claude both ways to send the file and that the token is shown once", () => {
+    const text = byName("create_media_upload").description
+
+    expect(text).toContain("curl")
+    expect(text).toContain("browserUrl")
+    expect(text).toContain("once")
+    expect(byName("create_media_upload").annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: false })
+    for (const name of ["list_media", "get_media_upload"]) {
+      expect(byName(name).annotations, name).toMatchObject({ readOnlyHint: true, idempotentHint: true })
+    }
+  })
+
+  it("lists every write tool once, with a unique name that does not collide with a read tool", () => {
+    const names = [...adminTools, ...adminWriteTools].map((t) => t.name)
+
+    expect(new Set(names).size).toBe(names.length)
+    expect(adminWriteTools.map((t) => t.name)).toEqual([
+      "get_version", "create_quiz", "update_draft", "revise_quiz", "delete_draft", "delete_quiz", "archive_quiz", "unarchive_quiz", "import_quiz", "validate_draft", "publish_quiz",
+      "add_section", "update_section", "remove_section", "add_question_group", "update_question_group", "remove_question_group", "add_question", "update_question", "remove_question", "reorder_draft",
+      "list_media", "create_media_upload", "get_media_upload",
+    ])
+  })
+
+  it("every tool's sample arguments are valid, so the server tests can use them", () => {
+    for (const tool of adminWriteTools) {
+      expect(() => tool.requestFor(tool.sampleArguments), tool.name).not.toThrow()
+    }
+  })
+
+  it("the list limit is the API's", () => {
+    expect(byName("list_media").inputSchema.properties?.limit).toMatchObject({ type: "integer", minimum: ADMIN_LIST_LIMIT.minimum, maximum: ADMIN_LIST_LIMIT.maximum })
+  })
+
+  it("the ticket MIME types and kinds are the server's", () => {
+    const advertised = (byName("create_media_upload").inputSchema.properties as Record<string, { enum: string[] }>).mimeType.enum
+
+    expect(advertised).toEqual([...MEDIA_MIME_TYPES])
+    for (const mimeType of ["audio/mpeg", "audio/wav", "image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml", "audio/ogg", "video/mp4"]) {
+      for (const kind of ["audio", "image", "video"]) {
+        const server = uploadTicketRequestSchema.safeParse({ kind, mimeType }).success
+        const gateway = byName("create_media_upload").requestFor.bind(null, { kind, mimeType })
+
+        if (server) {
+          expect(gateway, `${kind} ${mimeType}`).not.toThrow()
+        } else {
+          expect(gateway, `${kind} ${mimeType}`).toThrow(ZodError)
+        }
+      }
+    }
+  })
+})
+
+describe("the advertised id schema", () => {
+  it("is the accepted pattern, not a stricter format", () => {
+    const advertised = byName("get_version").inputSchema.properties?.versionId as Record<string, unknown>
+    const pattern = new RegExp(String(advertised.pattern), "u")
+
+    expect(advertised.format).toBeUndefined()
+    expect(advertised.pattern).toBe(ID_PATTERN)
+    for (const value of ["a0000000-0000-0000-0000-000000000001", "A0000000-0000-0000-0000-00000000000F", "3f2504e0-4f89-41d3-9a0c-0305e82c3301", "a0000000-0000-0000-0000-00000000000", "a0000000-0000-0000-0000-00000000000g", "a0000000-0000-0000-0000-000000000001\n", "x"]) {
+      expect(pattern.test(value), value).toBe(idSchema.safeParse(value).success)
+      expect(id.safeParse(value).success, value).toBe(idSchema.safeParse(value).success)
     }
   })
 })

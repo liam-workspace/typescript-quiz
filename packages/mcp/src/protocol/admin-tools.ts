@@ -58,6 +58,10 @@ export const id = z
   .string()
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu)
 
+/** The same rule as `id`, in the JSON-schema dialect (no flags), so what is advertised is what is accepted. */
+export const ID_PATTERN =
+  "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+
 export const limitProperty = {
   type: "integer",
   minimum: ADMIN_LIST_LIMIT.minimum,
@@ -72,7 +76,7 @@ export const cursorProperty = {
 
 export const searchProperty = { type: "string", maxLength: 200 }
 
-export const uuidProperty = { type: "string", format: "uuid" }
+export const uuidProperty = { type: "string", pattern: ID_PATTERN }
 
 export function withQuery(
   path: string,

@@ -2,9 +2,16 @@ import { z } from "zod"
 import {
   DESTRUCTIVE,
   WRITE,
+  cursor,
+  cursorProperty,
   defineTool,
   id,
+  limit,
+  limitProperty,
+  search,
+  searchProperty,
   uuidProperty,
+  withQuery,
   type AdminTool,
 } from "./admin-tools.js"
 
@@ -22,6 +29,9 @@ const revisionProperty = {
   description:
     "The draft revision you last read (get_version, or the revision returned by your previous change). If the draft moved on, the call fails with draft_changed and the current revision: read it again, then retry.",
 }
+const mediaKind = z.enum(["audio", "image"])
+/** A copy of `MEDIA_MIME_TYPES` in @pp/common; a test pins it to the source. */
+const MEDIA_MIME_TYPES = ["audio/mpeg", "audio/wav", "image/png", "image/jpeg", "image/webp"] as const
 const SAMPLE_V = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
 const SAMPLE_T = "9b2d1f4e-7a53-4c18-8e60-5d1b3a7c2f90"
 const strip = (
@@ -509,5 +519,45 @@ export const adminWriteTools: readonly AdminTool[] = [
     sample: { versionId: SAMPLE_V, revision: 5, sections: [SAMPLE_S] },
     path: (a) => `/api/admin/drafts/${a.versionId}/order`,
     body: (a) => strip(a, "versionId"),
+  }),
+  defineTool({
+    name: "list_media",
+    description:
+      "The media library, newest first: id, filename (the value to cite as a stimulus's mediaFilename), originalName, kind, size and usedBy (how many stimuli use it). Filter by kind or search the names.",
+    contractPath: "/admin/media",
+    schema: z.strictObject({ kind: mediaKind.optional(), search, limit, cursor }),
+    properties: { kind: { type: "string", enum: ["audio", "image"] }, search: searchProperty, limit: limitProperty, cursor: cursorProperty },
+    sample: {},
+    path: (a) => withQuery("/api/admin/media", { kind: a.kind, search: a.search, limit: a.limit, cursor: a.cursor }),
+  }),
+  defineTool({
+    name: "create_media_upload",
+    description:
+      "Start uploading an audio or image file (png, jpeg, webp, mp3 or wav; not SVG). The result has an id, a one-time `token` (shown once here, valid 10 minutes, works once) and two ways to send the file. From a shell: run the `curl` command it returns after replacing /path/to/file (the ;type= part is required). From a browser (claude.ai, Claude Desktop): ask the person to open `browserUrl`, signed in as admin, and choose the file. Then call get_media_upload with the id: when its status is used it returns the media filename to cite in a stimulus. Do not repeat the token anywhere else. Short pictures can be sent as an inline SVG (imageSvg) with no upload.",
+    contractPath: "/admin/media/upload-tickets",
+    method: "POST",
+    annotations: WRITE,
+    schema: z
+      .strictObject({ kind: mediaKind, mimeType: z.enum(MEDIA_MIME_TYPES) })
+      .refine((a) => a.mimeType.startsWith(`${a.kind}/`), { message: "mimeType does not match kind", path: ["mimeType"] }),
+    properties: {
+      kind: { type: "string", enum: ["audio", "image"] },
+      mimeType: { type: "string", enum: [...MEDIA_MIME_TYPES] },
+    },
+    required: ["kind", "mimeType"],
+    sample: { kind: "audio", mimeType: "audio/mpeg" },
+    path: () => "/api/admin/media/upload-tickets",
+    body: (a) => ({ kind: a.kind, mimeType: a.mimeType }),
+  }),
+  defineTool({
+    name: "get_media_upload",
+    description:
+      "Check an upload ticket: status pending, used or expired. When used, `media` has the id and filename to cite as mediaFilename in add_question_group / update_question_group. Identical bytes resolve to the file already stored.",
+    contractPath: "/admin/media/upload-tickets/{ticketId}",
+    schema: z.strictObject({ ticketId: id }),
+    properties: { ticketId: uuidProperty },
+    required: ["ticketId"],
+    sample: { ticketId: SAMPLE_V },
+    path: (a) => `/api/admin/media/upload-tickets/${a.ticketId}`,
   }),
 ]

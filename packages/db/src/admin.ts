@@ -150,6 +150,19 @@ export {
 export { loadVersionDetail } from "./repositories/version-detail.repository.js"
 
 export {
+  addGroup,
+  addSection,
+  commitChange,
+  insertStimulus,
+  patchDraftSettings,
+  removeGroup,
+  removeSection,
+  renumber,
+  updateGroup,
+  updateSection,
+} from "./repositories/draft-content.repository.js"
+
+export {
   createQuiz,
   deleteDraft,
   deleteNeverPublishedQuiz,

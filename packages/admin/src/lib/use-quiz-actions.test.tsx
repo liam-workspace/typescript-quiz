@@ -63,6 +63,16 @@ describe("useQuizActions", () => {
     expect(result.current.pending).toBeNull()
   })
 
+  it("revise says which published version the draft came from, not just the one before it", async () => {
+    vi.mocked(quizApi.reviseQuiz).mockResolvedValue({ testId: "t1", versionId: "v4", version: 4, revision: 1 })
+    const { result } = renderHook(() => useQuizActions({ ...quiz, publishedVersion: 2 }))
+
+    act(() => result.current.ask("revise"))
+    await act(() => result.current.confirm())
+
+    expect(toast).toHaveBeenCalledWith("Draft v4 created from v2. Worked solutions were copied.")
+  })
+
   it("revise of a quiz with no known published version counts back from the new one", async () => {
     vi.mocked(quizApi.reviseQuiz).mockResolvedValue({ testId: "t1", versionId: "v4", version: 4, revision: 1 })
     const { result } = renderHook(() => useQuizActions({ ...quiz, publishedVersion: null }))

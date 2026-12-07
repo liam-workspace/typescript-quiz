@@ -85,7 +85,6 @@ export function useQuizActions(quiz: ActionQuiz): QuizActions {
     }
 
     setBusy(true)
-    setDraftExists(false)
 
     try {
       await run(pending)

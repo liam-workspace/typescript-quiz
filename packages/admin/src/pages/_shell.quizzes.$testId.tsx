@@ -246,6 +246,7 @@ export function AdminQuizDetailScreen({
             <button
               ref={moreButton}
               className="btn ghost"
+              aria-label="More actions"
               type="button"
               onClick={() => {
                 setMenuOpen(true)

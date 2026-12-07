@@ -39,10 +39,6 @@ export function NewQuizScreen({
   const [busy, setBusy] = useState(false)
 
   async function submit(): Promise<void> {
-    if (busy) {
-      return
-    }
-
     if (title.trim() === "") {
       setError("Enter a title.")
 

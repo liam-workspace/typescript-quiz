@@ -80,7 +80,7 @@ describe("the quiz page actions", () => {
   it("More lists the actions; Archive from it asks, and Cancel returns focus to More", async () => {
     show(published)
 
-    const more = screen.getByRole("button", { name: "More" })
+    const more = screen.getByRole("button", { name: "More actions" })
 
     await userEvent.click(more)
     expect(screen.getByRole("dialog", { name: "Shapes" })).toBeInTheDocument()
@@ -94,10 +94,24 @@ describe("the quiz page actions", () => {
     expect(more).toHaveFocus()
   })
 
+  it("a confirmation asked from the Revise button returns focus there, not to More", async () => {
+    show(published)
+
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }))
+    await userEvent.click(screen.getByRole("button", { name: /^Archive/ }))
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }))
+
+    const revise = screen.getByRole("button", { name: "Revise" })
+
+    await userEvent.click(revise)
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(revise).toHaveFocus()
+  })
+
   it("confirming Archive archives, and an archived quiz offers Unarchive", async () => {
     show(published)
 
-    await userEvent.click(screen.getByRole("button", { name: "More" }))
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }))
     await userEvent.click(screen.getByRole("button", { name: /^Archive/ }))
     await act(() => {
       screen.getByRole("button", { name: "Archive" }).click()
@@ -108,7 +122,7 @@ describe("the quiz page actions", () => {
     expect(quizApi.setArchived).toHaveBeenCalledWith("t1", true)
     cleanup()
     show({ ...published, status: "archived", archived: true })
-    await userEvent.click(screen.getByRole("button", { name: "More" }))
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }))
     expect(screen.getByRole("button", { name: /Unarchive/ })).toBeInTheDocument()
   })
 
@@ -121,7 +135,7 @@ describe("the quiz page actions", () => {
   it("a never-published quiz can be deleted: the menu asks, then goes to the list", async () => {
     const { router } = show({ ...published, status: "draft", publishedVersion: null, currentVersionId: null, draftVersionId: "v1", draftVersion: 1, draftRevision: 2 })
 
-    await userEvent.click(screen.getByRole("button", { name: "More" }))
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }))
     await userEvent.click(screen.getByRole("button", { name: /Delete quiz/ }))
     await act(() => {
       screen.getByRole("button", { name: "Delete quiz" }).click()
@@ -136,7 +150,7 @@ describe("the quiz page actions", () => {
   it("Export as JSON opens the export page", async () => {
     const { router } = show(published)
 
-    await userEvent.click(screen.getByRole("button", { name: "More" }))
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }))
     await userEvent.click(screen.getByRole("button", { name: /Export as JSON/ }))
 
     expect(router.state.location.pathname).toBe("/quizzes/t1/export")

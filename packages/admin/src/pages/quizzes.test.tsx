@@ -231,12 +231,74 @@ describe("quiz detail", () => {
 
     expect(await screen.findByText(/"slug": "shapes"/)).toBeInTheDocument()
     expect(fetch.mock.calls.at(-1)?.[0]).toBe("/api/admin/tests/q1/export?version=2")
-    cleanup()
-    fetch.mockClear()
-    visit("/quizzes/q1/export?version=abc")
+
+    for (const bad of ["abc", "0", "-1", "1.5"]) {
+      cleanup()
+      fetch.mockClear()
+      visit(`/quizzes/q1/export?version=${bad}`)
+      // oxlint-disable-next-line no-await-in-loop -- each page must finish before the next is opened
+      expect(await screen.findByText(/"slug": "shapes"/)).toBeInTheDocument()
+      expect(fetch.mock.calls.map((call) => call[0])).toEqual(["/api/admin/tests/q1/export"])
+    }
+  })
+
+  it("moving to another version of the export does not leave the old one on screen", async () => {
+    const doc = { title: "Shapes", slug: "shapes", durationSeconds: 60, sections: [] }
+    const never = new Promise<Response>(() => undefined)
+
+    answer({ "/api/admin/tests/q1/export?version=2": doc, "/api/admin/tests/q1/export?version=3": () => never })
+    const { router } = visit("/quizzes/q1/export?version=2")
 
     expect(await screen.findByText(/"slug": "shapes"/)).toBeInTheDocument()
-    expect(fetch.mock.calls.map((call) => call[0])).toEqual(["/api/admin/tests/q1/export"])
+    await router.navigate({ to: "/quizzes/$testId/export", params: { testId: "q1" }, search: { version: 3 } })
+    await waitFor(() => expect(screen.queryByText(/"slug": "shapes"/)).toBeNull())
+  })
+
+  describe("after an action the page shows the new state", () => {
+    const published = { ...detail, id: "q1", status: "published", currentVersionId: "v1", archived: false, publishedVersion: 1, draftVersionId: null, draftVersion: null, draftRevision: null }
+    const questions = "/api/admin/questions?limit=20&testId=q1"
+
+    it("archiving offers Unarchive", async () => {
+      let current: object = published
+
+      answer({
+        "/api/admin/tests/q1": () => Response.json(current),
+        [questions]: page([]),
+        "/api/admin/tests/q1/archive": () => {
+          current = { ...published, status: "archived", archived: true }
+
+          return Response.json({ testId: "q1", archived: true, archivedAt: "x" })
+        },
+      })
+      visit("/quizzes/q1")
+      await userEvent.click(await screen.findByRole("button", { name: "More actions" }))
+      await userEvent.click(screen.getByRole("button", { name: /^Archive/ }))
+      await userEvent.click(screen.getByRole("button", { name: "Archive" }))
+
+      await userEvent.click(await screen.findByRole("button", { name: "More actions" }))
+      expect(await screen.findByRole("button", { name: /Unarchive/ })).toBeInTheDocument()
+    })
+
+    it("deleting the draft of an archived quiz offers Revise again", async () => {
+      const archivedWithDraft = { ...published, status: "archived", archived: true, draftVersionId: "v2", draftVersion: 2, draftRevision: 4 }
+      let current: object = archivedWithDraft
+
+      answer({
+        "/api/admin/tests/q1": () => Response.json(current),
+        [questions]: page([]),
+        "/api/admin/tests/q1/draft?revision=4": () => {
+          current = published
+
+          return Response.json({ testId: "q1", deletedVersion: 2, releasedCandidates: 0 })
+        },
+      })
+      visit("/quizzes/q1")
+      await userEvent.click(await screen.findByRole("button", { name: "More actions" }))
+      await userEvent.click(screen.getByRole("button", { name: /Delete draft/ }))
+      await userEvent.click(screen.getByRole("button", { name: "Delete draft" }))
+
+      expect(await screen.findByRole("button", { name: "Revise" })).toBeInTheDocument()
+    })
   })
 
   it("says the quiz is not there for an unknown id, without the generic error", async () => {

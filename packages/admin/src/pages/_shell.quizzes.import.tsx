@@ -61,10 +61,6 @@ export function ImportScreen({
   const [busy, setBusy] = useState(false)
 
   async function submit(): Promise<void> {
-    if (busy) {
-      return
-    }
-
     const parsed = parseJson(text)
 
     if (parsed === INVALID) {

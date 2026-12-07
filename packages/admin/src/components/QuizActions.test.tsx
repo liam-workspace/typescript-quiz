@@ -31,6 +31,8 @@ describe("QuizActions", () => {
     expect(screen.getByText("This draft is the only version. Delete the quiz instead.")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /Delete draft/ })).toBeDisabled()
     expect(screen.getByRole("button", { name: /Delete quiz/ })).toBeEnabled()
+    expect(screen.getByRole("button", { name: /Delete quiz/ })).toHaveClass("bad")
+    expect(screen.getByRole("button", { name: /Archive/ })).not.toHaveClass("bad")
   })
 
   it("asks for each action, and exports", async () => {

@@ -49,6 +49,21 @@ describe("new quiz", () => {
     expect(screen.getByLabelText("Title")).toHaveAttribute("aria-invalid", "true")
   })
 
+  it("a retry clears the earlier refusal while it runs", async () => {
+    let finish: (value: never) => void = () => undefined
+
+    vi.mocked(quizApi.createQuiz).mockReset().mockRejectedValueOnce(problem({ type: "slug_taken", title: "x", status: 409 }))
+    renderWithRouter(<NewQuizScreen onCreated={vi.fn()} />)
+    await userEvent.type(screen.getByLabelText("Title"), "Practice Test 3")
+    await userEvent.click(screen.getByRole("button", { name: "Create draft" }))
+    expect(await screen.findByText("A quiz with this title already exists.")).toBeInTheDocument()
+
+    vi.mocked(quizApi.createQuiz).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    await userEvent.click(screen.getByRole("button", { name: "Create draft" }))
+    expect(screen.queryByText("A quiz with this title already exists.")).toBeNull()
+    finish({ testId: "t1" } as never)
+  })
+
   it("any other refusal is shown in the server's words, and a busy server says to try again", async () => {
     vi.mocked(quizApi.createQuiz).mockRejectedValue(problem({ type: "busy_try_again", title: "The server was busy with this resource. Try again.", status: 503 }))
     renderWithRouter(<NewQuizScreen onCreated={vi.fn()} />)
@@ -118,6 +133,20 @@ describe("import", () => {
     vi.mocked(quizApi.importQuiz).mockResolvedValueOnce({ testId: "t9", versionId: "v9", version: 1, revision: 1 })
     await userEvent.click(screen.getByRole("button", { name: "Import as draft" }))
     await waitFor(() => expect(screen.queryAllByRole("listitem")).toHaveLength(0))
+  })
+
+  it("a retry clears the earlier refusal while it runs", async () => {
+    let finish: (value: never) => void = () => undefined
+
+    vi.mocked(quizApi.importQuiz).mockReset().mockRejectedValueOnce(problem({ type: "draft_exists", title: "This quiz already has a draft. Edit or delete it first.", status: 409 }))
+    renderWithRouter(<ImportScreen onImported={vi.fn()} initialText={JSON.stringify(doc)} />)
+    await userEvent.click(screen.getByRole("button", { name: "Import as draft" }))
+    expect(await screen.findByText("This quiz already has a draft. Edit or delete it first.")).toBeInTheDocument()
+
+    vi.mocked(quizApi.importQuiz).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    await userEvent.click(screen.getByRole("button", { name: "Import as draft" }))
+    expect(screen.queryByText("This quiz already has a draft. Edit or delete it first.")).toBeNull()
+    finish({ testId: "t1" } as never)
   })
 
   it("refuses a file over 256 KB, and reads a smaller one into the box", async () => {

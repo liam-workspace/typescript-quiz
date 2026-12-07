@@ -7,6 +7,8 @@ import {
   isQuestionCorrect,
   type AdminAttemptDetail,
   type AdminLearnerPage,
+  type AdminMediaItem,
+  type AdminMediaPage,
   type AdminOverview,
   type AdminPagination,
   type AdminQuestion,
@@ -19,12 +21,13 @@ import {
   type AdminTestFilter,
   type AdminTestPage,
   type AdminTestSummary,
+  type AdminVersionRow,
   type QuestionType,
 } from "@pp/common"
 import { InvalidCursorError } from "./catalog.repository.js"
 
 interface Cursor {
-  kind: "tests" | "questions" | "results" | "learners"
+  kind: "tests" | "questions" | "results" | "learners" | "media"
   key: string
   id: string
 }
@@ -108,7 +111,8 @@ function decodeCursor(
     typeof candidate.key !== "string" ||
     typeof candidate.id !== "string" ||
     !UUID_PATTERN.test(candidate.id) ||
-    (kind === "results" && !isResultTimestamp(candidate.key))
+    ((kind === "results" || kind === "media") &&
+      !isResultTimestamp(candidate.key))
   ) {
     throw new InvalidCursorError("bad_cursor")
   }
@@ -122,27 +126,44 @@ function encodeCursor(kind: Cursor["kind"], key: string, id: string): string {
 
 interface TestDbRow {
   id: string
+  slug: string
   title: string
-  status: "draft" | "published"
+  level: "primary-step-1" | "primary-step-2" | null
+  status: "draft" | "published" | "archived"
+  archived: boolean
   current_version_id: string | null
   updated_at: Date
   version_id: string
   duration_seconds: number
+  revision: number
+  published_version: number | null
+  draft_version_id: string | null
+  draft_version: number | null
+  draft_revision: number | null
+  question_count: string
 }
 
-// Current publication and the latest editable version are independent. A test
-// with a published v1 and draft v2 must display v2 as draft, while preserving
-// the v1 publication pointer. No archive state exists in the current schema.
+// The latest version is the editable one when a draft exists (a draft always
+// has the highest version number). Publication state and archive state are
+// independent; an archived quiz reads as archived whatever its versions.
 const TEST_PROJECTION = `
-  SELECT t.id, tv.title,
-         CASE WHEN tv.published_at IS NULL THEN 'draft' ELSE 'published' END AS status,
+  SELECT t.id, t.slug, tv.title, tv.level::text AS level,
+         CASE WHEN t.archived_at IS NOT NULL THEN 'archived'
+              WHEN tv.published_at IS NULL THEN 'draft' ELSE 'published' END AS status,
+         (t.archived_at IS NOT NULL) AS archived,
          t.current_version_id, GREATEST(t.updated_at, tv.created_at) AS updated_at,
-         tv.id AS version_id, tv.duration_seconds
+         tv.id AS version_id, tv.duration_seconds, tv.revision,
+         pub.version AS published_version,
+         CASE WHEN tv.published_at IS NULL THEN tv.id END AS draft_version_id,
+         CASE WHEN tv.published_at IS NULL THEN tv.version END AS draft_version,
+         CASE WHEN tv.published_at IS NULL THEN tv.revision END AS draft_revision,
+         (SELECT count(*) FROM question q WHERE q.test_version_id = tv.id) AS question_count
     FROM test t
     JOIN LATERAL (
-      SELECT id, title, published_at, created_at, duration_seconds
+      SELECT id, title, level, published_at, created_at, duration_seconds, revision, version
         FROM test_version WHERE test_id = t.id ORDER BY version DESC LIMIT 1
     ) tv ON true
+    LEFT JOIN test_version pub ON pub.id = t.current_version_id
 `
 
 function toTestSummary(row: TestDbRow): AdminTestSummary {
@@ -152,6 +173,15 @@ function toTestSummary(row: TestDbRow): AdminTestSummary {
     status: row.status,
     currentVersionId: row.current_version_id,
     updatedAt: row.updated_at.toISOString(),
+    slug: row.slug,
+    level: row.level,
+    archived: row.archived,
+    publishedVersion: row.published_version,
+    draftVersionId: row.draft_version_id,
+    draftVersion: row.draft_version,
+    draftRevision: row.draft_revision,
+    questionCount: Number(row.question_count),
+    durationSeconds: row.duration_seconds,
   }
 }
 
@@ -273,7 +303,10 @@ export async function loadAdminTestDetail(
   testId: string,
 ): Promise<AdminTestDetail | null> {
   const { rows } = await db.query<
-    TestDbRow & { sections: AdminTestDetail["sections"] }
+    TestDbRow & {
+      sections: AdminTestDetail["sections"]
+      versions: AdminVersionRow[]
+    }
   >(
     `
     WITH selected AS (${TEST_PROJECTION} WHERE t.id = $1)
@@ -288,7 +321,15 @@ export async function loadAdminTestDetail(
            WHERE ts.test_version_id = selected.version_id
            GROUP BY ts.id, ts.title, ts.ordinal
         ) section
-    ), '[]'::jsonb) AS sections FROM selected
+    ), '[]'::jsonb) AS sections,
+    COALESCE((
+      SELECT jsonb_agg(jsonb_build_object('versionId', v.id, 'version', v.version,
+        'publishedAt', v.published_at, 'revision', v.revision,
+        'attemptCount', (SELECT count(*) FROM attempt a WHERE a.test_version_id = v.id))
+        ORDER BY v.version DESC)
+        FROM test_version v WHERE v.test_id = selected.id
+    ), '[]'::jsonb) AS versions
+    FROM selected
   `,
     [testId],
   )
@@ -304,6 +345,8 @@ export async function loadAdminTestDetail(
     versionId: row.version_id,
     description: null,
     durationSeconds: row.duration_seconds,
+    revision: row.revision,
+    versions: row.versions,
     sections: row.sections,
   }
 }
@@ -600,4 +643,80 @@ export async function listAdminLearners(
         ? encodeCursor("learners", last.display_name, last.id)
         : null,
   }
+}
+
+const MEDIA_SELECT = `
+  SELECT ma.id, ma.kind::text AS kind, ma.filename, ma.original_name, ma.mime_type,
+         ma.byte_size, ma.checksum, ma.created_at, ma.created_at::text AS created_key,
+         (SELECT count(*) FROM stimulus st WHERE st.media_asset_id = ma.id) AS used_by
+    FROM media_asset ma`
+
+interface MediaListRow {
+  id: string
+  kind: "audio" | "image"
+  filename: string
+  original_name: string | null
+  mime_type: string
+  byte_size: string
+  checksum: string
+  created_at: Date
+  created_key: string
+  used_by: string
+}
+
+function toMediaItem(row: MediaListRow): AdminMediaItem {
+  return {
+    id: row.id,
+    kind: row.kind,
+    filename: row.filename,
+    originalName: row.original_name,
+    mimeType: row.mime_type,
+    byteSize: Number(row.byte_size),
+    checksum: row.checksum,
+    createdAt: row.created_at.toISOString(),
+    usedBy: Number(row.used_by),
+  }
+}
+
+export async function listAdminMedia(
+  db: PgQueryable,
+  query: AdminPagination & { kind?: "audio" | "image"; search?: string },
+): Promise<AdminMediaPage> {
+  const cursor = decodeCursor(query, "media")
+  const { rows } = await db.query<MediaListRow>(
+    `${MEDIA_SELECT}
+      WHERE ($1::text IS NULL OR ma.kind::text = $1)
+        AND ($2::text IS NULL OR ma.filename ILIKE '%' || $2 || '%' OR ma.original_name ILIKE '%' || $2 || '%')
+        AND ($3::timestamptz IS NULL OR (ma.created_at, ma.id) < ($3::timestamptz, $4::uuid))
+      ORDER BY ma.created_at DESC, ma.id DESC LIMIT $5`,
+    [
+      query.kind ?? null,
+      query.search ?? null,
+      cursor?.key ?? null,
+      cursor?.id ?? null,
+      query.limit + 1,
+    ],
+  )
+  const items = rows.slice(0, query.limit)
+  const last = items.at(-1)
+
+  return {
+    items: items.map(toMediaItem),
+    nextCursor:
+      rows.length > query.limit && last
+        ? encodeCursor("media", last.created_key, last.id)
+        : null,
+  }
+}
+
+export async function loadAdminMedia(
+  db: PgQueryable,
+  id: string,
+): Promise<AdminMediaItem | null> {
+  const { rows } = await db.query<MediaListRow>(
+    `${MEDIA_SELECT} WHERE ma.id = $1`,
+    [id],
+  )
+
+  return rows.length === 0 ? null : toMediaItem(rows[0])
 }

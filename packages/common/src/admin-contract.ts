@@ -61,6 +61,7 @@ export interface AdminTestDetail extends AdminTestSummary {
   description: string | null
   durationSeconds: number
   sections: Array<{ id: string; title: string; questionCount: number }>
+  revision?: number
   versions?: AdminVersionRow[]
 }
 

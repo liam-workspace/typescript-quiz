@@ -52,7 +52,9 @@ describe("an archived quiz", () => {
       await setQuizArchived(pool, { testId: f.testId, archived: true, actor: ACTOR })
 
       await expect(startOrResumeAttempt(pool, { studentId: f.studentId, slug: f.slug, now: NOW })).rejects.toBeInstanceOf(TestNotFoundError)
-      expect((await pool.query(`SELECT status FROM attempt WHERE id = $1`, [started.attempt.id])).rows[0].status).toBe("in_progress")
+      const { rows } = await pool.query<{ status: string }>(`SELECT status FROM attempt WHERE id = $1`, [started.attempt.id])
+
+      expect(rows[0].status).toBe("in_progress")
     })
   }, 120_000)
 })

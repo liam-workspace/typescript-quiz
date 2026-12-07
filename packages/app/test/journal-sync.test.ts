@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { accessHold } from "../src/lib/access-hold.js"
 import { AnswerQueue } from "../src/lib/answerQueue.js"
 import { ApiError } from "../src/lib/api-client.js"
 import { JournalStore } from "../src/lib/attempt/journal-store.js"
@@ -624,14 +625,16 @@ describe("an error that is not our API's problem document (real apiFetch)", () =
   it("still treats a real problem document from the API as a verdict", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn<typeof fetch>().mockImplementation(() =>
-        Promise.resolve(
-          Response.json(
-            { type: "forbidden", title: "No", status: 403 },
-            { status: 403 },
+      vi
+        .fn<typeof fetch>()
+        .mockImplementation(() =>
+          Promise.resolve(
+            Response.json(
+              { type: "forbidden", title: "No", status: 403 },
+              { status: 403 },
+            ),
           ),
         ),
-      ),
     )
 
     const { sync, journal } = await setup(postOfflineSync)
@@ -639,5 +642,58 @@ describe("an error that is not our API's problem document (real apiFetch)", () =
     expect((await sync.syncNow("att-1")).kind).toBe("terminal")
     expect((await journal.getAttempt("att-1"))?.syncError).toBe("forbidden")
     vi.unstubAllGlobals()
+  })
+})
+
+describe("a paused learner's offline attempt", () => {
+  const refused = (type: string) =>
+    new ApiError({ type, title: "x", status: 403 })
+
+  afterEach(() => {
+    accessHold.release()
+  })
+
+  it("is held on 403 student_disabled (no syncError), not re-asked while held, and sent after unpause", async () => {
+    const post = vi
+      .fn<Post>()
+      .mockRejectedValueOnce(refused("student_disabled"))
+      .mockImplementation(echo)
+    const { sync, journal, onSynced } = await setup(post)
+
+    expect((await sync.syncNow("att-1")).kind).toBe("offline")
+    expect((await journal.getAttempt("att-1"))?.syncError).toBeNull()
+    expect(accessHold.get()).toBe("student_disabled")
+    expect(await journal.pendingCount("att-1")).toBe(3)
+    expect(post).toHaveBeenCalledTimes(1)
+
+    await sync.syncAll()
+    await sync.syncNow("att-1")
+    expect(post).toHaveBeenCalledTimes(1)
+
+    accessHold.release()
+    expect((await sync.syncNow("att-1")).kind).toBe("synced")
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(await journal.pendingCount("att-1")).toBe(0)
+    expect(onSynced).toHaveBeenCalled()
+  })
+
+  it("holds on role_not_granted too", async () => {
+    const post = vi.fn<Post>().mockRejectedValue(refused("role_not_granted"))
+    const { sync, journal } = await setup(post)
+
+    expect((await sync.syncNow("att-1")).kind).toBe("offline")
+    expect((await journal.getAttempt("att-1"))?.syncError).toBeNull()
+    expect(accessHold.get()).toBe("role_not_granted")
+  })
+
+  it("another 403 code still marks syncError and raises no hold", async () => {
+    const post = vi.fn<Post>().mockRejectedValue(refused("not_your_attempt"))
+    const { sync, journal } = await setup(post)
+
+    expect((await sync.syncNow("att-1")).kind).toBe("terminal")
+    expect((await journal.getAttempt("att-1"))?.syncError).toBe(
+      "not_your_attempt",
+    )
+    expect(accessHold.get()).toBeNull()
   })
 })

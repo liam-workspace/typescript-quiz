@@ -1,4 +1,5 @@
 import type { AnswerQueue } from "../answerQueue.js"
+import { accessHold, holdReasonOf } from "../access-hold.js"
 import { ApiError, apiFetch } from "../api-client.js"
 import type { Scheduler } from "../flushController.js"
 import { classifyForRetry } from "../retryClassifier.js"
@@ -276,6 +277,20 @@ export function createJournalSync(deps: JournalSyncDeps): JournalSync {
           return { kind: "too_large" }
         }
 
+        // The ACCOUNT is refused (paused or role-less), not the journal: keep
+        // everything pending, raise the hold as `apiFetch` does, and let the
+        // sync after the hold is lifted send it. Never a `syncError`.
+        const hold =
+          error instanceof ApiError
+            ? holdReasonOf(error.problem.status, error.problem)
+            : null
+
+        if (hold !== null) {
+          accessHold.hold(hold)
+
+          return { kind: "offline" }
+        }
+
         if (error instanceof ApiError && isVerdict(error)) {
           return { kind: "terminal", type: error.problem.type }
         }
@@ -323,6 +338,12 @@ export function createJournalSync(deps: JournalSyncDeps): JournalSync {
 
       if (state.syncError !== null) {
         return { kind: "terminal", type: state.syncError }
+      }
+
+      // Held: the account is refused, so nothing is asked of the server until
+      // the hold is lifted (sign-in or "Try again" releases it, then syncs).
+      if (accessHold.get() !== null) {
+        return { kind: "offline" }
       }
 
       // eslint-disable-next-line no-await-in-loop

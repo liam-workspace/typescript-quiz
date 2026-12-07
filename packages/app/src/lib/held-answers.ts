@@ -159,8 +159,11 @@ async function drainGroup(
       group.attemptId,
       group.sectionId,
     )) {
-      // eslint-disable-next-line no-await-in-loop
-      await queue.markTerminalRejection(item.attemptId, item.questionId)
+      // Only the unowned records: another account's in the same section stay.
+      if (item.ownerSub === undefined || item.ownerSub === null) {
+        // eslint-disable-next-line no-await-in-loop
+        await queue.markTerminalRejection(item.attemptId, item.questionId)
+      }
     }
   }
 

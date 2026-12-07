@@ -256,6 +256,54 @@ describe("drainHeldAnswers: answers that name no owner", () => {
     expect(patch).toHaveBeenCalledTimes(1)
   })
 
+  it("410 marks only the unowned records of the section, not another sub's", async () => {
+    const queue = await orphans("pp-orphan-410-mixed")
+    const other = await AnswerQueue.open("pp-orphan-410-mixed", as("sibling"))
+
+    await other.recordAnswer(answer("att", "s1", "q9"), NOW)
+    await run("pp-orphan-410-mixed", vi.fn().mockResolvedValue(gone))
+    expect((await queue.terminalRejectionsForAttempt("att")).sort()).toEqual([
+      "q1",
+      "q2",
+    ])
+    expect(
+      (await queue.snapshotForAttempt("att")).map((r) => r.questionId),
+    ).toEqual(["q9"])
+  })
+
+  it.each([
+    [
+      "a 5xx",
+      {
+        kind: "http-error",
+        status: 503,
+        body: { type: "x", title: "x", status: 503 },
+      },
+    ],
+    ["a network error", { kind: "network-error" }],
+    [
+      "a 401",
+      {
+        kind: "http-error",
+        status: 401,
+        body: { type: "unauthorized", title: "x", status: 401 },
+      },
+    ],
+  ])(
+    "%s keeps the orphans queued, unowned and unmarked",
+    async (_label, response) => {
+      const name = `pp-orphan-keep-${_label.replace(/\W/gu, "")}`
+      const queue = await orphans(name)
+
+      await run(name, vi.fn().mockResolvedValue(response))
+      const kept = await queue.snapshotForAttempt("att")
+
+      expect(kept).toHaveLength(2)
+      expect(kept.every((r) => r.ownerSub === null)).toBe(true)
+      expect(await queue.terminalRejectionsForAttempt("att")).toEqual([])
+    },
+  )
+
   it("a paused account holds the drain, answers kept", async () => {
     const queue = await orphans("pp-orphan-held")
     const patch = vi.fn().mockResolvedValue({

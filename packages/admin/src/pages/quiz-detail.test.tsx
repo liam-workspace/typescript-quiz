@@ -44,6 +44,16 @@ describe("the quiz page", () => {
     expect(screen.getByRole("link", { name: "Show" })).toBeInTheDocument()
   })
 
+  it("a draft with no problems shows no notice", async () => {
+    vi.mocked(quizApi.validateDraft).mockResolvedValue({ versionId: "v2", revision: 7, valid: true, violations: [] })
+    renderWithRouter(<QuizDetailScreen quiz={detail()} tab="content" />, "/quizzes")
+
+    await waitFor(() => expect(quizApi.validateDraft).toHaveBeenCalledWith("v2"))
+    await Promise.resolve()
+    expect(screen.queryByText(/The draft has/)).toBeNull()
+    expect(screen.queryByRole("link", { name: "Show" })).toBeNull()
+  })
+
   it("a published quiz with no draft offers Revise instead", () => {
     renderWithRouter(<QuizDetailScreen quiz={detail({ draftVersionId: null, draftVersion: null, draftRevision: null, status: "published" })} tab="content" />, "/quizzes")
 

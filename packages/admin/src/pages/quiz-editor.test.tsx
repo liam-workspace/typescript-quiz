@@ -235,6 +235,24 @@ describe("the draft editor", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /Move 2\. What is the area.* up/ })).toHaveFocus())
   })
 
+  it("does not pull focus back to a moved item on a later, unrelated save", async () => {
+    const swapped = versionDetail({ revision: 4 })
+
+    swapped.sections[0].groups[0].questions.reverse()
+    vi.mocked(quizApi.reorderDraft).mockResolvedValue({ revision: 4 })
+    vi.mocked(quizApi.patchDraft).mockResolvedValue({ revision: 5 })
+    vi.mocked(quizApi.getVersion).mockResolvedValueOnce(swapped).mockResolvedValue({ ...swapped, revision: 5, title: "Again" })
+    renderWithRouter(<DraftEditorScreen test={test} initial={versionDetail()} node={{ kind: "settings" }} onNode={vi.fn()} />, "/quizzes")
+
+    await userEvent.click(screen.getByRole("button", { name: /Move 1\. What is the area.* down/ }))
+    await waitFor(() => expect(screen.getByRole("button", { name: /Move 2\. What is the area.* up/ })).toHaveFocus())
+    await userEvent.type(screen.getByLabelText("Title"), "!")
+    await userEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(screen.getByText("Draft v2 · revision 5 · saved")).toBeInTheDocument())
+    expect(screen.getByRole("button", { name: "Save" })).toHaveFocus()
+  })
+
   it("keeps focus on the same button while the item can still move that way", async () => {
     const d = versionDetail()
     const [first, second] = d.sections[0].groups[0].questions

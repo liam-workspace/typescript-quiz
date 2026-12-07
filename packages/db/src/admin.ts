@@ -21,6 +21,13 @@ import {
   type AuditActor,
 } from "./repositories/admin-audit.repository.js"
 import {
+  loadTestAccess,
+  removeAssignment,
+  setTestVisibility,
+  upsertAssignment,
+  type AssignOutcome,
+} from "./repositories/admin-access.repository.js"
+import {
   exportTestDocument,
   importTestDocument,
   importApprovedMathCandidates,
@@ -96,6 +103,7 @@ import {
 } from "./repositories/math-generation.repository.js"
 
 export type {
+  AssignOutcome,
   AuditActor,
   PublishViolation,
   MediaAssetRow,
@@ -129,6 +137,10 @@ export {
 } from "./repositories/draft-errors.js"
 
 export {
+  loadTestAccess,
+  removeAssignment,
+  setTestVisibility,
+  upsertAssignment,
   insertAdminAudit,
   CandidateReviewError,
   claimQueuedGenerationRequest,

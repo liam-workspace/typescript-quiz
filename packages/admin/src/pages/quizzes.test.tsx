@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { answer, page, problem, visit } from "../test/visit.js"
@@ -209,6 +209,34 @@ describe("quiz detail", () => {
     expect(
       screen.getByRole("textbox", { name: "Question prompt" }),
     ).toHaveValue("Which number is even?")
+  })
+
+  it("offers New quiz and Import, and the new quiz and import pages open", async () => {
+    answer({ "/api/admin/tests?limit=20": page([quiz("q1", "Warm-up")]) })
+    const { router } = visit("/quizzes")
+
+    expect(await screen.findByRole("link", { name: "New quiz" })).toHaveAttribute("href", "/quizzes/new")
+    expect(screen.getByRole("link", { name: "Import" })).toHaveAttribute("href", "/quizzes/import")
+
+    await userEvent.click(screen.getByRole("link", { name: "New quiz" }))
+    expect(await screen.findByRole("heading", { level: 1, name: "New quiz" })).toBeInTheDocument()
+    await router.navigate({ to: "/quizzes/import" })
+    expect(await screen.findByRole("heading", { level: 1, name: "Import a quiz" })).toBeInTheDocument()
+  })
+
+  it("exports the version it was asked for, and ignores a version that is not a number", async () => {
+    const doc = { title: "Shapes", slug: "shapes", durationSeconds: 60, sections: [] }
+    const fetch = answer({ "/api/admin/tests/q1/export?version=2": doc, "/api/admin/tests/q1/export": doc })
+    visit("/quizzes/q1/export?version=2")
+
+    expect(await screen.findByText(/"slug": "shapes"/)).toBeInTheDocument()
+    expect(fetch.mock.calls.at(-1)?.[0]).toBe("/api/admin/tests/q1/export?version=2")
+    cleanup()
+    fetch.mockClear()
+    visit("/quizzes/q1/export?version=abc")
+
+    expect(await screen.findByText(/"slug": "shapes"/)).toBeInTheDocument()
+    expect(fetch.mock.calls.map((call) => call[0])).toEqual(["/api/admin/tests/q1/export"])
   })
 
   it("says the quiz is not there for an unknown id, without the generic error", async () => {

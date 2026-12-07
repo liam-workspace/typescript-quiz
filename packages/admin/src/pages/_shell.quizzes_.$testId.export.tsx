@@ -9,10 +9,14 @@ import { saveTextFile } from "../lib/save-file.js"
 import { showToast } from "../lib/toast.js"
 
 export const Route = createFileRoute("/_shell/quizzes_/$testId/export")({
-  validateSearch: (search: Record<string, unknown>): { version?: number } =>
-    Number.isInteger(Number(search.version)) && Number(search.version) > 0
-      ? { version: Number(search.version) }
-      : {},
+  // The key is always returned: the router merges the raw query under what is
+  // returned here, so a bad value must be overwritten, not left out.
+  validateSearch: (search: Record<string, unknown>): { version?: number | undefined } => ({
+    version:
+      Number.isInteger(Number(search.version)) && Number(search.version) > 0
+        ? Number(search.version)
+        : undefined,
+  }),
   component: ExportRoute,
 })
 

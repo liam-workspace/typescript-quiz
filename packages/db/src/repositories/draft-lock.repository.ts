@@ -74,6 +74,10 @@ export async function bumpDraft(
     [versionId],
   )
 
+  if (rows.length === 0) {
+    throw new DraftVersionNotFoundError(versionId)
+  }
+
   await tx.query(`UPDATE test SET updated_at = now() WHERE id = $1`, [rows[0].test_id])
 
   return rows[0].revision

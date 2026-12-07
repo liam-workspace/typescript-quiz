@@ -1,14 +1,14 @@
 import type { PgQueryable } from "@liam-workspace/node-postgres"
-import type {
-  ContentBlock,
-  Figure,
-  QuizLevel,
-  StimulusType,
-  VersionChoice,
-  VersionDetail,
-  VersionGroup,
-  VersionQuestion,
-  VersionSection,
+import {
+  figureSchema,
+  type ContentBlock,
+  type QuizLevel,
+  type StimulusType,
+  type VersionChoice,
+  type VersionDetail,
+  type VersionGroup,
+  type VersionQuestion,
+  type VersionSection,
 } from "@pp/common"
 
 interface HeadRow {
@@ -79,7 +79,7 @@ export async function loadVersionDetail(
       db.query<{
         id: string; question_group_id: string; question_key: string; ordinal: number
         prompt: string; prompt_blocks: ContentBlock[] | null; type: VersionQuestion["type"]
-        points: number; figure: Figure | null; solution_blocks: ContentBlock[] | null
+        points: number; figure: unknown; solution_blocks: ContentBlock[] | null
         locked: boolean
       }>(
         `SELECT q.id, q.question_group_id, q.question_key, q.ordinal, q.prompt,
@@ -132,7 +132,7 @@ export async function loadVersionDetail(
     list.push({
       id: q.id, questionKey: q.question_key, ordinal: q.ordinal, prompt: q.prompt,
       promptBlocks: q.prompt_blocks, type: q.type, points: q.points,
-      tags: tagsBy.get(q.id) ?? [], figure: q.figure, locked: q.locked,
+      tags: tagsBy.get(q.id) ?? [], figure: q.figure === null ? null : figureSchema.parse(q.figure), locked: q.locked,
       solutionBlocks: q.solution_blocks, choices: choicesBy.get(q.id) ?? [],
     })
     questionsBy.set(q.question_group_id, list)

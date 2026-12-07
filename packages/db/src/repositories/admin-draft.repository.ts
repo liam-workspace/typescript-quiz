@@ -3,6 +3,7 @@ import { withTransaction } from "@liam-workspace/node-postgres"
 import type { AdminQuestion } from "@pp/common"
 import type pg from "pg"
 
+import { bumpDraft } from "./draft-lock.repository.js"
 import {
   DraftQuestionNotFoundError,
   PublishedVersionMutationError,
@@ -175,6 +176,9 @@ export function patchDraftQuestion(
         )
       }
     }
+
+    // Revision-checked writers must see this interim, revision-less save as a change.
+    await bumpDraft(tx, input.versionId)
 
     return {
       id: input.questionId,

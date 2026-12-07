@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   DraftChangedError,
   DraftVersionNotFoundError,
+  patchDraftQuestion,
   PublishedVersionMutationError,
 } from "../src/admin.js"
 import { bumpDraft, lockDraft } from "../src/repositories/draft-lock.repository.js"
@@ -33,6 +34,43 @@ describe("draft lock and revision", () => {
       expect(lost[0].reason).toBeInstanceOf(DraftChangedError)
       expect((lost[0].reason as DraftChangedError).revision).toBe(2)
       expect(await revisionOf(pool, versionId)).toBe(2)
+    })
+  }, 120_000)
+
+  it("a writer holding the new revision succeeds after the first bump; the stale one is refused", async () => {
+    await withDatabase(async (pool) => {
+      const { versionId } = await importDraft(pool)
+
+      await withTransaction(pool, async (tx) => {
+        await lockDraft(tx, versionId, 1)
+
+        return bumpDraft(tx, versionId)
+      })
+
+      await expect(withTransaction(pool, (tx) => lockDraft(tx, versionId, 1))).rejects.toBeInstanceOf(DraftChangedError)
+      await expect(
+        withTransaction(pool, async (tx) => {
+          await lockDraft(tx, versionId, 2)
+
+          return bumpDraft(tx, versionId)
+        }),
+      ).resolves.toBe(3)
+    })
+  }, 120_000)
+
+  it("the interim revision-less question patch bumps the revision once, so an old-revision writer conflicts", async () => {
+    await withDatabase(async (pool) => {
+      const { versionId } = await importDraft(pool)
+      const { questionIds } = await idsOf(pool, versionId)
+
+      await patchDraftQuestion(pool, { versionId, questionId: questionIds[0], patch: { prompt: "Changed?" } })
+
+      expect(await revisionOf(pool, versionId)).toBe(2)
+
+      const stale = withTransaction(pool, (tx) => lockDraft(tx, versionId, 1))
+
+      await expect(stale).rejects.toBeInstanceOf(DraftChangedError)
+      await expect(stale).rejects.toMatchObject({ revision: 2 })
     })
   }, 120_000)
 
@@ -107,6 +145,17 @@ describe("loadVersionDetail", () => {
       expect(group.questions[0].solutionBlocks).toEqual([{ kind: "text", value: "Because" }])
       expect(group.questions[1].locked).toBe(false)
       expect(group.questions[0].choices.map((c) => [c.label, c.isCorrect])).toEqual([["Yes", true], ["No", false]])
+    })
+  }, 120_000)
+
+  it("refuses a malformed stored figure like the runner, review and export reads do", async () => {
+    await withDatabase(async (pool) => {
+      const { versionId } = await importDraft(pool)
+      const { questionIds } = await idsOf(pool, versionId)
+
+      await pool.query(`UPDATE question SET figure = '{"kind":"circle"}'::jsonb WHERE id = $1`, [questionIds[0]])
+
+      await expect(loadVersionDetail(pool, versionId)).rejects.toThrow()
     })
   }, 120_000)
 

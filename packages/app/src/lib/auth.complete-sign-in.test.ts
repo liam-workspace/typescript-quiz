@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiError } from "./api-client.js"
+import { seedSession } from "../test/session.js"
+import { tokenStore } from "./tokenStore.js"
 
 const { handleCallback, clientSignOut, establishSession } = vi.hoisted(() => ({
   handleCallback: vi.fn(),
@@ -31,10 +33,15 @@ describe("completeSignIn", () => {
     vi.stubEnv("VITE_AUTH_ISSUER", "https://auth.example")
     vi.stubEnv("VITE_AUTH_CLIENT_ID", "quiz-web")
     vi.stubEnv("VITE_AUTH_REDIRECT_URI", "https://quiz.example/callback")
-    handleCallback.mockResolvedValue(undefined)
+    handleCallback.mockImplementation(() => {
+      seedSession("student")
+
+      return Promise.resolve()
+    })
   })
 
   afterEach(() => {
+    tokenStore.clear()
     vi.unstubAllEnvs()
     vi.clearAllMocks()
   })

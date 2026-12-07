@@ -36,7 +36,6 @@ describe("apiFlushHttp", () => {
       type: "section_expired",
       title: "The section's clock ran out.",
       status: 410,
-      retryable: false,
     }
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify(problem), {
@@ -72,7 +71,23 @@ describe("apiFlushHttp", () => {
     expect(result).toEqual({ kind: "network-error" })
   })
 
-  it("maps an unparseable response body to a 'network-error' result rather than throwing", async () => {
+  it("maps an error status with a body that is not JSON to an 'http-error' result carrying the status", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(new Response("<html>bad gateway</html>", { status: 502 })),
+    )
+
+    const result = await apiFlushHttp.patch("/attempts/a1/responses", {
+      clientInstanceId: "device-1",
+      responses: [],
+    })
+
+    expect(result).toMatchObject({ kind: "http-error", status: 502 })
+  })
+
+  it("maps an unparseable response body on a success status to a 'network-error' result rather than throwing", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response("not json", {
         status: 200,

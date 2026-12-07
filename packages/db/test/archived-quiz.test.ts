@@ -1,8 +1,10 @@
+import type pg from "pg"
 import { describe, expect, it } from "vitest"
 import { setQuizArchived } from "../src/admin.js"
 import { loadOfflineBundle } from "../src/repositories/offline-bundle.repository.js"
 import { listPublishedTests, loadTestBrief } from "../src/repositories/catalog.repository.js"
-import { startOrResumeAttempt, TestNotFoundError } from "../src/repositories/attempt.repository.js"
+import { startOrResumeAttempt, submitAttempt, TestNotFoundError } from "../src/repositories/attempt.repository.js"
+import { applyResponse } from "../src/repositories/response.repository.js"
 import { withDatabase } from "./helpers/database.js"
 import { seedPublishedTest } from "./helpers/fixtures.js"
 import { ACTOR } from "./helpers/authoring.js"
@@ -40,6 +42,26 @@ describe("an archived quiz", () => {
       const again = await startOrResumeAttempt(pool, { studentId: f.studentId, slug: f.slug, now: NOW })
       expect(again).toMatchObject({ resumed: true })
       expect(again.attempt.id).toBe(started.attempt.id)
+
+      const outcome = await submitAttempt(pool, { attemptId: started.attempt.id, now: NOW, applyRemainder: async (tx, attempt) => [
+          await applyResponse(tx, {
+            attemptId: attempt.id,
+            questionId: f.questionIds[1],
+            testVersionId: attempt.testVersionId,
+            clientInstanceId: "archived-device",
+            seq: 1,
+            selectedChoiceIds: [f.choiceIds[2]],
+            answeredAt: NOW,
+            timeSpentMs: 750,
+            allowAnswerChange: true,
+            now: NOW,
+          }),
+        ],
+      })
+      const { rows } = await pool.query<{ status: string }>(`SELECT status FROM attempt WHERE id = $1`, [started.attempt.id])
+
+      expect(outcome.kind).toBe("submitted")
+      expect(rows[0].status).toBe("submitted")
     })
   }, 120_000)
 
@@ -57,4 +79,46 @@ describe("an archived quiz", () => {
       expect(rows[0].status).toBe("in_progress")
     })
   }, 120_000)
+
+  it("a start racing the archive waits for it and is then refused", async () => {
+    await withDatabase(async (pool) => {
+      const f = await seedPublishedTest(pool)
+      const archiver = await pool.connect()
+
+      try {
+        await archiver.query("BEGIN")
+        await archiver.query(`UPDATE test SET archived_at = now() WHERE id = $1`, [f.testId])
+
+        const start = startOrResumeAttempt(pool, { studentId: f.studentId, slug: f.slug, now: NOW })
+        const settled = start.then(
+          () => "started",
+          (error: unknown) => error,
+        )
+
+        await waitForLockWait(pool)
+        await archiver.query("COMMIT")
+
+        expect(await settled).toBeInstanceOf(TestNotFoundError)
+        const { rows } = await pool.query<{ n: string }>(`SELECT count(*) AS n FROM attempt WHERE student_id = $1`, [f.studentId])
+
+        expect(rows[0].n).toBe("0")
+      } finally {
+        archiver.release()
+      }
+    })
+  }, 120_000)
 })
+
+async function waitForLockWait(pool: pg.Pool): Promise<void> {
+  for (let i = 0; i < 100; i += 1) {
+    const { rows } = await pool.query(`SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock'`)
+
+    if (rows.length > 0) {
+      return
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+
+  throw new Error("the start never waited on the archive lock")
+}

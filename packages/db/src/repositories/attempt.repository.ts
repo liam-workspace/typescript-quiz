@@ -1126,8 +1126,8 @@ export async function startOrResumeAttempt(
   db: PgQueryable,
   input: { studentId: string; slug: string; now: Date },
 ): Promise<StartResult> {
-  const { rows: versionRows } = await db.query<{ version_id: string; archived: boolean }>(
-    `SELECT tv.id AS version_id, (t.archived_at IS NOT NULL) AS archived
+  const { rows: versionRows } = await db.query<{ version_id: string }>(
+    `SELECT tv.id AS version_id
        FROM test t
        JOIN test_version tv ON tv.id = t.current_version_id AND tv.published_at IS NOT NULL
       WHERE t.slug = $1`,
@@ -1138,27 +1138,39 @@ export async function startOrResumeAttempt(
     throw new TestNotFoundError(input.slug)
   }
 
-  const [{ version_id: versionId, archived }] = versionRows
+  const [{ version_id: versionId }] = versionRows
 
   return withTransaction(db as pg.Pool, (tx) =>
     startOrResumeInTransaction(tx, {
       studentId: input.studentId,
       versionId,
       now: input.now,
-      archivedSlug: archived ? input.slug : null,
+      slug: input.slug,
     }),
   )
 }
 
-function refuseIfArchived(input: { archivedSlug?: string | null }): void {
-  if (input.archivedSlug) {
-    throw new TestNotFoundError(input.archivedSlug)
+/**
+ * Archiving takes the test row FOR UPDATE, so reading `archived_at` here
+ * FOR SHARE makes a start that races an archive wait for it and then see
+ * the committed answer, instead of inserting an attempt behind it. Only
+ * the test row is locked here, after no version row, which keeps the
+ * version-then-test lock order.
+ */
+async function refuseIfArchived(tx: PgQueryable, slug: string): Promise<void> {
+  const { rows } = await tx.query<{ archived: boolean }>(
+    `SELECT (archived_at IS NOT NULL) AS archived FROM test WHERE slug = $1 FOR SHARE`,
+    [slug],
+  )
+
+  if (rows.length === 0 || rows[0].archived) {
+    throw new TestNotFoundError(slug)
   }
 }
 
 async function startOrResumeInTransaction(
   tx: PgQueryable,
-  input: { studentId: string; versionId: string; now: Date; archivedSlug?: string | null },
+  input: { studentId: string; versionId: string; now: Date; slug: string },
 ): Promise<StartResult> {
   const { rows: activeRows } = await tx.query<AttemptStartRow>(
     `SELECT id, created_at, started_at, expires_at, current_section_id, current_question_id
@@ -1188,7 +1200,7 @@ async function startOrResumeInTransaction(
       now: input.now,
     })
 
-    refuseIfArchived(input)
+    await refuseIfArchived(tx, input.slug)
 
     return createAttempt(tx, input, {
       id: finalized.id,
@@ -1196,7 +1208,7 @@ async function startOrResumeInTransaction(
     })
   }
 
-  refuseIfArchived(input)
+  await refuseIfArchived(tx, input.slug)
 
   return createAttempt(tx, input, null)
 }

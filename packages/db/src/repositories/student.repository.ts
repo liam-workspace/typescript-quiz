@@ -7,6 +7,7 @@ export interface StudentRow {
   displayName: string
   pictureUrl: string | null
   level: "primary-step-1" | "primary-step-2" | null
+  disabledAt: Date | null
 }
 
 interface StudentDbRow {
@@ -16,6 +17,7 @@ interface StudentDbRow {
   display_name: string
   picture_url: string | null
   level: "primary-step-1" | "primary-step-2" | null
+  disabled_at: Date | null
 }
 
 function toStudent(row: StudentDbRow): StudentRow {
@@ -26,10 +28,11 @@ function toStudent(row: StudentDbRow): StudentRow {
     displayName: row.display_name,
     pictureUrl: row.picture_url,
     level: row.level,
+    disabledAt: row.disabled_at,
   }
 }
 
-const COLUMNS = `id, subject_claim, email, display_name, picture_url, level`
+const COLUMNS = `id, subject_claim, email, display_name, picture_url, level, disabled_at`
 
 /**
  * `subject_claim` is the stable identity and is UNIQUE, but a person can
@@ -94,4 +97,22 @@ export async function findStudentBySubject(
   const [row] = rows
 
   return toStudent(row)
+}
+
+/**
+ * One small read, made on every learner request by `StudentGuard`. A subject
+ * with no row (first sign-in, `POST /session` not yet called) is not paused.
+ * The UPSERT never mentions `disabled_at`, which is what keeps a pause across
+ * sign-ins.
+ */
+export async function isStudentDisabled(
+  db: PgQueryable,
+  subjectClaim: string,
+): Promise<boolean> {
+  const { rows } = await db.query<{ disabled: boolean }>(
+    `SELECT disabled_at IS NOT NULL AS disabled FROM student WHERE subject_claim = $1`,
+    [subjectClaim],
+  )
+
+  return rows.length > 0 && rows[0].disabled
 }

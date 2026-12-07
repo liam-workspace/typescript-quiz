@@ -21,6 +21,14 @@ const PATHS = [
   "/candidates",
   "/sign-in",
   "/not-admin",
+  "/quizzes/new",
+  "/quizzes/import",
+  "/quizzes/$testId/edit",
+  "/quizzes/$testId/check",
+  "/quizzes/$testId/export",
+  "/questions",
+  "/questions/$versionId/$questionId",
+  "/media",
 ]
 
 export function renderWithRouter(children: ReactNode, initialEntry = "/") {

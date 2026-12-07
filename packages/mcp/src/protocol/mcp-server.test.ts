@@ -99,7 +99,7 @@ describe("admin MCP server", () => {
     const { client } = await connect(get)
 
     await expect(
-      client.callTool({ name: "delete_quiz", arguments: {} }),
+      client.callTool({ name: "drop_database", arguments: {} }),
     ).rejects.toThrow("Unknown tool.")
     const result = await client.callTool({
       name: "get_quiz",

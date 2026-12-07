@@ -71,6 +71,14 @@ export interface AdminQuestion {
   choices: Array<{ id: string; label: string; isCorrect: boolean }>
   /** Returned by the draft patch: the draft's revision after the change. */
   revision?: number
+  /** The search list also says where the question lives. */
+  testId?: string
+  testTitle?: string
+  versionId?: string
+  /** True when the quiz's latest version is a draft. */
+  draft?: boolean
+  sectionTitle?: string
+  sectionType?: string
 }
 
 export interface AdminQuestionPage {

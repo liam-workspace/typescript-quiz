@@ -2559,6 +2559,12 @@ components:
       required: [id, prompt, choices]
       properties:
         revision: { type: integer, description: "Returned by the draft patch." }
+        testId: { type: string, format: uuid, description: "Question search only." }
+        testTitle: { type: string }
+        versionId: { type: string, format: uuid, description: "The quiz's latest version." }
+        draft: { type: boolean, description: "True when the latest version is a draft." }
+        sectionTitle: { type: string }
+        sectionType: { type: string }
         id: { type: string, format: uuid }
         prompt: { type: string }
         choices:

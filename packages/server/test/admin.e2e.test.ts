@@ -432,7 +432,7 @@ describe("admin routes", () => {
       .query({ testId: f.testId })
       .set("Authorization", `Bearer ${f.token}`)
       .expect(200)
-    expect((persisted.body as AdminQuestionPage).items).toEqual([
+    expect((persisted.body as AdminQuestionPage).items).toMatchObject([
       { id: updated.id, prompt: updated.prompt, choices: updated.choices },
     ])
     expect(await questionAudits(f.pool, f.question.id)).toEqual([

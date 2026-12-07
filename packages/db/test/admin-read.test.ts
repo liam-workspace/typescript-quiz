@@ -254,7 +254,7 @@ describe("admin read projections", () => {
       const versionId = await addDraft(pool, f.testId)
       const ids = await addDraftQuestions(pool, versionId, ["Draft question"])
       const result = await listAdminQuestions(pool, page)
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         items: [
           {
             id: ids[0],

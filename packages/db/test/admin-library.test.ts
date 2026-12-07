@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   listAdminMedia,
+  listAdminQuestions,
   listAdminTests,
   loadAdminMedia,
   loadAdminTestDetail,
@@ -108,6 +109,35 @@ describe("media library", () => {
   it("a bad cursor is the existing InvalidCursorError", async () => {
     await withDatabase(async (pool) => {
       await expect(listAdminMedia(pool, { limit: 5, cursor: "not-a-cursor" })).rejects.toBeInstanceOf(InvalidCursorError)
+    })
+  }, 120_000)
+})
+
+describe("question search carries where a question lives", () => {
+  it("names the quiz, section, version and whether the latest version is a draft", async () => {
+    await withDatabase(async (pool) => {
+      const { testId, versionId } = await importDraft(pool, simpleDoc("qs-quiz", 2))
+
+      await publish(pool, testId)
+      const revised = await reviseQuiz(pool, { testId, actor: ACTOR })
+      const page = await listAdminQuestions(pool, { limit: 20, cursor: null, testId })
+
+      expect(page.items).toHaveLength(2)
+      expect(page.items[0]).toMatchObject({ testId, testTitle: "Authoring quiz", versionId: revised.versionId, draft: true, sectionTitle: "Reading", sectionType: "reading" })
+      expect(page.items.every((i) => i.versionId !== versionId)).toBe(true)
+    })
+  }, 120_000)
+
+  it("searches the prompt and keeps a published quiz's versionId", async () => {
+    await withDatabase(async (pool) => {
+      const { testId, versionId } = await importDraft(pool, simpleDoc("qs-two", 2))
+
+      await publish(pool, testId)
+
+      const found = await listAdminQuestions(pool, { limit: 20, cursor: null, search: "Question 2" })
+
+      expect(found.items).toHaveLength(1)
+      expect(found.items[0]).toMatchObject({ versionId, draft: false })
     })
   }, 120_000)
 })

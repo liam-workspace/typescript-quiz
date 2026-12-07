@@ -259,19 +259,26 @@ export async function listAdminQuestions(
   const { rows } = await db.query<AdminQuestion>(
     `
     WITH page AS MATERIALIZED (
-      SELECT q.id, q.prompt
+      SELECT q.id, q.prompt, t.id AS test_id, latest.title AS test_title,
+             latest.id AS version_id, (latest.published_at IS NULL) AS draft,
+             ts.title AS section_title, ts.type::text AS section_type
         FROM test t
         JOIN LATERAL (
-          SELECT id FROM test_version
+          SELECT id, title, published_at FROM test_version
            WHERE test_id = t.id ORDER BY version DESC LIMIT 1
         ) latest ON true
         JOIN question q ON q.test_version_id = latest.id
+        JOIN question_group g ON g.id = q.question_group_id
+        JOIN test_section ts ON ts.id = g.test_section_id
        WHERE ($1::uuid IS NULL OR t.id = $1)
          AND ($2::text IS NULL OR q.prompt ILIKE '%' || $2 || '%')
          AND ($3::text IS NULL OR (q.prompt, q.id) > ($3, $4::uuid))
        ORDER BY q.prompt, q.id LIMIT $5
     )
-    SELECT page.id, page.prompt, COALESCE((
+    SELECT page.id, page.prompt, page.test_id AS "testId",
+           page.test_title AS "testTitle", page.version_id AS "versionId",
+           page.draft, page.section_title AS "sectionTitle",
+           page.section_type AS "sectionType", COALESCE((
       SELECT jsonb_agg(jsonb_build_object('id', c.id, 'label', c.label,
         'isCorrect', c.is_correct) ORDER BY c.ordinal)
         FROM choice c WHERE c.question_id = page.id

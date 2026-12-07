@@ -7,6 +7,7 @@ import {
   DraftQuestionNotFoundError,
   DraftRuleError,
   InvalidDraftChoicesError,
+  InvalidOrderError,
   MathQuestionLockedError,
   MediaNotFoundError,
   PublishedVersionMutationError,
@@ -19,6 +20,7 @@ import {
   importTestDocument,
   patchDraftQuestion,
   patchDraftSettings,
+  reorderDraft,
   removeQuestion,
   removeGroup,
   removeSection,
@@ -623,6 +625,98 @@ describe("stale revisions and unknown targets on question writes", () => {
       await expect(removeQuestion(pool, { versionId: a.versionId, questionId: idsB.questionIds[0], revision: 1, actor: ACTOR })).rejects.toBeInstanceOf(DraftQuestionNotFoundError)
       expect(await revisionOf(pool, a.versionId)).toBe(1)
       expect(idsA.questionIds).toHaveLength(2)
+    })
+  }, 120_000)
+})
+
+describe("reorder", () => {
+  async function two(pool: pg.Pool) {
+    const { versionId } = await importTestDocument(pool, twoSections())
+    const ids = await idsOf(pool, versionId)
+    const keys = async () => (await pool.query<{ question_key: string }>(`SELECT question_key FROM question WHERE test_version_id = $1 ORDER BY ordinal`, [versionId])).rows.map((r) => r.question_key)
+
+    return { versionId, ...ids, keys }
+  }
+
+  it("reorders sections, and question ordinals follow", async () => {
+    await withDatabase(async (pool) => {
+      const f = await two(pool)
+
+      await reorderDraft(pool, { versionId: f.versionId, revision: 1, order: { sections: [f.sectionIds[1], f.sectionIds[0]] }, actor: ACTOR })
+
+      expect(await f.keys()).toEqual(["c", "d", "a", "b"])
+      expect((await loadVersionDetail(pool, f.versionId))?.sections.map((s) => s.title)).toEqual(["Two", "One"])
+      expect((await audits(pool)).at(-1)).toMatchObject({ action: "draft_reordered", metadata: { revision: 2 } })
+    })
+  }, 120_000)
+
+  it("reorders groups inside a section", async () => {
+    await withDatabase(async (pool) => {
+      const { versionId } = await importTestDocument(pool, testDocumentSchema.parse({
+        title: "G", slug: "g-order", durationSeconds: 60,
+        sections: [{
+          title: "S", type: "reading", durationSeconds: 60, navigation: "free", allowAnswerChange: true, playback: null,
+          groups: ["a", "b"].map((k) => ({ questions: [{ questionKey: k, prompt: `${k}?`, type: "single_choice", points: 1, choices: [{ label: "y", isCorrect: true }, { label: "n", isCorrect: false }] }] })),
+        }],
+      }))
+      const { sectionIds, groupIds } = await idsOf(pool, versionId)
+
+      await reorderDraft(pool, { versionId, revision: 1, order: { groups: { [sectionIds[0]]: [groupIds[1], groupIds[0]] } }, actor: ACTOR })
+
+      expect((await pool.query<{ question_key: string }>(`SELECT question_key FROM question WHERE test_version_id = $1 ORDER BY ordinal`, [versionId])).rows.map((r) => r.question_key)).toEqual(["b", "a"])
+      expect(await revisionOf(pool, versionId)).toBe(2)
+    })
+  }, 120_000)
+
+  it("reorders questions inside a group and moves one to another group, locked math included", async () => {
+    await withDatabase(async (pool) => {
+      const f = await two(pool)
+
+      await pool.query(`INSERT INTO question_math (question_id, canonical_spec, answer_spec, solution_blocks, verification_version, content_hash) VALUES ($1,'{}','{}','[]','v1','h')`, [f.questionIds[0]])
+      await reorderDraft(pool, {
+        versionId: f.versionId, revision: 1, actor: ACTOR,
+        order: { questions: { [f.groupIds[0]]: [f.questionIds[1]], [f.groupIds[1]]: [f.questionIds[0], f.questionIds[3], f.questionIds[2]] } },
+      })
+
+      expect(await f.keys()).toEqual(["b", "a", "d", "c"])
+      const detail = await loadVersionDetail(pool, f.versionId)
+
+      expect(detail?.sections[1].groups[0].questions.map((q) => [q.questionKey, q.locked])).toEqual([["a", true], ["d", false], ["c", false]])
+      expect((await pool.query<{ ordinal: number }>(`SELECT ordinal FROM question WHERE test_version_id = $1 ORDER BY ordinal`, [f.versionId])).rows.map((r) => r.ordinal)).toEqual([1, 2, 3, 4])
+    })
+  }, 120_000)
+
+  it("an order that changes nothing writes nothing, and a stale revision is refused", async () => {
+    await withDatabase(async (pool) => {
+      const f = await two(pool)
+      const same = { sections: f.sectionIds, questions: { [f.groupIds[0]]: [f.questionIds[0], f.questionIds[1]] } }
+
+      expect(await reorderDraft(pool, { versionId: f.versionId, revision: 1, order: same, actor: ACTOR })).toEqual({ revision: 1 })
+      expect(await revisionOf(pool, f.versionId)).toBe(1)
+      expect(await audits(pool)).toEqual([])
+      await expect(reorderDraft(pool, { versionId: f.versionId, revision: 9, order: { sections: [f.sectionIds[1], f.sectionIds[0]] }, actor: ACTOR })).rejects.toMatchObject({ revision: 1 })
+      expect(await f.keys()).toEqual(["a", "b", "c", "d"])
+    })
+  }, 120_000)
+
+  interface Fx { sectionIds: string[]; groupIds: string[]; questionIds: string[] }
+
+  it.each([
+    ["a question in two groups, none left behind", (f: Fx) => ({ questions: { [f.groupIds[0]]: [f.questionIds[0], f.questionIds[1]], [f.groupIds[1]]: [f.questionIds[0], f.questionIds[2], f.questionIds[3]] } })],
+    ["a section left out", (f: Fx) => ({ sections: [f.sectionIds[0]] })],
+    ["a section twice", (f: Fx) => ({ sections: [f.sectionIds[0], f.sectionIds[0]] })],
+    ["an unknown id", (f: Fx) => ({ sections: [f.sectionIds[0], "00000000-0000-4000-8000-000000000000"] })],
+    ["a group moved to another section", (f: Fx) => ({ groups: { [f.sectionIds[0]]: [f.groupIds[1]] } })],
+    ["a question named twice", (f: Fx) => ({ questions: { [f.groupIds[0]]: [f.questionIds[0], f.questionIds[0]] } })],
+    ["a question left behind", (f: Fx) => ({ questions: { [f.groupIds[0]]: [f.questionIds[0]] } })],
+    ["a group of another version", () => ({ questions: { "00000000-0000-4000-8000-000000000000": [] } })],
+  ])("refuses %s and writes nothing", async (_name, order) => {
+    await withDatabase(async (pool) => {
+      const f = await two(pool)
+
+      await expect(reorderDraft(pool, { versionId: f.versionId, revision: 1, order: order(f), actor: ACTOR })).rejects.toBeInstanceOf(InvalidOrderError)
+      expect(await f.keys()).toEqual(["a", "b", "c", "d"])
+      expect(await revisionOf(pool, f.versionId)).toBe(1)
     })
   }, 120_000)
 })

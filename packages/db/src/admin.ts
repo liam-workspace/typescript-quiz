@@ -140,3 +140,11 @@ export {
   loadAdminTestDetail,
   patchDraftQuestion,
 }
+
+export {
+  bumpDraft,
+  lockDraft,
+  type LockedDraft,
+} from "./repositories/draft-lock.repository.js"
+
+export { loadVersionDetail } from "./repositories/version-detail.repository.js"

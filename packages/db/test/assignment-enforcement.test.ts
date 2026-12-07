@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { describe, expect, it } from "vitest"
+import { createOfflineAttempt } from "../src/repositories/offline-journal.repository.js"
 import { startOrResumeAttempt, TestNotFoundError } from "../src/repositories/attempt.repository.js"
 import { listPublishedTests, loadTestBrief } from "../src/repositories/catalog.repository.js"
 import { loadOfflineBundle } from "../src/repositories/offline-bundle.repository.js"
@@ -153,4 +154,55 @@ describe("starting and resuming under a hidden quiz", () => {
       expect(await attempts(pool)).toBe(1)
     })
   }, 120_000)
+})
+
+describe("an offline sync cannot adopt an attempt on a quiz the learner cannot see", () => {
+  const adopt = (pool: import("pg").Pool, studentId: string, versionId: string, slug: string) =>
+    createOfflineAttempt(pool, { attemptId: randomUUID(), studentId, testVersionId: versionId, slug, now: new Date() })
+
+  it("refuses a guessed hidden version, adopts for the assigned learner and the open quiz", async () => {
+    await withDatabase(async (pool) => {
+      const fx = await seedPublishedTest(pool)
+      const other = await addStudent(pool, "Other")
+      const quizB = await addHiddenQuiz(pool, "quiz-b")
+      await assignRow(pool, quizB.testId, other)
+      await assignRow(pool, fx.testId, other)
+      expect(await adopt(pool, fx.studentId, quizB.versionId, "quiz-b")).toEqual({ kind: "version_unavailable" })
+      expect((await pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM attempt`)).rows[0].n).toBe(0)
+      expect(await adopt(pool, other, quizB.versionId, "quiz-b")).toEqual({ kind: "created" })
+      expect(await adopt(pool, fx.studentId, fx.versionId, fx.slug)).toEqual({ kind: "created" })
+    })
+  }, 120_000)
+
+  it("refuses a hidden quiz that another learner's assignment does not unlock, and a timed-out attempt is not replaced", async () => {
+    await withDatabase(async (pool) => {
+      const fx = await seedPublishedTest(pool)
+      const other = await addStudent(pool, "Other")
+      await setVisibility(pool, fx.testId, "assigned")
+      await assignRow(pool, fx.testId, other)
+      const stale = randomUUID()
+      await pool.query(
+        `INSERT INTO attempt (id, student_id, test_version_id, status, started_at, expires_at)
+         VALUES ($1, $2, $3, 'in_progress', now() - interval '2 hours', now() - interval '1 hour')`,
+        [stale, fx.studentId, fx.versionId],
+      )
+      expect(await adopt(pool, fx.studentId, fx.versionId, fx.slug)).toEqual({ kind: "version_unavailable" })
+      expect((await pool.query<{ status: string }>(`SELECT status FROM attempt WHERE id = $1`, [stale])).rows[0].status).toBe("in_progress")
+    })
+  }, 120_000)
+
+  it("an existing attempt keeps its answers: re-syncing it after the quiz is hidden is still 'exists'", async () => {
+    await withDatabase(async (pool) => {
+      const fx = await seedPublishedTest(pool)
+      const attemptId = randomUUID()
+      const input = { attemptId, studentId: fx.studentId, testVersionId: fx.versionId, slug: fx.slug, now: new Date() }
+      expect(await createOfflineAttempt(pool, input)).toEqual({ kind: "created" })
+      await setVisibility(pool, fx.testId, "assigned")
+      expect(await createOfflineAttempt(pool, input)).toEqual({ kind: "exists" })
+    })
+  }, 120_000)
+
+  // A learner issued the bundle while the quiz was visible should be able to adopt it
+  // after it is hidden, but nothing records bundle issuance per student and version.
+  it.skip("adopts an offline attempt for a quiz hidden after the bundle was issued (needs an issuance record)", () => undefined)
 })

@@ -28,6 +28,7 @@ import {
   DraftNotFoundError,
   DraftQuestionNotFoundError,
   InvalidDraftChoicesError,
+  MathQuestionLockedError,
   PublishedVersionMutationError,
   exportTestDocument,
   importTestDocument,
@@ -438,6 +439,14 @@ export class AdminService {
           type: "ambiguous_draft_text",
           title:
             "Flat editing cannot safely modify rich content with multiple text blocks.",
+          status: HttpStatus.CONFLICT,
+        })
+      }
+
+      if (error instanceof MathQuestionLockedError) {
+        throw new ProblemException({
+          type: "math_question_locked",
+          title: "A question with a verified solution cannot be edited.",
           status: HttpStatus.CONFLICT,
         })
       }

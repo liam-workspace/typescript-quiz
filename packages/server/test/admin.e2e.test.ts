@@ -421,17 +421,20 @@ describe("admin routes", () => {
       .send({ prompt: "  Edited prompt?  ", choices })
       .expect(200)
     const updated = response.body as AdminQuestion
-    expect(updated).toEqual({
+    expect(updated).toMatchObject({
       id: f.question.id,
       prompt: "Edited prompt?",
       choices,
     })
+    expect(typeof updated.revision).toBe("number")
     const persisted = await request(ready().http.getHttpServer() as App)
       .get("/api/admin/questions")
       .query({ testId: f.testId })
       .set("Authorization", `Bearer ${f.token}`)
       .expect(200)
-    expect((persisted.body as AdminQuestionPage).items).toEqual([updated])
+    expect((persisted.body as AdminQuestionPage).items).toEqual([
+      { id: updated.id, prompt: updated.prompt, choices: updated.choices },
+    ])
     expect(await questionAudits(f.pool, f.question.id)).toEqual([
       {
         admin_subject: f.adminSubject,

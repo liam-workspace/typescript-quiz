@@ -4,15 +4,22 @@ import { testDocumentSchema } from "@pp/common"
 import {
   DraftChangedError,
   DraftNodeNotFoundError,
+  DraftQuestionNotFoundError,
   DraftRuleError,
+  InvalidDraftChoicesError,
+  MathQuestionLockedError,
   MediaNotFoundError,
   PublishedVersionMutationError,
+  QuestionKeyTakenError,
   addGroup,
+  addQuestion,
   addSection,
   commitChange,
   exportTestDocument,
   importTestDocument,
+  patchDraftQuestion,
   patchDraftSettings,
+  removeQuestion,
   removeGroup,
   removeSection,
   updateGroup,
@@ -374,6 +381,248 @@ describe("commitChange", () => {
 
       expect((await audits(pool))[0].metadata).toMatchObject({ versionId, revision })
       expect(revision).toBe(2)
+    })
+  }, 120_000)
+})
+
+const rectQuestion = (label: string, extra: Record<string, unknown> = {}) => ({
+  prompt: "What is the area of this rectangle?",
+  type: "single_choice" as const,
+  points: 1,
+  choices: [{ label, isCorrect: true }, { label: "13 cm²", isCorrect: false }],
+  figure: { kind: "rect", w: 8, h: 5 },
+  ...extra,
+})
+
+describe("adding and removing questions", () => {
+  it("appends to the group with a generated key, keeping ordinals global and dense", async () => {
+    await withDatabase(async (pool) => {
+      const { versionId } = await importTestDocument(pool, twoSections())
+      const { groupIds } = await idsOf(pool, versionId)
+      const added = await addQuestion(pool, { versionId, revision: 1, groupId: groupIds[0], question: { prompt: "New?", type: "single_choice", points: 2, tags: ["t"], choices: [{ label: "y", isCorrect: true }, { label: "n", isCorrect: false }] }, actor: ACTOR })
+
+      expect(added.questionKey).toMatch(/^q-[0-9a-f]{12}$/)
+      expect(added.revision).toBe(2)
+
+      const rows = await pool.query<{ question_key: string; ordinal: number }>(`SELECT question_key, ordinal FROM question WHERE test_version_id = $1 ORDER BY ordinal`, [versionId])
+      expect(rows.rows.map((r) => r.question_key)).toEqual(["a", "b", added.questionKey, "c", "d"])
+      expect(rows.rows.map((r) => r.ordinal)).toEqual([1, 2, 3, 4, 5])
+      expect((await audits(pool)).at(-1)).toMatchObject({ action: "question_added", resource_type: "question", resource_id: added.id })
+    })
+  }, 120_000)
+
+  it("refuses a duplicate key and writes nothing", async () => {
+    await withDatabase(async (pool) => {
+      const { versionId } = await importDraft(pool)
+      const { groupIds } = await idsOf(pool, versionId)
+
+      await expect(
+        addQuestion(pool, { versionId, revision: 1, groupId: groupIds[0], question: { questionKey: "q1", prompt: "Dup?", type: "single_choice", points: 1, choices: [{ label: "y", isCorrect: true }, { label: "n", isCorrect: false }] }, actor: ACTOR }),
+      ).rejects.toBeInstanceOf(QuestionKeyTakenError)
+      expect(await revisionOf(pool, versionId)).toBe(1)
+    })
+  }, 120_000)
+
+  it("removes a question (a locked math question too) and renumbers", async () => {
+    await withDatabase(async (pool) => {
+      const { versionId } = await importDraft(pool, simpleDoc(undefined, 3))
+      const { questionIds } = await idsOf(pool, versionId)
+
+      await pool.query(`INSERT INTO question_math (question_id, canonical_spec, answer_spec, solution_blocks, verification_version, content_hash) VALUES ($1,'{}','{}','[]','v1','h')`, [questionIds[0]])
+      await removeQuestion(pool, { versionId, questionId: questionIds[0], revision: 1, actor: ACTOR })
+
+      const rows = await pool.query(`SELECT question_key, ordinal FROM question WHERE test_version_id = $1 ORDER BY ordinal`, [versionId])
+      expect(rows.rows).toEqual([{ question_key: "q2", ordinal: 1 }, { question_key: "q3", ordinal: 2 }])
+      expect((await pool.query(`SELECT 1 FROM question_math`)).rowCount).toBe(0)
+    })
+  }, 120_000)
+})
+
+describe("figures on questions", () => {
+  it("adds a figure question that agrees with its answer", async () => {
+    await withDatabase(async (pool) => {
+      const { versionId } = await importDraft(pool)
+      const { groupIds } = await idsOf(pool, versionId)
+      const added = await addQuestion(pool, { versionId, revision: 1, groupId: groupIds[0], question: rectQuestion("40 cm²"), actor: ACTOR })
+      const q = (await loadVersionDetail(pool, versionId))?.sections[0].groups[0].questions.find((x) => x.id === added.id)
+
+      expect(q?.figure).toEqual({ kind: "rect", w: 8, h: 5 })
+    })
+  }, 120_000)
+
+  it.each([
+    ["figure_mismatch", rectQuestion("13 cm²")],
+    ["invalid_figure", rectQuestion("40 cm²", { figure: { kind: "rect", w: 0, h: 5 } })],
+    ["invalid_figure", rectQuestion("40 cm²", { figure: "rect" })],
+  ])("refuses %s on add, writing nothing", async (rule, question) => {
+    await withDatabase(async (pool) => {
+      const { versionId } = await importDraft(pool)
+      const { groupIds } = await idsOf(pool, versionId)
+      const attempt = addQuestion(pool, { versionId, revision: 1, groupId: groupIds[0], question, actor: ACTOR })
+
+      await expect(attempt).rejects.toBeInstanceOf(DraftRuleError)
+      await expect(attempt).rejects.toMatchObject({ violations: [{ rule }] })
+      expect((await pool.query(`SELECT 1 FROM question WHERE test_version_id = $1`, [versionId])).rowCount).toBe(2)
+      expect(await revisionOf(pool, versionId)).toBe(1)
+    })
+  }, 120_000)
+
+  it("an edit that breaks the figure is refused: prompt change or flipping the correct choice", async () => {
+    await withDatabase(async (pool) => {
+      const { versionId } = await importDraft(pool)
+      const { groupIds } = await idsOf(pool, versionId)
+      const { id } = await addQuestion(pool, { versionId, revision: 1, groupId: groupIds[0], question: rectQuestion("40 cm²"), actor: ACTOR })
+
+      await expect(patchDraftQuestion(pool, { versionId, questionId: id, patch: { revision: 2, prompt: "What is the perimeter of this rectangle?" }, actor: ACTOR })).rejects.toBeInstanceOf(DraftRuleError)
+
+      const { choices } = (await loadVersionDetail(pool, versionId))!.sections[0].groups[0].questions.find((x) => x.id === id)!
+      await expect(
+        patchDraftQuestion(pool, { versionId, questionId: id, patch: { revision: 2, choices: choices.map((c) => ({ id: c.id, label: c.label, isCorrect: !c.isCorrect })) }, actor: ACTOR }),
+      ).rejects.toMatchObject({ violations: [{ rule: "figure_mismatch" }] })
+      expect(await revisionOf(pool, versionId)).toBe(2)
+
+      await patchDraftQuestion(pool, { versionId, questionId: id, patch: { revision: 2, figure: null }, actor: ACTOR })
+      expect((await loadVersionDetail(pool, versionId))!.sections[0].groups[0].questions.find((x) => x.id === id)?.figure).toBeNull()
+    })
+  }, 120_000)
+})
+
+describe("updating a question", () => {
+  async function one(pool: pg.Pool) {
+    const { versionId } = await importDraft(pool)
+    const { questionIds } = await idsOf(pool, versionId)
+    const detail = await loadVersionDetail(pool, versionId)
+
+    return { versionId, questionId: questionIds[0], choices: detail!.sections[0].groups[0].questions[0].choices }
+  }
+
+  it("replaces the whole choice list: ids kept, new ones added, left-out ones deleted, order as sent", async () => {
+    await withDatabase(async (pool) => {
+      const f = await one(pool)
+      const out = await patchDraftQuestion(pool, {
+        versionId: f.versionId, questionId: f.questionId, actor: ACTOR,
+        patch: { revision: 1, choices: [{ label: "Maybe", isCorrect: false }, { id: f.choices[1].id, label: "No!", isCorrect: false }, { label: "Sure", isCorrect: true }] },
+      })
+
+      expect(out.revision).toBe(2)
+      expect(out.choices.map((c) => [c.label, c.isCorrect])).toEqual([["Maybe", false], ["No!", false], ["Sure", true]])
+      expect(out.choices[1].id).toBe(f.choices[1].id)
+      expect(out.choices.map((c) => c.id)).not.toContain(f.choices[0].id)
+      expect((await audits(pool)).at(-1)).toMatchObject({ action: "draft_question_updated", metadata: { versionId: f.versionId, revision: 2, clientId: ACTOR.clientId } })
+    })
+  }, 120_000)
+
+  it("refuses a choice id from another question without changing anything", async () => {
+    await withDatabase(async (pool) => {
+      const f = await one(pool)
+      const foreign = await pool.query<{ id: string }>(`SELECT c.id FROM choice c JOIN question q ON q.id = c.question_id WHERE q.id <> $1 LIMIT 1`, [f.questionId])
+
+      await expect(
+        patchDraftQuestion(pool, { versionId: f.versionId, questionId: f.questionId, actor: ACTOR, patch: { revision: 1, prompt: "Nope?", choices: [{ id: foreign.rows[0].id, label: "x", isCorrect: true }, { label: "y", isCorrect: false }] } }),
+      ).rejects.toBeInstanceOf(InvalidDraftChoicesError)
+      expect(await revisionOf(pool, f.versionId)).toBe(1)
+    })
+  }, 120_000)
+
+  it("changes type, points, tags and prompt blocks; empty blocks clear them", async () => {
+    await withDatabase(async (pool) => {
+      const f = await one(pool)
+
+      await patchDraftQuestion(pool, {
+        versionId: f.versionId, questionId: f.questionId, actor: ACTOR,
+        patch: { revision: 1, type: "multi_choice", points: 3, tags: ["x", "y"], promptBlocks: [{ kind: "text", value: "Add " }, { kind: "math", tex: "1+1", display: false }] },
+      })
+
+      const [q] = (await loadVersionDetail(pool, f.versionId))!.sections[0].groups[0].questions
+      expect(q).toMatchObject({ type: "multi_choice", points: 3, tags: ["x", "y"], prompt: "Add 1+1" })
+      expect(q.promptBlocks).toHaveLength(2)
+
+      await patchDraftQuestion(pool, { versionId: f.versionId, questionId: f.questionId, actor: ACTOR, patch: { revision: 2, prompt: "Plain?", promptBlocks: [] } })
+      expect((await loadVersionDetail(pool, f.versionId))!.sections[0].groups[0].questions[0]).toMatchObject({ prompt: "Plain?", promptBlocks: null })
+    })
+  }, 120_000)
+
+  it("a question with a verified solution cannot be edited (it can still be moved and removed, see the tests above and in Task 11)", async () => {
+    await withDatabase(async (pool) => {
+      const f = await one(pool)
+
+      await pool.query(`INSERT INTO question_math (question_id, canonical_spec, answer_spec, solution_blocks, verification_version, content_hash) VALUES ($1,'{}','{}','[]','v1','h')`, [f.questionId])
+      await expect(
+        patchDraftQuestion(pool, { versionId: f.versionId, questionId: f.questionId, actor: ACTOR, patch: { revision: 1, prompt: "Changed?" } }),
+      ).rejects.toBeInstanceOf(MathQuestionLockedError)
+      expect(await revisionOf(pool, f.versionId)).toBe(1)
+    })
+  }, 120_000)
+
+  it("an edit that changes nothing is a no-op: no bump, no audit", async () => {
+    await withDatabase(async (pool) => {
+      const f = await one(pool)
+      const out = await patchDraftQuestion(pool, {
+        versionId: f.versionId, questionId: f.questionId, actor: ACTOR,
+        patch: { revision: 1, prompt: "Question 1?", points: 1, type: "single_choice", tags: ["tag-a"], choices: f.choices.map((c) => ({ id: c.id, label: c.label, isCorrect: c.isCorrect })) },
+      })
+
+      expect(out.revision).toBe(1)
+      expect(await revisionOf(pool, f.versionId)).toBe(1)
+      expect(await audits(pool)).toEqual([])
+    })
+  }, 120_000)
+
+  it("the interim revision-less save still bumps the revision and writes no audit row without an actor", async () => {
+    await withDatabase(async (pool) => {
+      const f = await one(pool)
+      const out = await patchDraftQuestion(pool, { versionId: f.versionId, questionId: f.questionId, patch: { prompt: "Interim?" } })
+
+      expect(out.revision).toBe(2)
+      expect(await revisionOf(pool, f.versionId)).toBe(2)
+      expect(await audits(pool)).toEqual([])
+    })
+  }, 120_000)
+
+  it("a stale revision loses with the current one; a failing audit rolls the edit back", async () => {
+    await withDatabase(async (pool) => {
+      const f = await one(pool)
+
+      await expect(
+        patchDraftQuestion(pool, { versionId: f.versionId, questionId: f.questionId, actor: ACTOR, patch: { revision: 9, prompt: "Late?" } }),
+      ).rejects.toMatchObject({ revision: 1 })
+
+      await pool.query(`ALTER TABLE admin_audit_log ADD CONSTRAINT refuse_edit CHECK (action <> 'draft_question_updated') NOT VALID`)
+      await expect(
+        patchDraftQuestion(pool, { versionId: f.versionId, questionId: f.questionId, actor: ACTOR, patch: { revision: 1, prompt: "Rolled back?" } }),
+      ).rejects.toThrow(/refuse_edit/)
+      expect((await pool.query<{ prompt: string }>(`SELECT prompt FROM question WHERE id = $1`, [f.questionId])).rows[0].prompt).toBe("Question 1?")
+      expect(await revisionOf(pool, f.versionId)).toBe(1)
+    })
+  }, 120_000)
+})
+
+describe("stale revisions and unknown targets on question writes", () => {
+  it("add and remove lose to a newer revision and write nothing", async () => {
+    await withDatabase(async (pool) => {
+      const { versionId } = await importDraft(pool)
+      const { groupIds, questionIds } = await idsOf(pool, versionId)
+      const question = { prompt: "Late?", type: "single_choice" as const, points: 1, choices: [{ label: "y", isCorrect: true }, { label: "n", isCorrect: false }] }
+
+      await expect(addQuestion(pool, { versionId, revision: 9, groupId: groupIds[0], question, actor: ACTOR })).rejects.toMatchObject({ revision: 1 })
+      await expect(removeQuestion(pool, { versionId, questionId: questionIds[0], revision: 9, actor: ACTOR })).rejects.toBeInstanceOf(DraftChangedError)
+      expect((await pool.query(`SELECT 1 FROM question WHERE test_version_id = $1`, [versionId])).rowCount).toBe(2)
+      expect(await revisionOf(pool, versionId)).toBe(1)
+    })
+  }, 120_000)
+
+  it("add to a group of another version and remove of a foreign question are not found", async () => {
+    await withDatabase(async (pool) => {
+      const a = await importDraft(pool)
+      const b = await importDraft(pool)
+      const idsA = await idsOf(pool, a.versionId)
+      const idsB = await idsOf(pool, b.versionId)
+      const question = { prompt: "Where?", type: "single_choice" as const, points: 1, choices: [{ label: "y", isCorrect: true }, { label: "n", isCorrect: false }] }
+
+      await expect(addQuestion(pool, { versionId: a.versionId, revision: 1, groupId: idsB.groupIds[0], question, actor: ACTOR })).rejects.toBeInstanceOf(DraftNodeNotFoundError)
+      await expect(removeQuestion(pool, { versionId: a.versionId, questionId: idsB.questionIds[0], revision: 1, actor: ACTOR })).rejects.toBeInstanceOf(DraftQuestionNotFoundError)
+      expect(await revisionOf(pool, a.versionId)).toBe(1)
+      expect(idsA.questionIds).toHaveLength(2)
     })
   }, 120_000)
 })

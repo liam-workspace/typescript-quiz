@@ -67,7 +67,7 @@ describe("QuestionMedia", () => {
   it("renders an image stimulus's imageSvg inline, in place of mediaUrl", () => {
     const svgImage: OpenStimulusWire = {
       ...openImage,
-      imageSvg: '<svg data-testid="word-picture"><circle r="4" /></svg>',
+      imageSvg: '<svg role="word-picture"><circle r="4" /></svg>',
     }
 
     render(
@@ -78,9 +78,33 @@ describe("QuestionMedia", () => {
       />,
     )
 
-    expect(screen.getByTestId("word-picture")).toBeInTheDocument()
+    expect(
+      document.querySelector('svg[role="word-picture"]'),
+    ).toBeInTheDocument()
     expect(document.querySelector("img")).not.toBeInTheDocument()
   })
+
+  it.each([
+    '<svg><text x="</text><svg onload=alert(1)>"</text></svg>',
+    '<svg onload="alert(1)"><circle r="4" /></svg>',
+    "<svg><script>alert(1)</script></svg>",
+  ])(
+    "never puts a stored hostile stimulus imageSvg into the DOM: %s",
+    (imageSvg) => {
+      render(
+        <QuestionMedia
+          stimulus={{ ...openImage, imageSvg }}
+          onClaimPlay={vi.fn()}
+          playing={false}
+        />,
+      )
+
+      expect(document.querySelector("svg, script")).toBeNull()
+      expect(document.body.innerHTML).not.toMatch(/onload|alert\(/u)
+      expect(document.querySelector("[data-svg-refused]")).not.toBeNull()
+      expect(document.querySelector("img")).not.toBeInTheDocument()
+    },
+  )
 
   it("renders a play button for an audio stimulus and calls onClaimPlay on click", async () => {
     const onClaimPlay = vi.fn<() => Promise<void>>().mockResolvedValue()

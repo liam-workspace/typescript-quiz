@@ -8,6 +8,7 @@ import { FigureView } from "../components/FigureView.js"
 import { Icon } from "../components/Icon.js"
 import { MathContent } from "../components/MathContent.js"
 import { QuestionNavigator } from "../components/QuestionNavigator.js"
+import { SafeInlineSvg } from "../components/SafeInlineSvg.js"
 import { ApiError } from "../lib/api-client.js"
 import type {
   ReviewChoice,
@@ -170,11 +171,9 @@ function ReviewStimulusView({ stimulus }: ReviewStimulusViewProps) {
         </p>
       ) : null}
       {imageSvgOf(stimulus) ? (
-        <span
-          aria-hidden="true"
+        <SafeInlineSvg
           className="stimulus-image mt-3"
-          // eslint-disable-next-line react/no-danger
-          dangerouslySetInnerHTML={{ __html: imageSvgOf(stimulus) ?? "" }}
+          svg={imageSvgOf(stimulus) ?? ""}
         />
       ) : null}
       {!imageSvgOf(stimulus) && imageUrlOf(stimulus) ? (
@@ -234,14 +233,7 @@ function ReviewChoiceMarker({ choice }: { readonly choice: ReviewChoice }) {
 // pictogram's `stroke="currentColor"` still picks up this row's colour
 // (including the correct/incorrect `.choice` verdict tint here in review).
 function ReviewChoiceImage({ svg }: { readonly svg: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      className="choice-image"
-      // eslint-disable-next-line react/no-danger
-      dangerouslySetInnerHTML={{ __html: svg }}
-    />
-  )
+  return <SafeInlineSvg className="choice-image" svg={svg} />
 }
 
 function ReviewChoiceList({ choices }: ReviewChoiceListProps) {

@@ -1,6 +1,6 @@
 import type { VersionDetail } from "@pp/common"
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
-import { useEffect, useMemo, useState, type JSX } from "react"
+import { useEffect, useMemo, useRef, useState, type JSX } from "react"
 import { ConfirmDialog } from "../components/ConfirmDialog.js"
 import { ConflictBanner } from "../components/ConflictBanner.js"
 import { Icon } from "../components/Icon.js"
@@ -19,6 +19,7 @@ import {
   reorderDraft,
   validateDraft,
 } from "../lib/quiz-api.js"
+import { useMoveFocus } from "../lib/use-move-focus.js"
 import { useDraftEditor } from "../lib/use-draft-editor.js"
 import { useUnsavedPrompt } from "../lib/use-unsaved-prompt.js"
 
@@ -107,6 +108,8 @@ export function DraftEditorScreen({
   const dirty =
     settings.title !== saved.title || settings.level !== saved.level
   const prompt = useUnsavedPrompt(dirty)
+  const outline = useRef<HTMLDivElement>(null)
+  const rememberMove = useMoveFocus(outline, detail, editor.busy)
   const found = node ? findNode(detail, node) : null
 
   async function move(
@@ -115,6 +118,8 @@ export function DraftEditorScreen({
     direction: -1 | 1,
   ): Promise<void> {
     const order = moveInOrder(detail, kind, id, direction)
+
+    rememberMove(kind, id, direction)
 
     if (order && (await editor.apply((revision) => reorderDraft(detail.versionId, { revision, ...order })))) {
       setAnnouncement(`Moved ${direction === -1 ? "up" : "down"}. Order saved.`)
@@ -152,7 +157,7 @@ export function DraftEditorScreen({
         {announcement}
       </p>
       <div className="editor" data-sel={node ? 1 : 0}>
-        <div className="outline">
+        <div className="outline" ref={outline}>
           <OutlineTree
             detail={detail}
             busy={editor.busy}

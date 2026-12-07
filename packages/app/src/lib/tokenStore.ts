@@ -32,7 +32,22 @@ const KNOWN_KEYS = [
   "refresh_token",
   "access_token",
   "id_token",
+  "sub",
 ]
+
+const SESSION_KEYS = new Set(
+  ["refresh_token", "access_token", "id_token", "sub"].map(
+    (key) => `${PREFIX}${key}`,
+  ),
+)
+
+/**
+ * Whether a `storage` event key is one of the session keys this store holds
+ * (the PKCE verifier is deliberately not one: it is per sign-in attempt).
+ */
+export function isSessionKey(key: string): boolean {
+  return SESSION_KEYS.has(key)
+}
 
 function namespaced(key: string): string {
   return `${PREFIX}${key}`

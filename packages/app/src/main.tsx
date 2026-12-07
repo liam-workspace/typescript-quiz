@@ -8,6 +8,7 @@ import "@pp/app/index.css"
 // inline. The suite was supplying the production code the app had forgotten.
 import "@pp/app/i18n"
 import { installOfflineAttempts } from "@pp/app/lib/attempt/install"
+import { watchSessionAcrossTabs } from "@pp/app/lib/auth"
 import { registerPurgeStep } from "@pp/app/lib/pwa/purge"
 import { registerPwa } from "@pp/app/lib/pwa/register"
 import { unsubscribeOnSignOut } from "@pp/app/lib/reminders"
@@ -30,6 +31,7 @@ if (!root) {
   throw new Error("Root element not found")
 }
 
+watchSessionAcrossTabs()
 registerPwa()
 // Journal-first attempts (offline start, offline run, sync on reconnect).
 installOfflineAttempts()

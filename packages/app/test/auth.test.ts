@@ -9,6 +9,7 @@ import {
   startSignIn,
 } from "../src/lib/auth.js"
 import { requestUrl } from "../src/test/requestUrl.js"
+import { seedSession, tokenFor } from "../src/test/session.js"
 import { tokenStore } from "../src/lib/tokenStore.js"
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -135,7 +136,7 @@ describe("auth", () => {
         return Promise.resolve(
           jsonResponse({
             access_token: "access-1",
-            id_token: "id-1",
+            id_token: tokenFor("sub-1"),
             refresh_token: "refresh-1",
           }),
         )
@@ -205,7 +206,7 @@ describe("auth", () => {
         return Promise.resolve(
           jsonResponse({
             access_token: "access-1",
-            id_token: "id-1",
+            id_token: tokenFor("sub-1"),
             refresh_token: "refresh-1",
           }),
         )
@@ -268,15 +269,13 @@ describe("auth", () => {
   })
 
   it("hydrates a persisted session into the client on first use, without a network call", () => {
-    tokenStore.set("access_token", "token-abc")
-    tokenStore.set("id_token", "id-abc")
-    tokenStore.set("refresh_token", "refresh-abc")
+    seedSession("sub-1", { access: "token-abc", refresh: "refresh-abc" })
 
     const authClient = getAuthClient()
 
     expect(authClient.getTokens()).toEqual({
       accessToken: "token-abc",
-      idToken: "id-abc",
+      idToken: tokenFor("sub-1"),
       refreshToken: "refresh-abc",
     })
   })

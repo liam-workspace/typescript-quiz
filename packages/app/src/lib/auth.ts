@@ -1,13 +1,16 @@
 import {
   createAuthClient,
+  decodeIdToken,
   type AuthClient,
   type AuthClientConfig,
+  type AuthTokens,
 } from "@liam-workspace/auth-client"
 import { SIGN_IN_PATH } from "./authPaths.js"
 import { purgeClientCaches, purgeIfSubjectChanged } from "./pwa/purge.js"
 import { savePostSignInRedirect } from "./postSignInRedirect.js"
 import { establishSession } from "./session-api.js"
-import { tokenStore } from "./tokenStore.js"
+import { revokeRefreshToken } from "./revoke.js"
+import { isSessionKey, tokenStore } from "./tokenStore.js"
 import type { SessionResult } from "./api-types.js"
 
 /**
@@ -20,7 +23,13 @@ import type { SessionResult } from "./api-types.js"
  */
 const SCOPES = ["openid", "email", "profile", "roles", "offline_access"]
 
-function readAuthConfig(): AuthClientConfig {
+interface AuthEnv {
+  readonly issuer: string | undefined
+  readonly clientId: string | undefined
+  readonly redirectUri: string | undefined
+}
+
+function readAuthEnv(): AuthEnv {
   // Read from configuration, never hardcoded: dev (`auth-dev.icovn.me`)
   // and production (`auth.icovn.me`) differ by exactly these three
   // `.env.local` / deployment values, never by a code change.
@@ -37,11 +46,15 @@ function readAuthConfig(): AuthClientConfig {
   // fixed to use literal access, because a single bare `import.meta.env`
   // reference anywhere in the bundle forces Vite to materialize the whole
   // object for every module that shares it.
-  const issuer = import.meta.env.VITE_AUTH_ISSUER as string | undefined
-  const clientId = import.meta.env.VITE_AUTH_CLIENT_ID as string | undefined
-  const redirectUri = import.meta.env.VITE_AUTH_REDIRECT_URI as
-    | string
-    | undefined
+  return {
+    issuer: import.meta.env.VITE_AUTH_ISSUER as string | undefined,
+    clientId: import.meta.env.VITE_AUTH_CLIENT_ID as string | undefined,
+    redirectUri: import.meta.env.VITE_AUTH_REDIRECT_URI as string | undefined,
+  }
+}
+
+function readAuthConfig(): AuthClientConfig {
+  const { issuer, clientId, redirectUri } = readAuthEnv()
 
   if (!issuer || !clientId || !redirectUri) {
     throw new Error(
@@ -66,8 +79,52 @@ function readAuthConfig(): AuthClientConfig {
     // without this indirection a test that stubs `globalThis.fetch` after
     // the (lazily-created, module-singleton) client already exists would
     // be silently ignored.
-    fetchFn: (input, init) => globalThis.fetch(input, init),
+    // A response that arrives after a sign-out is dropped, not handed to the
+    // library: a token refresh that was in flight when the child signed out
+    // would otherwise write a fresh session back over the sign-out.
+    fetchFn: async (input, init) => {
+      const started = generation
+      const response = await globalThis.fetch(input, init)
+
+      if (generation !== started) {
+        throw new Error("The session ended while the request was in flight.")
+      }
+
+      return response
+    },
   }
+}
+
+// Bumped by every sign-out; see fetchFn above and sessionEpoch().
+let generation = 0
+
+// The sub this tab's session belongs to, as last stored by this tab.
+let knownSub: string | null = tokenStore.get("sub")
+
+// A new sub replaces everything the previous account left behind.
+function adoptTokens(tokens: AuthTokens): void {
+  const sub = decodeIdToken(tokens.idToken)?.sub
+
+  if (typeof sub !== "string" || sub === "") {
+    tokenStore.clear()
+    knownSub = null
+
+    return
+  }
+
+  if (tokenStore.get("sub") !== sub) {
+    tokenStore.clear()
+  }
+
+  tokenStore.set("access_token", tokens.accessToken)
+  tokenStore.set("id_token", tokens.idToken)
+
+  if (tokens.refreshToken) {
+    tokenStore.set("refresh_token", tokens.refreshToken)
+  }
+
+  tokenStore.set("sub", sub)
+  knownSub = sub
 }
 
 let client: AuthClient | undefined = undefined
@@ -77,6 +134,15 @@ function hydrateFromTokenStore(authClient: AuthClient): void {
   const idToken = tokenStore.get("id_token")
 
   if (!accessToken || !idToken) {
+    return
+  }
+
+  // A stored session must name its account. One written before the sub was
+  // stored (or whose id token disagrees with it) is signed out, once.
+  if (sessionSub() === null) {
+    tokenStore.clear()
+    knownSub = null
+
     return
   }
 
@@ -98,11 +164,12 @@ function createClient(): AuthClient {
   // bearer token from.
   authClient.onTokenChange((tokens) => {
     if (tokens) {
-      tokenStore.set("access_token", tokens.accessToken)
-      tokenStore.set("id_token", tokens.idToken)
+      adoptTokens(tokens)
     } else {
       tokenStore.remove("access_token")
       tokenStore.remove("id_token")
+      tokenStore.remove("sub")
+      knownSub = null
     }
   })
 
@@ -132,6 +199,8 @@ export function getAuthClient(): AuthClient {
  */
 export function resetAuthClientForTests(): void {
   client = undefined
+  generation += 1
+  knownSub = tokenStore.get("sub")
 }
 
 // True once we hold a bearer token -- independent of whether the OIDC
@@ -141,6 +210,74 @@ export function resetAuthClientForTests(): void {
 // ask the question.
 export function hasSession(): boolean {
   return tokenStore.get("access_token") !== null
+}
+
+/**
+ * The account the stored session belongs to, or null. A session whose id token
+ * and stored sub disagree or are missing names nobody and grants nothing.
+ */
+export function sessionSub(): string | null {
+  const idToken = tokenStore.get("id_token")
+  const stored = tokenStore.get("sub")
+
+  if (!hasSession() || !idToken || !stored) {
+    return null
+  }
+
+  return decodeIdToken(idToken)?.sub === stored ? stored : null
+}
+
+export interface SessionEpoch {
+  readonly generation: number
+  readonly sub: string | null
+}
+
+/**
+ * Identifies the session a request was sent under; see isCurrentSession().
+ */
+export function sessionEpoch(): SessionEpoch {
+  return { generation, sub: tokenStore.get("sub") }
+}
+
+/**
+ * Whether `epoch` is still the session in force: no sign-out has happened
+ * since, and the signed-in account has not changed. A session that merely
+ * lost its tokens (the library drops them when a refresh is refused) is
+ * still the same session: that is exactly the case a 401 must act on.
+ */
+export function isCurrentSession(epoch: SessionEpoch): boolean {
+  const sub = tokenStore.get("sub")
+
+  return epoch.generation === generation && (sub === null || sub === epoch.sub)
+}
+
+/**
+ * Another tab signed out or switched account: this tab's screens belong to
+ * the old session, so start again from storage. Reacts only to the session
+ * keys, and only when the stored account differs from this tab's, so a
+ * token refresh in another tab (same account) is ignored and the reload
+ * itself, which re-reads the stored account, cannot trigger another.
+ */
+export function watchSessionAcrossTabs(
+  reload: () => void = () => {
+    globalThis.location.reload()
+  },
+): () => void {
+  const onStorage = (event: StorageEvent): void => {
+    if (event.key !== null && !isSessionKey(event.key)) {
+      return
+    }
+
+    if (tokenStore.get("sub") !== knownSub) {
+      reload()
+    }
+  }
+
+  globalThis.addEventListener("storage", onStorage)
+
+  return () => {
+    globalThis.removeEventListener("storage", onStorage)
+  }
 }
 
 export function currentAccessToken(): string | null {
@@ -204,8 +341,16 @@ export async function completeSignIn(code: string): Promise<SessionResult> {
 
   await getAuthClient().handleCallback(callbackUrl.toString())
 
+  const epoch = sessionEpoch()
+
   try {
     const session = await establishSession()
+
+    // Signed out (or into another account) while the session call was in
+    // flight: this sign-in no longer exists, so it must not complete.
+    if (!isCurrentSession(epoch) || !hasSession()) {
+      throw new Error("The sign-in was ended before it completed.")
+    }
 
     await purgeIfSubjectChanged(session.id)
 
@@ -217,22 +362,45 @@ export async function completeSignIn(code: string): Promise<SessionResult> {
     // account has no student profile, and nothing on that screen can sign out.
     // Clear them so the next visit goes through sign-in again; queued answers
     // live elsewhere and are untouched (see api-client.ts).
-    signOut()
+    if (isCurrentSession(epoch)) {
+      signOut()
+    }
 
     throw error
   }
 }
 
+/**
+ * Local sign-out first and always; the provider is told afterwards, best
+ * effort, with the refresh token read before it is cleared. The request is
+ * never awaited and cannot fail the sign-out.
+ */
 export function signOut(): void {
+  const refreshToken = tokenStore.get("refresh_token")
+  const { issuer, clientId } = readAuthEnv()
+
   // The purge must START before the tokens are cleared: its steps (the
   // reminder unsubscribe) capture the bearer token in their first
   // synchronous lines. Fire-and-forget: sign-out never waits on the network.
   void purgeClientCaches()
 
+  generation += 1
+
   if (client) {
     client.signOut()
-  } else {
-    tokenStore.clear()
+  }
+
+  // Whatever the library kept, nothing outlives a sign-out.
+  tokenStore.clear()
+  knownSub = null
+
+  if (refreshToken && issuer && clientId) {
+    void revokeRefreshToken({
+      issuer,
+      clientId,
+      token: refreshToken,
+      fetchFn: (input, init) => globalThis.fetch(input, init),
+    })
   }
 }
 

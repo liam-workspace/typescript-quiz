@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { seedSession } from "../src/test/session.js"
 import { signOut, resetAuthClientForTests } from "../src/lib/auth.js"
 import { tokenStore } from "../src/lib/tokenStore.js"
 
@@ -37,8 +38,7 @@ describe("signOut", () => {
   })
 
   it("does the same when the OIDC client was already constructed", async () => {
-    tokenStore.set("access_token", "bearer-xyz")
-    tokenStore.set("id_token", "id-xyz")
+    seedSession("sub-1", { access: "bearer-xyz" })
     const { getAuthClient } = await import("../src/lib/auth.js")
     getAuthClient()
 

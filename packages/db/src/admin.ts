@@ -148,3 +148,11 @@ export {
 } from "./repositories/draft-lock.repository.js"
 
 export { loadVersionDetail } from "./repositories/version-detail.repository.js"
+
+export {
+  createQuiz,
+  deleteDraft,
+  deleteNeverPublishedQuiz,
+  removeVersionRows,
+  setQuizArchived,
+} from "./repositories/quiz-lifecycle.repository.js"

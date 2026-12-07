@@ -1,15 +1,25 @@
 import { withTransaction } from "@liam-workspace/node-postgres"
+import type pg from "pg"
 import { describe, expect, it } from "vitest"
 import {
+  createQuiz,
+  deleteDraft,
+  deleteNeverPublishedQuiz,
   DraftChangedError,
+  DraftExistsError,
   DraftVersionNotFoundError,
+  OnlyVersionError,
   patchDraftQuestion,
   PublishedVersionMutationError,
+  QuizNotFoundError,
+  QuizPublishedError,
+  setQuizArchived,
+  SlugTakenError,
 } from "../src/admin.js"
 import { bumpDraft, lockDraft } from "../src/repositories/draft-lock.repository.js"
 import { loadVersionDetail } from "../src/repositories/version-detail.repository.js"
 import { withDatabase } from "./helpers/database.js"
-import { idsOf, importDraft, publish, revisionOf, simpleDoc } from "./helpers/authoring.js"
+import { ACTOR, audits, idsOf, importDraft, publish, revisionOf, simpleDoc } from "./helpers/authoring.js"
 
 describe("draft lock and revision", () => {
   it("two writers holding revision 1: exactly one wins, the other learns revision 2", async () => {
@@ -167,6 +177,127 @@ describe("loadVersionDetail", () => {
 
       expect((await loadVersionDetail(pool, versionId))?.published).toBe(true)
       expect(await loadVersionDetail(pool, "00000000-0000-4000-8000-000000000000")).toBeNull()
+    })
+  }, 120_000)
+})
+
+async function candidateFor(pool: pg.Pool, versionId: string): Promise<string> {
+  const request = await pool.query<{ id: string }>(
+    `INSERT INTO ai_generation_request (parameters, provider, model, prompt_template_version, seed)
+     VALUES ('{}', 'p', 'm', 'v1', 's') RETURNING id`,
+  )
+  const result = await pool.query<{ id: string }>(
+    `INSERT INTO ai_generation_candidate (request_id, canonical_spec, content_hash, test_version_id)
+     VALUES ($1, '{}', $2, $3) RETURNING id`,
+    [request.rows[0].id, `hash-${versionId}`, versionId],
+  )
+
+  return result.rows[0].id
+}
+
+describe("create, archive, delete", () => {
+  it("creates an empty draft at revision 1 with duration 0, and audits it", async () => {
+    await withDatabase(async (pool) => {
+      const made = await createQuiz(pool, { title: "New quiz", slug: "new-quiz", level: "primary-step-2", actor: ACTOR })
+
+      expect(made).toMatchObject({ slug: "new-quiz", version: 1, revision: 1 })
+
+      const { rows } = await pool.query(
+        `SELECT tv.title, tv.level::text AS level, tv.duration_seconds, tv.published_at FROM test_version tv WHERE tv.id = $1`,
+        [made.versionId],
+      )
+      expect(rows[0]).toEqual({ title: "New quiz", level: "primary-step-2", duration_seconds: 0, published_at: null })
+      expect(await audits(pool)).toEqual([
+        expect.objectContaining({
+          action: "test_created",
+          resource_type: "test",
+          resource_id: made.testId,
+          admin_subject: ACTOR.subject,
+          metadata: { versionId: made.versionId, slug: "new-quiz", title: "New quiz", clientId: ACTOR.clientId },
+        }),
+      ])
+
+      await expect(
+        createQuiz(pool, { title: "Again", slug: "new-quiz", level: null, actor: ACTOR }),
+      ).rejects.toBeInstanceOf(SlugTakenError)
+      expect((await audits(pool)).length).toBe(1)
+    })
+  }, 120_000)
+
+  it("an empty draft cannot be imported into: draft_exists", async () => {
+    await withDatabase(async (pool) => {
+      await createQuiz(pool, { title: "Q", slug: "q-one", level: null, actor: ACTOR })
+
+      await expect(importDraft(pool, simpleDoc("q-one"))).rejects.toBeInstanceOf(DraftExistsError)
+    })
+  }, 120_000)
+
+  it("archives and unarchives idempotently, keeping the first archive time", async () => {
+    await withDatabase(async (pool) => {
+      const { testId } = await importDraft(pool)
+      const first = await setQuizArchived(pool, { testId, archived: true, actor: ACTOR })
+      const second = await setQuizArchived(pool, { testId, archived: true, actor: ACTOR })
+
+      expect(first.archived).toBe(true)
+      expect(second.archivedAt).toEqual(first.archivedAt)
+      expect(await setQuizArchived(pool, { testId, archived: false, actor: ACTOR })).toEqual({ testId, archived: false, archivedAt: null })
+      expect((await audits(pool)).map((a) => a.action)).toEqual(["test_archived", "test_archived", "test_unarchived"])
+      await expect(
+        setQuizArchived(pool, { testId: "00000000-0000-4000-8000-000000000000", archived: true, actor: ACTOR }),
+      ).rejects.toBeInstanceOf(QuizNotFoundError)
+    })
+  }, 120_000)
+
+  it("deletes a never-published quiz, its draft and every row beneath it, and frees its math candidates", async () => {
+    await withDatabase(async (pool) => {
+      const { testId, versionId } = await importDraft(pool)
+      const candidateId = await candidateFor(pool, versionId)
+      const { questionIds } = await idsOf(pool, versionId)
+
+      await pool.query(
+        `INSERT INTO question_math (question_id, canonical_spec, answer_spec, solution_blocks, verification_version, content_hash)
+         VALUES ($1, '{}', '{}', '[]', 'v1', 'h')`,
+        [questionIds[0]],
+      )
+
+      expect(await deleteNeverPublishedQuiz(pool, { testId, actor: ACTOR })).toEqual({ testId, releasedCandidates: 1 })
+
+      for (const table of ["test", "test_version", "test_section", "question_group", "stimulus", "question", "choice", "question_tag", "question_math", "section_instruction"]) {
+        expect((await pool.query(`SELECT 1 FROM ${table}`)).rowCount, table).toBe(0)
+      }
+      const cand = await pool.query<{ test_version_id: string | null }>(`SELECT test_version_id FROM ai_generation_candidate WHERE id = $1`, [candidateId])
+      expect(cand.rows[0].test_version_id).toBeNull()
+      const [audit, ...rest] = await audits(pool)
+
+      expect(rest).toEqual([])
+      expect(audit).toMatchObject({ action: "test_deleted", resource_id: testId })
+      expect(audit.metadata.releasedCandidates).toBe(1)
+    })
+  }, 120_000)
+
+  it("refuses to delete a quiz that was ever published", async () => {
+    await withDatabase(async (pool) => {
+      const { testId } = await importDraft(pool)
+
+      await publish(pool, testId)
+      await expect(deleteNeverPublishedQuiz(pool, { testId, actor: ACTOR })).rejects.toBeInstanceOf(QuizPublishedError)
+      expect((await pool.query(`SELECT 1 FROM test`)).rowCount).toBe(1)
+      expect(await audits(pool)).toEqual([])
+    })
+  }, 120_000)
+
+  it("deletes a draft only beside a published version, at the right revision", async () => {
+    await withDatabase(async (pool) => {
+      const only = await importDraft(pool)
+
+      await expect(deleteDraft(pool, { testId: only.testId, revision: 1, actor: ACTOR })).rejects.toBeInstanceOf(OnlyVersionError)
+      expect((await pool.query(`SELECT 1 FROM test_version`)).rowCount).toBe(1)
+
+      await publish(pool, only.testId)
+      await expect(deleteDraft(pool, { testId: only.testId, revision: 1, actor: ACTOR })).rejects.toBeInstanceOf(DraftVersionNotFoundError)
+      await expect(
+        deleteDraft(pool, { testId: "00000000-0000-4000-8000-000000000000", revision: 1, actor: ACTOR }),
+      ).rejects.toBeInstanceOf(QuizNotFoundError)
     })
   }, 120_000)
 })

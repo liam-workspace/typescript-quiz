@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto"
 import { describe, expect, it } from "vitest"
+import { listAttemptHistory } from "../src/repositories/attempt-result.repository.js"
 import { createOfflineAttempt } from "../src/repositories/offline-journal.repository.js"
 import { startOrResumeAttempt, TestNotFoundError } from "../src/repositories/attempt.repository.js"
 import { listPublishedTests, loadTestBrief } from "../src/repositories/catalog.repository.js"
 import { loadOfflineBundle } from "../src/repositories/offline-bundle.repository.js"
-import { addHiddenQuiz, addStudent, assignRow, setVisibility } from "./helpers/access.js"
+import { addHiddenQuiz, addStudent, assignRow, finishAttempt, setVisibility } from "./helpers/access.js"
 import { withDatabase } from "./helpers/database.js"
 import { seedPublishedTest } from "./helpers/fixtures.js"
 
@@ -203,7 +204,66 @@ describe("an offline sync cannot adopt an attempt on a quiz the learner cannot s
     })
   }, 120_000)
 
-  // A learner issued the bundle while the quiz was visible should be able to adopt it
-  // after it is hidden, but nothing records bundle issuance per student and version.
-  it.skip("adopts an offline attempt for a quiz hidden after the bundle was issued (needs an issuance record)", () => undefined)
+  it("adopts for a learner issued the bundle while visible, then unassigned; a guessed id stays refused", async () => {
+    await withDatabase(async (pool) => {
+      const fx = await seedPublishedTest(pool)
+      const other = await addStudent(pool, "Other")
+      const quizB = await addHiddenQuiz(pool, "quiz-b")
+      await assignRow(pool, quizB.testId, fx.studentId)
+      await assignRow(pool, quizB.testId, other)
+      expect(await loadOfflineBundle(pool, { slug: "quiz-b", studentId: fx.studentId })).not.toBeNull()
+      await pool.query(`DELETE FROM test_assignment WHERE test_id = $1`, [quizB.testId])
+      await assignRow(pool, quizB.testId, other)
+      expect(await adopt(pool, fx.studentId, quizB.versionId, "quiz-b")).toEqual({ kind: "created" })
+      // `other` was never issued a bundle, so it cannot ride on fx's record.
+      await pool.query(`DELETE FROM test_assignment WHERE student_id = $1`, [other])
+      expect(await adopt(pool, other, quizB.versionId, "quiz-b")).toEqual({ kind: "version_unavailable" })
+    })
+  }, 120_000)
+
+  it("serves and records no bundle for a hidden quiz, even mid-attempt; one record per learner and version", async () => {
+    await withDatabase(async (pool) => {
+      const fx = await seedPublishedTest(pool)
+      const other = await addStudent(pool, "Other")
+      const quizB = await addHiddenQuiz(pool, "quiz-b")
+      const issues = async () => (await pool.query<{ student_id: string, test_version_id: string }>(`SELECT student_id, test_version_id FROM offline_bundle_issue`)).rows
+      expect(await loadOfflineBundle(pool, { slug: "quiz-b", studentId: fx.studentId })).toBeNull()
+      expect(await issues()).toEqual([])
+      await setVisibility(pool, fx.testId, "assigned")
+      await pool.query(`INSERT INTO attempt (student_id, test_version_id, status) VALUES ($1, $2, 'in_progress')`, [fx.studentId, fx.versionId])
+      await loadOfflineBundle(pool, { slug: fx.slug, studentId: fx.studentId })
+      expect(await issues()).toEqual([])
+      await setVisibility(pool, fx.testId, "everyone")
+      await loadOfflineBundle(pool, { slug: fx.slug, studentId: fx.studentId })
+      await loadOfflineBundle(pool, { slug: fx.slug, studentId: fx.studentId })
+      expect(await issues()).toEqual([{ student_id: fx.studentId, test_version_id: fx.versionId }])
+      expect(other).not.toBe(fx.studentId)
+      expect(quizB.versionId).not.toBe(fx.versionId)
+    })
+  }, 120_000)
+
+  it("refuses a new attempt on an archived quiz, even when visible or issued", async () => {
+    await withDatabase(async (pool) => {
+      const fx = await seedPublishedTest(pool)
+      const quizB = await addHiddenQuiz(pool, "quiz-b")
+      await assignRow(pool, quizB.testId, fx.studentId)
+      await loadOfflineBundle(pool, { slug: "quiz-b", studentId: fx.studentId })
+      await pool.query(`UPDATE test SET archived_at = now() WHERE id = $1`, [quizB.testId])
+      expect(await adopt(pool, fx.studentId, quizB.versionId, "quiz-b")).toEqual({ kind: "version_unavailable" })
+      expect(await adopt(pool, fx.studentId, fx.versionId, fx.slug)).toEqual({ kind: "created" })
+    })
+  }, 120_000)
+
+  it("keeps past results after the quiz is hidden and the learner unassigned", async () => {
+    await withDatabase(async (pool) => {
+      const fx = await seedPublishedTest(pool)
+      const other = await addStudent(pool, "Other")
+      await finishAttempt(pool, fx.studentId, fx.versionId)
+      await setVisibility(pool, fx.testId, "assigned")
+      const mine = await listAttemptHistory(pool, { studentId: fx.studentId, status: "finished", limit: 20, cursor: null })
+      const theirs = await listAttemptHistory(pool, { studentId: other, status: "finished", limit: 20, cursor: null })
+      expect(mine.attempts).toHaveLength(1)
+      expect(theirs.attempts).toHaveLength(0)
+    })
+  }, 120_000)
 })

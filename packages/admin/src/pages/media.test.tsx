@@ -75,10 +75,12 @@ describe("the media library", () => {
     renderWithRouter(<MediaLibraryScreen />, "/media")
 
     await userEvent.click(await screen.findByRole("button", { name: "Upload" }))
-    await userEvent.setup({ applyAccept: false }).upload(
-      screen.getByLabelText("Choose a file to upload"),
-      new File(["x"], "bad.gif"),
-    )
+    await userEvent
+      .setup({ applyAccept: false })
+      .upload(
+        screen.getByLabelText("Choose a file to upload"),
+        new File(["x"], "bad.gif"),
+      )
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "bad.gif is not a supported type.",
     )
@@ -183,7 +185,10 @@ describe("the media library", () => {
 
     expect(
       await screen.findByRole("img", { name: "garden.png" }),
-    ).toHaveAttribute("src", "/api/media/p.png?exp=1&sig=2")
+    ).toHaveAttribute(
+      "src",
+      `${globalThis.location.origin}/api/media/p.png?exp=1&sig=2`,
+    )
     expect(mediaApi.previewUrl).toHaveBeenCalledWith("i1")
   })
 

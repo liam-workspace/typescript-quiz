@@ -1,6 +1,8 @@
 import { z } from "zod"
 
-const size = z.number().gt(0).max(100_000)
+/** Bounds keep every drawn number finite and free of exponent notation. */
+const MIN = 0.00001
+const size = z.number().min(MIN).max(100_000)
 
 /**
  * Four figure kinds, drawn from numbers so the picture can never disagree with
@@ -14,7 +16,7 @@ export const figureSchema = z
     z.strictObject({ kind: z.literal("circle"), r: size }),
     z.strictObject({
       kind: z.literal("angle"),
-      deg: z.union([z.literal("?"), z.number().gt(0).lt(180)]),
+      deg: z.union([z.literal("?"), z.number().min(MIN).lt(180)]),
     }),
   ])
   .refine((f) => f.kind !== "triangle" || f.a + f.b < 180, {
@@ -37,9 +39,15 @@ export function formatSize(n: number): string {
   return String(Number(n.toPrecision(6)))
 }
 
-const n1 = (n: number): string => String(Math.round(n * 10) / 10)
+const n1 = (n: number): string => {
+  if (!Number.isFinite(n)) {
+    throw new RangeError("figure coordinate is not finite")
+  }
 
-const escapeText = (s: string): string =>
+  return String(Math.round(n * 10) / 10)
+}
+
+export const escapeText = (s: string): string =>
   s
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -47,7 +55,7 @@ const escapeText = (s: string): string =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;")
 
-const label = (at: { x: number; y: number; anchor?: string }, value: string) =>
+const label = (at: { x: number; y: number; anchor?: "middle" | "start" }, value: string) =>
   `<text x="${n1(at.x)}" y="${n1(at.y)}" text-anchor="${at.anchor ?? "middle"}">${escapeText(value)}</text>`
 
 export function figureAlt(f: Figure): string {
@@ -155,11 +163,11 @@ export interface FigureProblem {
 export function expectedAnswer(prompt: string, f: Figure): string | null {
   const p = prompt.toLowerCase()
 
-  if (f.kind === "rect" && p.includes("area")) {
+  if (f.kind === "rect" && /\barea\b/u.test(p) && !/\bperimeter\b/u.test(p)) {
     return `${formatSize(f.w * f.h)} cm²`
   }
 
-  if (f.kind === "rect" && p.includes("perimeter")) {
+  if (f.kind === "rect" && /\bperimeter\b/u.test(p) && !/\barea\b/u.test(p)) {
     return `${formatSize(2 * (f.w + f.h))} cm`
   }
 
@@ -212,14 +220,15 @@ export function figureProblem(question: {
         }
   }
 
-  if (
-    f.kind === "triangle" &&
-    question.prompt.includes("°") &&
-    !question.prompt.includes(`${formatSize(f.a)}°`)
-  ) {
-    return {
-      rule: "figure_mismatch",
-      detail: "The angles in the question text do not match the figure.",
+  if (f.kind === "triangle") {
+    const known = new Set([f.a, f.b, 180])
+    const quoted = [...question.prompt.matchAll(/(?<![\d.])(\d+(?:\.\d+)?)\s*°/gu)]
+
+    if (quoted.some((m) => !known.has(Number(m[1])))) {
+      return {
+        rule: "figure_mismatch",
+        detail: "The angles in the question text do not match the figure.",
+      }
     }
   }
 

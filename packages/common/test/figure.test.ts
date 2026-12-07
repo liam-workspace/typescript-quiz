@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 import {
+  escapeText,
   figureAlt,
   figureHtml,
+  expectedAnswer,
   figureProblem,
   figureSchema,
   renderFigure,
@@ -32,6 +34,12 @@ describe("figureSchema", () => {
     { kind: "rect", w: Number.POSITIVE_INFINITY, h: 5 },
     { kind: "rect", w: -0, h: 5 },
     { kind: "rect", w: 100001, h: 5 },
+    { kind: "rect", w: 1e-9, h: 5 },
+    { kind: "rect", w: 5e-324, h: 5e-324 },
+    { kind: "circle", r: 1e-9 },
+    { kind: "triangle", a: 1e-9, b: 5 },
+    { kind: "angle", deg: 1e-9 },
+    { kind: "angle", deg: 5e-324 },
     { kind: "rect", w: 8, h: 5, unit: "cm" },
     { kind: "triangle", a: 90, b: 90 },
     { kind: "triangle", a: 100, b: 80.5 },
@@ -99,6 +107,26 @@ describe("renderFigure", () => {
     expect(svg).not.toBe("")
     expect(drawn).not.toMatch(/NaN|Infinity/u)
     expect(drawn).not.toMatch(/\d[eE][+-]?\d/u)
+  })
+
+  it("draws the smallest and largest allowed sizes with plain numbers", () => {
+    for (const figure of [
+      { kind: "rect", w: 0.00001, h: 0.00001 },
+      { kind: "rect", w: 100000, h: 100000 },
+      { kind: "circle", r: 0.00001 },
+      { kind: "circle", r: 100000 },
+      { kind: "angle", deg: 0.00001 },
+      { kind: "angle", deg: 179.99999 },
+    ]) {
+      const drawn = (renderFigure(figure)?.svg ?? "").replace(/aria-label="[^"]*"/u, "")
+
+      expect(drawn).not.toBe("")
+      expect(drawn).not.toMatch(/NaN|Infinity|\de[+-]?\d/u)
+    }
+  })
+
+  it("escapes text in labels", () => {
+    expect(escapeText(`<script>&"'`)).toBe("&lt;script&gt;&amp;&quot;&#39;")
   })
 
   it("returns null instead of drawing something wrong", () => {
@@ -200,6 +228,32 @@ describe("figureProblem", () => {
         figure,
       }),
     ).toBeNull()
+  })
+
+  it("compares whole angle numbers, not pieces of them", () => {
+    const figure = { kind: "triangle", a: 50, b: 60 }
+    const detail = (prompt: string) =>
+      figureProblem({ prompt, choices: choices(["a", "b"], [0]), figure })?.detail
+
+    expect(detail("Two angles are 150° and 60°. Find x.")).toBe(
+      "The angles in the question text do not match the figure.",
+    )
+    expect(detail("Two angles are 50° and 160°. Find x.")).toBe(
+      "The angles in the question text do not match the figure.",
+    )
+    expect(detail("The angles add up to 180°. Two are 50° and 60°.")).toBeUndefined()
+  })
+
+  it("refuses to guess when a prompt asks for both area and perimeter", () => {
+    expect(
+      figureProblem({
+        prompt: "Find the area and the perimeter of this rectangle.",
+        choices: choices(["13 cm", "x"], [0]),
+        figure: rect,
+      }),
+    ).toBeNull()
+    expect(expectedAnswer("Find the area and the perimeter", { kind: "rect", w: 8, h: 5 })).toBeNull()
+    expect(expectedAnswer("What is the postarea code?", { kind: "rect", w: 8, h: 5 })).toBeNull()
   })
 
   it("does not guess at prompts it does not recognise", () => {

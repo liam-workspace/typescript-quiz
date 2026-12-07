@@ -23,6 +23,12 @@ export interface QueuedAnswer {
   ownerSub?: string | null
 }
 
+export interface SectionGroup {
+  attemptId: string
+  sectionId: string
+  count: number
+}
+
 export interface AnswerQueueOptions {
   /** The signed-in learner's `sub`; defaults to the stored session's. */
   readonly currentSub?: () => string | null
@@ -215,23 +221,39 @@ export class AnswerQueue {
    *
    * Only the signed-in learner's answers: another account's stay queued for
    * that account (never sent under this token, never dropped). Fails closed
-   * with nobody signed in, and for a record that names no owner.
+   * with nobody signed in, and for a record that names no owner (see
+   * `orphanSections`).
    */
-  async pendingSections(): Promise<
-    Array<{ attemptId: string; sectionId: string; count: number }>
-  > {
+  pendingSections(): Promise<SectionGroup[]> {
     const me = this.currentSub()
+
+    return this.groupSections((record) => me !== null && record.ownerSub === me)
+  }
+
+  /**
+   * Answers that name no owner (queued before owners were stamped, or while no
+   * token was readable), terminal rejections excluded. Only the drain reads
+   * this: it attributes them from the attempt journal or sends them under the
+   * current learner's token and lets the server decide. Never counted as held
+   * work, and no owner is ever written onto them here.
+   */
+  orphanSections(): Promise<SectionGroup[]> {
+    return this.groupSections(
+      (record) => record.ownerSub === undefined || record.ownerSub === null,
+    )
+  }
+
+  private async groupSections(
+    wanted: (record: QueuedAnswer) => boolean,
+  ): Promise<SectionGroup[]> {
     const tx = this.db.transaction(QUEUE_STORE, "readonly")
     const all = await promisify(
       tx.objectStore(QUEUE_STORE).getAll() as IDBRequest<QueuedAnswer[]>,
     )
-    const groups = new Map<
-      string,
-      { attemptId: string; sectionId: string; count: number }
-    >()
+    const groups = new Map<string, SectionGroup>()
 
     for (const record of all) {
-      if (!record.terminalRejection && me !== null && record.ownerSub === me) {
+      if (!record.terminalRejection && wanted(record)) {
         const key = `${record.attemptId}:${record.sectionId}`
         const group = groups.get(key) ?? {
           attemptId: record.attemptId,

@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from "vitest"
+import "fake-indexeddb/auto"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { ApiError } from "../src/lib/api-client.js"
+import { tokenStore } from "../src/lib/tokenStore.js"
 import { accessHold } from "../src/lib/access-hold.js"
 import {
   hasHeldWork,
@@ -42,6 +44,10 @@ function deps(
     ...over,
   }
 }
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 vi.mock("../src/lib/held-answers.js", () => ({ drainHeldAnswers: vi.fn() }))
 
@@ -124,6 +130,32 @@ describe("the held-answers seam", () => {
   })
 })
 
+describe("hasHeldWork and answers that name no owner", () => {
+  it("does not count them: they would show a sibling work that is not theirs", async () => {
+    const { AnswerQueue } = await import("../src/lib/answerQueue.js")
+    const queue = await AnswerQueue.open("pp-answer-queue", {
+      currentSub: () => null,
+    })
+
+    await queue.recordAnswer(
+      {
+        attemptId: "a1",
+        sectionId: "s1",
+        questionId: "q1",
+        selectedChoiceIds: ["c1"],
+        timeSpentMs: null,
+      },
+      new Date(),
+    )
+    expect(await queue.orphanSections()).toHaveLength(1)
+    const payload = btoa(JSON.stringify({ sub: "kid" })).replace(/=+$/u, "")
+
+    tokenStore.set("access_token", `h.${payload}.s`)
+    expect(await hasHeldWork()).toBe(false)
+    tokenStore.clear()
+  })
+})
+
 describe("hasHeldWork", () => {
   const attempt = (
     over: Partial<{
@@ -160,7 +192,7 @@ describe("hasHeldWork", () => {
     ).toBe(false)
   })
 
-  it("counts this learner's unsynced attempt, pending events, sync error and queued answers", async () => {
+  it("counts this learner's unsynced attempt, pending events and queued (a final sync error is not held work) answers", async () => {
     expect(
       await hasHeldWork(
         probe({
@@ -174,7 +206,7 @@ describe("hasHeldWork", () => {
           attempts: () => Promise.resolve([attempt({ syncError: "x" })]),
         }),
       ),
-    ).toBe(true)
+    ).toBe(false)
     expect(
       await hasHeldWork(
         probe({

@@ -315,3 +315,31 @@ describe("pendingSections", () => {
     expect(await queue.pendingSections()).toEqual([])
   })
 })
+
+describe("orphanSections", () => {
+  it("lists answers that name no owner, never the owned ones, and pendingSections ignores them", async () => {
+    let sub: string | null = null
+    const queue = await AnswerQueue.open("pp-orphans", {
+      currentSub: () => sub,
+    })
+    const base = { selectedChoiceIds: ["c1"], timeSpentMs: null }
+    const now = new Date("2026-12-02T09:00:00.000Z")
+
+    await queue.recordAnswer(
+      { attemptId: "a1", sectionId: "s1", questionId: "q1", ...base },
+      now,
+    )
+    sub = "sub-a"
+    await queue.recordAnswer(
+      { attemptId: "a2", sectionId: "s1", questionId: "q2", ...base },
+      now,
+    )
+
+    expect(await queue.orphanSections()).toEqual([
+      { attemptId: "a1", sectionId: "s1", count: 1 },
+    ])
+    expect(await queue.pendingSections()).toEqual([
+      { attemptId: "a2", sectionId: "s1", count: 1 },
+    ])
+  })
+})

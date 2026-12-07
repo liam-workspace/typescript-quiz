@@ -129,7 +129,7 @@ export async function hasHeldWork(
         .pendingEvents(attempt.attemptId)
         .catch(() => 0)
 
-      if (!attempt.serverKnown || attempt.syncError !== null || pending > 0) {
+      if (!attempt.serverKnown || pending > 0) {
         return true
       }
     }

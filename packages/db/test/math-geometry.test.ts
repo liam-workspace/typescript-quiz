@@ -569,12 +569,26 @@ it("refuses a tampered figure, a wrong unit and an existing slug, writing nothin
       }),
     })
     const good = await approvedRect(pool, job.id, { size: [10, 3] })
+    const misspelt = await approvedRect(pool, job.id, {
+      size: [6, 7],
+      mutate: (p) => ({
+        ...p,
+        choices: p.choices.map((c) => {
+          const label = c.label.replace(" cm²", "Xcm²")
+
+          return { ...c, label, labelBlocks: [text(label)] }
+        }),
+      }),
+    })
 
     await expect(
       importApprovedMathCandidates(pool, importInput([tampered])),
     ).rejects.toBeInstanceOf(InvalidMathCandidateImportError)
     await expect(
       importApprovedMathCandidates(pool, importInput([unit])),
+    ).rejects.toBeInstanceOf(InvalidMathCandidateImportError)
+    await expect(
+      importApprovedMathCandidates(pool, importInput([misspelt])),
     ).rejects.toBeInstanceOf(InvalidMathCandidateImportError)
     expect((await pool.query("SELECT 1 FROM test")).rowCount).toBe(0)
 

@@ -212,3 +212,13 @@ export {
   applyResponse,
   loadQuestionSectionInfo,
 }
+
+export {
+  formatOffenders,
+  isSafeStoredSvg,
+  scanStoredSvg,
+  withReadOnlyTransaction,
+  type Offender,
+  type ScanCount,
+  type ScanResult,
+} from "./svg-scan.js"

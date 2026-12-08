@@ -8,6 +8,8 @@ import { describe, expect, it } from "vitest"
 import {
   geometryCandidate,
   geometryWording,
+  GEOMETRY_TEMPLATE_FAMILY,
+  isGeometryTemplate,
   makeGeometryProblem,
   type GeometryTemplateCode,
 } from "../src/math/geometry-templates.js"
@@ -145,5 +147,15 @@ describe("geometry templates", () => {
         null,
       ),
     ).toHaveProperty("validationErrors")
+  })
+
+  it("recognises only its own template codes", () => {
+    expect(codes.every((code) => isGeometryTemplate(code))).toBe(true)
+    expect(isGeometryTemplate("fraction-addition-v1")).toBe(false)
+    expect(isGeometryTemplate("toString")).toBe(false)
+    expect(GEOMETRY_TEMPLATE_FAMILY).toEqual({
+      "rectangle-area-v1": "rectangle_area",
+      "triangle-third-angle-v1": "triangle_third_angle",
+    })
   })
 })

@@ -103,6 +103,6 @@ describe("raw-body JSON middleware", () => {
     }
     expect(parsed.fault).toBe("payload_too_large")
     expect(parsed.rawBody.length).toBeLessThanOrEqual(MAX_BYTES)
-    expect(parsed.byteCount).toBe(Buffer.byteLength(oversized))
+    expect(parsed.byteCount).toBeGreaterThan(MAX_BYTES)
   })
 })

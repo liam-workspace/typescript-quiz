@@ -92,6 +92,19 @@ export function createRawBodyJsonMiddleware(
 
     const chunks: Buffer[] = []
     let total = 0
+    // The first next() wins: a client abort after a fault has
+    // been parked would otherwise call it again while the guards still run.
+    // The error listener stays attached so a late 'error' is never unhandled.
+    let settled = false
+
+    const finish = (err?: unknown): void => {
+      if (settled) {
+        return
+      }
+
+      settled = true
+      next(err)
+    }
 
     const onData = (chunk: Buffer): void => {
       total += chunk.length
@@ -124,7 +137,7 @@ export function createRawBodyJsonMiddleware(
         req.off("data", onData)
         req.off("end", onEnd)
         req.bodyFault = new PayloadTooLargeSignal()
-        next()
+        finish()
 
         return
       }
@@ -139,23 +152,23 @@ export function createRawBodyJsonMiddleware(
 
       if (raw.length === 0) {
         req.body = {}
-        next()
+        finish()
 
         return
       }
 
       try {
         req.body = JSON.parse(raw.toString("utf8")) as unknown
-        next()
+        finish()
       } catch {
         req.body = {}
         req.bodyFault = new UnparseableBodySignal()
-        next()
+        finish()
       }
     }
 
     req.on("data", onData)
     req.on("end", onEnd)
-    req.on("error", next)
+    req.on("error", finish)
   }
 }

@@ -5,6 +5,7 @@ import {
   UnauthorizedException,
   UseGuards,
   type CanActivate,
+  type ExecutionContext,
   type INestApplication,
 } from "@nestjs/common"
 import { APP_INTERCEPTOR } from "@nestjs/core"
@@ -29,7 +30,12 @@ class RejectingGuard implements CanActivate {
 }
 
 class AdmittingGuard implements CanActivate {
-  canActivate(): boolean {
+  canActivate(context: ExecutionContext): boolean {
+    // What JwksGuard does once the token verified.
+    context.switchToHttp().getRequest<{ claims?: unknown }>().claims = {
+      sub: "probe",
+    }
+
     return true
   }
 }
@@ -39,6 +45,12 @@ class ProbeController {
   @Post("denied")
   @UseGuards(RejectingGuard)
   denied(): { ok: true } {
+    return { ok: true }
+  }
+
+  // No guard at all, like GET /health and GET /api/media/:filename.
+  @Post("public")
+  publicRoute(): { ok: true } {
     return { ok: true }
   }
 
@@ -134,6 +146,17 @@ describe("failed_write capture waits for the guards", () => {
       const problem = (await res.json()) as { capturedAs: string }
       expect(typeof problem.capturedAs).toBe("string")
       expect(await rowCount()).toBe(before + 1)
+    })
+  }
+  for (const [label, body, status] of bodies) {
+    it(`a public route gets ${status} for an ${label} body but stores no row and no capturedAs`, async () => {
+      const before = await rowCount()
+      const res = await post("/probe/public", body)
+
+      expect(res.status).toBe(status)
+      const problem = (await res.json()) as { capturedAs?: string }
+      expect(problem.capturedAs).toBeUndefined()
+      expect(await rowCount()).toBe(before)
     })
   }
 })

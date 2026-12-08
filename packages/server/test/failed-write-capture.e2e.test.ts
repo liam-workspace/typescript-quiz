@@ -1,11 +1,14 @@
 import {
   Body,
+  type CanActivate,
   Controller,
+  type ExecutionContext,
+  Injectable,
   Module,
   Post,
   type INestApplication,
 } from "@nestjs/common"
-import { APP_INTERCEPTOR } from "@nestjs/core"
+import { APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core"
 import { Test } from "@nestjs/testing"
 import { AllExceptionsFilter } from "@liam-workspace/node-nest-common"
 import { z } from "zod"
@@ -30,6 +33,19 @@ class ProbeDto implements z.infer<typeof ProbeSchema> {
   declare clientInstanceId: string
 }
 
+// Stands in for JwksGuard: the filter stores a row only for a caller a guard
+// has identified.
+@Injectable()
+class IdentifyingGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    context.switchToHttp().getRequest<{ claims?: unknown }>().claims = {
+      sub: "probe",
+    }
+
+    return true
+  }
+}
+
 @Controller("probe")
 class ProbeController {
   @Post()
@@ -40,7 +56,10 @@ class ProbeController {
 
 @Module({
   controllers: [ProbeController],
-  providers: [{ provide: APP_INTERCEPTOR, useClass: BodyFaultInterceptor }],
+  providers: [
+    { provide: APP_GUARD, useClass: IdentifyingGuard },
+    { provide: APP_INTERCEPTOR, useClass: BodyFaultInterceptor },
+  ],
 })
 class ProbeModule {}
 

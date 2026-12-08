@@ -3,8 +3,10 @@ import type pg from "pg"
 import { expect, it, vi } from "vitest"
 import {
   createGenerationRequest,
+  createReplacementGenerationRequest,
   importApprovedMathCandidates,
   insertGenerationCandidate,
+  isMathProblemTaken,
   listCandidatePage,
   listCandidates,
   listGenerationRequests,
@@ -272,5 +274,74 @@ it("leaves imported candidates out of the unimported filter", async () => {
     expect(
       (await listCandidatePage(pool, { status: "approved" })).items,
     ).toHaveLength(2)
+  })
+})
+
+it("queues a one-question replacement that copies its source request", async () => {
+  await withDatabase(async (pool) => {
+    const job = await createGenerationRequest(pool, geoRequest)
+    const other = await createGenerationRequest(pool, {
+      ...geoRequest,
+      model: "other",
+      seed: "other",
+    })
+    const candidate = await insertGenerationCandidate(pool, {
+      requestId: job.id,
+      canonicalSpec: rectSpec(8, 5),
+      presentation: rectPresentation(8, 5),
+    })
+    await insertGenerationCandidate(pool, {
+      requestId: other.id,
+      canonicalSpec: rectSpec(9, 5),
+      presentation: rectPresentation(9, 5),
+    })
+
+    const replacement = await createReplacementGenerationRequest(pool, candidate.id)
+
+    expect(replacement).toMatchObject({
+      status: "queued",
+      provider: "test",
+      model: "math",
+      promptTemplateVersion: "1",
+      parameters: {
+        templateCode: "rectangle-area-v1",
+        count: 1,
+        replacesCandidateId: candidate.id,
+      },
+    })
+    expect(replacement?.seed).not.toBe(job.seed)
+    expect(replacement?.id).not.toBe(job.id)
+    expect(replacement?.id).not.toBe(other.id)
+    expect(
+      await createReplacementGenerationRequest(pool, "00000000-0000-4000-8000-000000000000"),
+    ).toBeNull()
+    expect(await createReplacementGenerationRequest(pool, "not-a-uuid")).toBeNull()
+    const queued = await listGenerationRequests(pool, { limit: 10, cursor: null })
+
+    expect(queued.items).toHaveLength(3)
+    expect(queued.items.map((r) => r.id)).toEqual(
+      expect.arrayContaining([job.id, other.id, replacement?.id]),
+    )
+  })
+})
+
+it("knows which problems the queue already holds", async () => {
+  await withDatabase(async (pool) => {
+    const job = await createGenerationRequest(pool, geoRequest)
+    await insertGenerationCandidate(pool, {
+      requestId: job.id,
+      canonicalSpec: rectSpec(8, 5),
+      presentation: rectPresentation(8, 5),
+    })
+    await insertGenerationCandidate(pool, {
+      requestId: job.id,
+      canonicalSpec: rectSpec(7, 3),
+      presentation: rectPresentation(7, 3),
+    })
+
+    expect(await isMathProblemTaken(pool, rectSpec(8, 5))).toBe(true)
+    expect(await isMathProblemTaken(pool, rectSpec(7, 3))).toBe(true)
+    expect(await isMathProblemTaken(pool, { ...rectSpec(8, 5), seed: "x" })).toBe(true)
+    expect(await isMathProblemTaken(pool, rectSpec(9, 5))).toBe(false)
   })
 })

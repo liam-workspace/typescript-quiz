@@ -616,3 +616,45 @@ export function reviewCandidate(
     return updated.rows[0]
   })
 }
+
+/**
+ * "Ask again": a new queued request for one replacement question. The seed is
+ * random so the replacement is a different draw; the service skips problems
+ * the queue already holds, so it is never the one the admin turned down.
+ */
+export async function createReplacementGenerationRequest(
+  db: PgQueryable,
+  candidateId: string,
+): Promise<GenerationRequest | null> {
+  if (!UUID_TEXT.test(candidateId)) {
+    return null
+  }
+
+  const { rows } = await db.query<GenerationRequest>(
+    `INSERT INTO ai_generation_request
+       (template_id, parameters, provider, model, prompt_template_version, seed)
+     SELECT r.template_id,
+            r.parameters || jsonb_build_object('count', 1, 'replacesCandidateId', c.id::text),
+            r.provider, r.model, r.prompt_template_version, gen_random_uuid()::text
+       FROM ai_generation_candidate c JOIN ai_generation_request r ON r.id = c.request_id
+      WHERE c.id = $1
+     RETURNING ${requestColumns}`,
+    [candidateId],
+  )
+
+  return rows.at(0) ?? null
+}
+
+/** True when some candidate already owns this problem's canonical hash. */
+export async function isMathProblemTaken(
+  db: PgQueryable,
+  spec: MathProblemSpec,
+): Promise<boolean> {
+  const { rows } = await db.query<{ taken: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM ai_generation_candidate
+                     WHERE content_hash = math_candidate_content_hash($1::jsonb)) AS taken`,
+    [JSON.stringify(spec)],
+  )
+
+  return rows[0].taken
+}

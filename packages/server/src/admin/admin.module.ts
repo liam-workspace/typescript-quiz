@@ -9,6 +9,8 @@ import {
 import { loadServerConfig } from "../config.js"
 import { AdminController, AdminMediaController } from "./admin.controller.js"
 import { AdminService } from "./admin.service.js"
+import { AdminLearnersController } from "./learners.controller.js"
+import { AdminLearnersService } from "./learners.service.js"
 import { MediaLibraryService } from "./media-library.service.js"
 import { MediaUploadController } from "./media-upload.controller.js"
 import { MediaUploadService } from "./media-upload.service.js"
@@ -45,12 +47,14 @@ import { DraftsService } from "./drafts.service.js"
   controllers: [
     AdminController,
     AdminMediaController,
+    AdminLearnersController,
     MediaUploadController,
     DraftsController,
     MathGenerationController,
   ],
   providers: [
     AdminService,
+    AdminLearnersService,
     DraftsService,
     MediaLibraryService,
     MediaUploadService,

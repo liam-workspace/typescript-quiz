@@ -828,7 +828,7 @@ describe("ImportScreen", () => {
     const submit = vi.fn(
       () =>
         new Promise<void>(() => {
-          /* never settles */
+          /* Never settles. */
         }),
     )
 
@@ -845,6 +845,7 @@ describe("ImportScreen", () => {
 
     if (!form) {
       throw new Error("no form")
+
     }
     fireEvent.submit(form)
     fireEvent.submit(form)

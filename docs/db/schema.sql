@@ -954,7 +954,8 @@ LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
     SELECT encode(sha256(convert_to(jsonb_build_array(spec->'family', expression)::text, 'UTF8')), 'hex')
       FROM math_candidate_expression(spec->'expression') expression
      WHERE expression IS NOT NULL AND spec->>'family' IN
-           ('fraction_addition', 'percentage_of_quantity', 'ratio', 'linear_equation');
+           ('fraction_addition', 'percentage_of_quantity', 'ratio', 'linear_equation',
+            'rectangle_area', 'triangle_third_angle');
 $$;
 
 CREATE TABLE ai_generation_candidate (

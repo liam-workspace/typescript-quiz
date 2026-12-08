@@ -40,3 +40,11 @@ export function adminRequiredError(): ProblemException {
     status: HttpStatus.FORBIDDEN,
   })
 }
+
+export function studentDisabledError(): ProblemException {
+  return new ProblemException({
+    type: "student_disabled",
+    title: "This practice account is paused.",
+    status: HttpStatus.FORBIDDEN,
+  })
+}

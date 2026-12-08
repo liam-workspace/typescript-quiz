@@ -18,6 +18,7 @@ import { CurrentStudent } from "../src/auth/current-student.decorator.js"
 import { JwksGuard } from "../src/auth/jwks.guard.js"
 import { StudentGuard } from "../src/auth/student.guard.js"
 import { JWKS_VERIFIER } from "../src/auth/tokens.js"
+import { REQUEST_POOL } from "../src/database/tokens.js"
 import {
   createTokenFactory,
   TEST_ISSUER,
@@ -80,7 +81,13 @@ describe("authentication guards", () => {
         StudentProbeController,
         HeadlessProbeController,
       ],
-      providers: [JwksGuard, AdminGuard, StudentGuard],
+      providers: [
+        JwksGuard,
+        AdminGuard,
+        StudentGuard,
+        // A pool in which nobody is paused.
+        { provide: REQUEST_POOL, useValue: { query: () => Promise.resolve({ rows: [] }) } },
+      ],
     })
       .overrideProvider(JWKS_VERIFIER)
       .useValue(

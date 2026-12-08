@@ -23,11 +23,9 @@ interface Quiz {
 
 describe("who sees a quiz, over HTTP", () => {
   let app: TestApp | undefined = undefined
-  let admin = ""
 
   beforeAll(async () => {
     app = await createTestApp({ now: NOW })
-    admin = await app.mint({ sub: "oidc|access-admin", email: "a@example.test", isAdmin: true, clientId: "quiz-admin-mcp" })
   })
   afterAll(async () => {
     await app?.close()
@@ -39,10 +37,25 @@ describe("who sees a quiz, over HTTP", () => {
     get: (path: string) => request(http()).get(path).set("Authorization", `Bearer ${token}`),
     post: (path: string) => request(http()).post(path).set("Authorization", `Bearer ${token}`),
   })
-  const adminCall = (method: "put" | "delete", target: Quiz, path: string, body: object = {}) =>
-    request(http())[method](`/api/admin/tests/${target.testId}${path}`).set("Authorization", `Bearer ${admin}`).send(body)
-  const slugsFor = async (token: string) =>
-    (((await as(token).get("/api/tests").expect(200)).body as { tests: Array<{ slug: string }> }).tests).map((t) => t.slug).sort()
+  // Access changes are written straight to the tables, not through the admin endpoints: those append to
+  // admin_audit_log, which is append-only and counted by admin-assignments.e2e on the same shared database.
+  // The endpoints themselves are covered in admin-assignments.e2e.test.ts.
+  const setVisibility = (target: Quiz, visibility: "everyone" | "assigned") =>
+    pool().query(`UPDATE test SET visibility = $2 WHERE id = $1`, [target.testId, visibility])
+  const assign = (target: Quiz, studentId: string, dueDate: string | null = null) =>
+    pool().query(
+      `INSERT INTO test_assignment (test_id, student_id, due_date, assigned_by) VALUES ($1, $2, $3::date, 'access-e2e')`,
+      [target.testId, studentId, dueDate],
+    )
+  const unassign = (target: Quiz, studentId: string) =>
+    pool().query(`DELETE FROM test_assignment WHERE test_id = $1 AND student_id = $2`, [target.testId, studentId])
+  const archive = (target: Quiz) => pool().query(`UPDATE test SET archived_at = now() WHERE id = $1`, [target.testId])
+  // Scoped to this test's own quizzes: the database is shared with other files, so the whole catalogue is not ours to assert on.
+  const slugsFor = async (token: string, own: Quiz[]) =>
+    (((await as(token).get("/api/tests").expect(200)).body as { tests: Array<{ slug: string }> }).tests)
+      .map((t) => t.slug)
+      .filter((slug) => own.some((q) => q.slug === slug))
+      .sort()
 
   async function quiz(slug: string): Promise<Quiz> {
     const fx = await seedOfflineFixture(app!, slug)
@@ -78,11 +91,11 @@ describe("who sees a quiz, over HTTP", () => {
     const open = await quiz("acc-four-open")
     const mia = await learner("sub-four-mia")
     const leo = await learner("sub-four-leo")
-    await adminCall("put", gated, "/visibility", { visibility: "assigned" }).expect(200)
-    await adminCall("put", gated, `/assignments/${mia.studentId}`, { dueDate: "2026-12-05" }).expect(200)
+    await setVisibility(gated, "assigned")
+    await assign(gated, mia.studentId, "2026-12-05")
 
-    expect(await slugsFor(leo.token)).toEqual([open.slug])
-    expect(await slugsFor(mia.token)).toEqual([gated.slug, open.slug])
+    expect(await slugsFor(leo.token, [gated, open])).toEqual([open.slug])
+    expect(await slugsFor(mia.token, [gated, open])).toEqual([gated.slug, open.slug])
     await as(leo.token).get(`/api/tests/${gated.slug}`).expect(404)
     await as(leo.token).get(`/api/tests/${gated.slug}/offline-bundle`).expect(404)
     const refused = await as(leo.token).post("/api/attempts").send({ slug: gated.slug }).expect(409)
@@ -110,12 +123,12 @@ describe("who sees a quiz, over HTTP", () => {
     const open = await quiz("acc-resume-open")
     const mia = await learner("sub-resume-mia")
     const leo = await learner("sub-resume-leo")
-    await adminCall("put", gated, "/visibility", { visibility: "assigned" }).expect(200)
-    await adminCall("put", gated, `/assignments/${mia.studentId}`).expect(200)
+    await setVisibility(gated, "assigned")
+    await assign(gated, mia.studentId)
     const started = await as(mia.token).post("/api/attempts").send({ slug: gated.slug }).expect(201)
     const attemptId = (started.body as { id: string }).id
 
-    await adminCall("delete", gated, `/assignments/${mia.studentId}`).expect(200)
+    await unassign(gated, mia.studentId)
     const resumed = await as(mia.token).post("/api/attempts").send({ slug: gated.slug }).expect(200)
     expect((resumed.body as { id: string }).id).toBe(attemptId)
     await as(mia.token).get(`/api/attempts/${attemptId}`).expect(200)
@@ -134,7 +147,7 @@ describe("who sees a quiz, over HTTP", () => {
     const started = await as(leo.token).post("/api/attempts").send({ slug: narrowed.slug }).expect(201)
     const attemptId = (started.body as { id: string }).id
 
-    await adminCall("put", narrowed, "/visibility", { visibility: "assigned" }).expect(200)
+    await setVisibility(narrowed, "assigned")
     // Neither learner is assigned: the in-progress attempt continues, and nobody can start a new one.
     const resumed = await as(leo.token).post("/api/attempts").send({ slug: narrowed.slug }).expect(200)
     expect((resumed.body as { id: string }).id).toBe(attemptId)
@@ -149,10 +162,10 @@ describe("who sees a quiz, over HTTP", () => {
     const control = await quiz("acc-sync-control")
     const mia = await learner("sub-sync-mia")
     const leo = await learner("sub-sync-leo")
-    await adminCall("put", gated, "/visibility", { visibility: "assigned" }).expect(200)
-    await adminCall("put", gated, `/assignments/${mia.studentId}`).expect(200)
+    await setVisibility(gated, "assigned")
+    await assign(gated, mia.studentId)
     await as(mia.token).get(`/api/tests/${gated.slug}/offline-bundle`).expect(200)
-    await adminCall("delete", gated, `/assignments/${mia.studentId}`).expect(200)
+    await unassign(gated, mia.studentId)
 
     // Leo guessed the version id: refused as an unknown version, the journal kept, no attempt created.
     const guessedId = randomUUID()
@@ -179,7 +192,7 @@ describe("who sees a quiz, over HTTP", () => {
     const leo = await learner("sub-archive-leo")
     await as(mia.token).get(`/api/tests/${doomed.slug}/offline-bundle`).expect(200)
     await as(leo.token).get(`/api/tests/${control.slug}/offline-bundle`).expect(200)
-    await adminCall("put", doomed, "/archive").expect(200)
+    await archive(doomed)
 
     const id = randomUUID()
     const refused = await sync(mia.token, id, doomed).expect(422)

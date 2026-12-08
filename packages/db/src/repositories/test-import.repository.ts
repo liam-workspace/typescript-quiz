@@ -1,3 +1,4 @@
+/* eslint-disable max-classes-per-file -- import errors live beside the import that throws them */
 import {
   withTransaction,
   type PgQueryable,
@@ -5,6 +6,9 @@ import {
 import {
   contentBlockSchema,
   figureSchema,
+  GEOMETRY_ANSWER_SUFFIX,
+  GEOMETRY_TAG,
+  isGeometryFamily,
   testChoiceSchema,
   testDocumentSchema,
   verifyMathProblem,
@@ -242,6 +246,12 @@ interface ApprovedCandidate {
   solutionBlocks: ContentBlock[]
 }
 
+export class MathImportQuizExistsError extends Error {
+  constructor() {
+    super("A quiz with this title already exists.")
+  }
+}
+
 export class InvalidMathCandidateImportError extends Error {
   constructor() {
     super(
@@ -370,10 +380,16 @@ function blockText(blocks: ContentBlock[]): string {
 
 // Candidate templates display integers, plain fractions/ratios, or TeX fractions.
 // Parse just those literals, without evaluating expressions from the presentation.
-function displayedAnswer(text: string): MathAnswer {
-  const literal = text
-    .trim()
-    .replace(/^\\frac\{(-?\d+)\}\{(-?\d+)\}$/u, "$1/$2")
+function displayedAnswer(text: string, suffix = ""): MathAnswer {
+  const trimmed = text.trim()
+
+  if (suffix !== "" && !trimmed.endsWith(suffix)) {
+    throw new InvalidMathCandidateImportError()
+  }
+
+  const literal = (
+    suffix === "" ? trimmed : trimmed.slice(0, -suffix.length)
+  ).replace(/^\\frac\{(-?\d+)\}\{(-?\d+)\}$/u, "$1/$2")
   const parts = /^(-?\d+)(?:[/:](-?\d+))?$/u.exec(literal)
   const numerator = Number(parts?.[1])
   const denominator = Number(parts?.[2] ?? 1)
@@ -391,6 +407,11 @@ function displayedAnswer(text: string): MathAnswer {
     numerator,
     denominator,
   }
+}
+
+/** The KaTeX/safety policy the import enforces on reviewed content. */
+export function blocksCanBeShown(blocks: ContentBlock[]): boolean {
+  return hasReviewedContent(blocks)
 }
 
 function equivalentAnswer(left: MathAnswer, right: MathAnswer): boolean {
@@ -416,6 +437,9 @@ function candidateQuestion(
     throw new InvalidMathCandidateImportError()
   }
 
+  const { family } = candidate.canonicalSpec
+  const geometry = isGeometryFamily(family) ? family : null
+  const suffix = geometry ? GEOMETRY_ANSWER_SUFFIX[geometry] : ""
   const canonical = candidate.canonicalSpec.choices
 
   if (canonical && canonical.length !== presentation.data.length) {
@@ -423,12 +447,12 @@ function candidateQuestion(
   }
 
   const choices = presentation.data.map((choice, index) => {
-    const answer = displayedAnswer(choice.label)
+    const answer = displayedAnswer(choice.label, suffix)
 
     if (
       !equivalentAnswer(
         answer,
-        displayedAnswer(blockText(choice.labelBlocks)),
+        displayedAnswer(blockText(choice.labelBlocks), suffix),
       ) ||
       (canonical &&
         (choice.isCorrect !== canonical[index].isCorrect ||
@@ -453,6 +477,12 @@ function candidateQuestion(
     choices: presentation.data,
     type: "single_choice",
     points: 1,
+    ...(geometry
+      ? {
+          figure: candidate.canonicalSpec.figure,
+          tags: [GEOMETRY_TAG[geometry]],
+        }
+      : {}),
   }
 }
 
@@ -479,6 +509,17 @@ export function importApprovedMathCandidates(
       throw new InvalidMathCandidateImportError()
     }
 
+    const taken = await tx.query("SELECT 1 FROM test WHERE slug=$1", [
+      input.slug,
+    ])
+
+    if (taken.rowCount) {
+      throw new MathImportQuizExistsError()
+    }
+
+    const allGeometry = rows.every((row) =>
+      isGeometryFamily(row.canonicalSpec.family),
+    )
     const byId = new Map(rows.map((row) => [row.id, row]))
     const questions = input.candidateIds.map((id, index) => {
       const candidate = byId.get(id.toLowerCase())
@@ -494,7 +535,7 @@ export function importApprovedMathCandidates(
       sections: [
         {
           title: input.title,
-          type: "math",
+          type: allGeometry ? "geometry" : "math",
           durationSeconds: input.durationSeconds,
           navigation: "free",
           allowAnswerChange: true,

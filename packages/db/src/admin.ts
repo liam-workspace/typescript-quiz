@@ -38,6 +38,8 @@ import {
   importTestDocument,
   importApprovedMathCandidates,
   InvalidMathCandidateImportError,
+  MathImportQuizExistsError,
+  blocksCanBeShown,
 } from "./repositories/test-import.repository.js"
 import {
   DraftNotFoundError,
@@ -183,6 +185,8 @@ export {
   importTestDocument,
   importApprovedMathCandidates,
   InvalidMathCandidateImportError,
+  MathImportQuizExistsError,
+  blocksCanBeShown,
   publishDraftVersion,
   collectViolations,
   validateDraft,
@@ -219,7 +223,10 @@ export {
 
 export { loadVersionDetail } from "./repositories/version-detail.repository.js"
 
-export { addQuestion, removeQuestion } from "./repositories/draft-questions.repository.js"
+export {
+  addQuestion,
+  removeQuestion,
+} from "./repositories/draft-questions.repository.js"
 
 export { reorderDraft } from "./repositories/draft-order.repository.js"
 

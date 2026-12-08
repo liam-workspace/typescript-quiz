@@ -95,6 +95,26 @@ describe("geometry verifier", () => {
     ).toContain("expression does not match the figure")
   })
 
+  it("requires the canonical expression shape even when the value agrees", () => {
+    const swapped = { kind: "multiply", left: int(5), right: int(8) }
+    const flat = int(40)
+    const regrouped = {
+      kind: "subtract",
+      left: int(180),
+      right: { kind: "add", left: int(50), right: int(60) },
+    }
+
+    expect(errorsOf({ ...rect(8, 5), expression: swapped })).toContain(
+      "expression does not match the figure",
+    )
+    expect(errorsOf({ ...rect(8, 5), expression: flat })).toContain(
+      "expression does not match the figure",
+    )
+    expect(errorsOf({ ...triangle(50, 60), expression: regrouped })).toContain(
+      "expression does not match the figure",
+    )
+  })
+
   it("requires a figure for the geometry families and refuses one elsewhere", () => {
     const { figure: _figure, ...withoutFigure } = rect(8, 5)
 

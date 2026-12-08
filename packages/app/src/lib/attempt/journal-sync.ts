@@ -1,5 +1,5 @@
 import type { AnswerQueue } from "../answerQueue.js"
-import { accessHold, holdReasonOf } from "../access-hold.js"
+import { holdReasonOf } from "../access-hold.js"
 import { ApiError, apiFetch } from "../api-client.js"
 import type { Scheduler } from "../flushController.js"
 import { classifyForRetry } from "../retryClassifier.js"
@@ -35,6 +35,7 @@ export type SyncOutcome =
   | { kind: "synced"; result: OfflineSyncResponse }
   | { kind: "offline" }
   | { kind: "terminal"; type: string }
+  | { kind: "held"; type: string }
 
 /** Runs `task` holding a lock named `name` (one holder at a time, across tabs). */
 export type LockRunner = <T>(name: string, task: () => Promise<T>) => Promise<T>
@@ -58,6 +59,11 @@ export interface JournalSyncDeps {
     answersAcked: number
   }) => void
   readonly status: SyncStatusStore
+  /**
+   * True while the account is on hold (`student_disabled`, `role_not_granted`).
+   * Nothing is sent meanwhile; `syncAll` after the hold is released sends it.
+   */
+  readonly isHeld?: () => boolean
   /** Defaults to Web Locks where available, so two tabs never sync one attempt at once. */
   readonly withLock?: LockRunner
 }
@@ -183,6 +189,7 @@ type Sent =
   | { kind: "ok"; response: OfflineSyncResponse; tries: number }
   | { kind: "offline" }
   | { kind: "terminal"; type: string }
+  | { kind: "held"; type: string }
   /** 413 for a request of several events: send fewer at a time. */
   | { kind: "too_large" }
 
@@ -277,18 +284,14 @@ export function createJournalSync(deps: JournalSyncDeps): JournalSync {
           return { kind: "too_large" }
         }
 
-        // The ACCOUNT is refused (paused or role-less), not the journal: keep
-        // everything pending, raise the hold as `apiFetch` does, and let the
-        // sync after the hold is lifted send it. Never a `syncError`.
-        const hold =
-          error instanceof ApiError
-            ? holdReasonOf(error.problem.status, error.problem)
-            : null
-
-        if (hold !== null) {
-          accessHold.hold(hold)
-
-          return { kind: "offline" }
+        // The ACCOUNT is refused, not the journal: keep everything, send it
+        // after the next sign-in. Never a syncError (that is permanent).
+        // `apiFetch` has already raised the access hold.
+        if (
+          error instanceof ApiError &&
+          holdReasonOf(error.problem.status, error.problem) !== null
+        ) {
+          return { kind: "held", type: error.problem.type }
         }
 
         if (error instanceof ApiError && isVerdict(error)) {
@@ -342,8 +345,8 @@ export function createJournalSync(deps: JournalSyncDeps): JournalSync {
 
       // Held: the account is refused, so nothing is asked of the server until
       // the hold is lifted (sign-in or "Try again" releases it, then syncs).
-      if (accessHold.get() !== null) {
-        return { kind: "offline" }
+      if (deps.isHeld?.() === true) {
+        return { kind: "held", type: "held" }
       }
 
       // eslint-disable-next-line no-await-in-loop
@@ -372,6 +375,17 @@ export function createJournalSync(deps: JournalSyncDeps): JournalSync {
 
       // eslint-disable-next-line no-await-in-loop
       const sent = await send(attemptId, events, maxTries)
+
+      if (sent.kind === "held") {
+        // The refused request was never processed: forget that it was "sent".
+        // eslint-disable-next-line no-await-in-loop
+        await deps.journal.update(attemptId, (st) => ({
+          ...st,
+          sentThrough: state.sentThrough,
+        }))
+
+        return sent
+      }
 
       if (sent.kind === "terminal") {
         // eslint-disable-next-line no-await-in-loop

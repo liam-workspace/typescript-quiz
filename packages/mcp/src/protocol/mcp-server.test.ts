@@ -278,7 +278,7 @@ describe("admin MCP server", () => {
     ["assign_quiz", { testId: UUID, learnerId: UUID }, 404, "learner_not_found"],
     ["set_quiz_visibility", { testId: UUID, visibility: "assigned" }, 404, "test_not_found"],
     ["unassign_quiz", { testId: UUID, learnerId: UUID }, 404, "assignment_not_found"],
-  ])("%s: a %i %s refusal reaches Claude as a problem", async (...[name, args, status, type]) => {
+  ])("%s: a refusal reaches Claude as a problem (%#)", async (...[name, args, status, type]) => {
     const problem = { type, title: "Refused." }
     const { client } = await connect(
       vi.fn(),

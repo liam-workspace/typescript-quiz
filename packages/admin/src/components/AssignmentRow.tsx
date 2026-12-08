@@ -12,6 +12,8 @@ export interface AssignmentRowProps {
   readonly chips?: ReactNode
   readonly dueDate: string | null
   readonly dueInputId: string
+  // The earliest date the input offers, if any.
+  readonly dueMin?: string
   // `null` when the date is cleared: never an empty string.
   readonly onDueChange: (value: string | null) => void
   readonly removeLabel: string
@@ -25,6 +27,7 @@ export function AssignmentRow({
   chips,
   dueDate,
   dueInputId,
+  dueMin,
   onDueChange,
   removeLabel,
   onRemove,
@@ -55,6 +58,7 @@ export function AssignmentRow({
             className="input"
             type="date"
             id={dueInputId}
+            min={dueMin}
             style={{ width: "auto" }}
             value={dueDate ?? ""}
             disabled={disabled}

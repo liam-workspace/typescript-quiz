@@ -6,7 +6,9 @@ import { Chip } from "../components/Chip.js"
 import { ConfirmDialog } from "../components/ConfirmDialog.js"
 import { EmptyState } from "../components/EmptyState.js"
 import { ErrorState } from "../components/ErrorState.js"
+import { LoadMore } from "../components/LoadMore.js"
 import { PageHead } from "../components/PageHead.js"
+import { SearchField } from "../components/SearchField.js"
 import { Sheet } from "../components/Sheet.js"
 import { levelLabel } from "../lib/assignment-state.js"
 import { localToday } from "../lib/day.js"
@@ -20,8 +22,9 @@ import {
 import { useOnline } from "../lib/network.js"
 import { problemOf } from "../lib/problem.js"
 import { showToast } from "../lib/toast.js"
+import { usePagedList } from "../lib/use-paged-list.js"
 import { useResource } from "../lib/use-resource.js"
-import type { AdminLearnerSummary } from "../lib/api-types.js"
+import type { AdminLearnerPage, AdminLearnerSummary } from "../lib/api-types.js"
 import { QuizTabs } from "./_shell.quizzes.$testId.js"
 
 const OFFLINE = "You're offline. Nothing was changed."
@@ -234,6 +237,7 @@ export function QuizAccessScreen({
               chips={a.learnerDisabled ? <Chip tone="warn">Paused</Chip> : null}
               dueDate={a.dueDate}
               dueInputId={`due-${a.learnerId}`}
+              dueMin={localToday()}
               disabled={busy}
               removeLabel={`Unassign ${a.learnerName}`}
               onRemove={() => {
@@ -293,8 +297,9 @@ export function QuizAccessScreen({
           onClose={() => {
             setAssigning(false)
           }}
+          failure={problem}
           onAssign={async (learners, due) => {
-            await write(
+            const ok = await write(
               // One at a time, so a failure stops the rest.
               () =>
                 learners.reduce(
@@ -304,7 +309,12 @@ export function QuizAccessScreen({
                 ),
               `Assigned ${plural(learners.length, "learner")}.`,
             )
-            setAssigning(false)
+
+            if (ok) {
+              setAssigning(false)
+            }
+
+            return ok
           }}
         />
       ) : null}
@@ -316,11 +326,13 @@ interface AssignLearnersProps {
   readonly api: LearnersApi
   readonly taken: ReadonlySet<string>
   readonly busy: boolean
+  // What the last write said when it failed; the sheet stays open to show it.
+  readonly failure: string
   readonly onClose: () => void
   readonly onAssign: (
     learners: AdminLearnerSummary[],
     due: string | null,
-  ) => Promise<void>
+  ) => Promise<boolean>
 }
 
 // Mounted only while open, so every opening starts with nothing picked.
@@ -328,17 +340,22 @@ function AssignLearners({
   api,
   taken,
   busy,
+  failure,
   onClose,
   onAssign,
 }: AssignLearnersProps): JSX.Element {
-  const { state, data, reload } = useResource(
-    () => api.list({ search: "", cursor: null }).then((page) => page.items),
-    "assign",
+  const [search, setSearch] = useState("")
+  // A slow answer to an earlier search is dropped by useResource.
+  const first = useResource(
+    () => api.list({ search, cursor: null }),
+    search,
   )
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  // Kept across searches, so a pick made under one search still counts.
+  const [picked, setPicked] = useState<ReadonlyMap<string, AdminLearnerSummary>>(
+    new Map(),
+  )
   const [due, setDue] = useState("")
   const [error, setError] = useState("")
-  const rows = (data ?? []).filter((l) => !taken.has(l.id))
 
   return (
     <Sheet
@@ -350,33 +367,34 @@ function AssignLearners({
       }}
       title="Assign learners"
     >
-      {state === "loading" ? <p aria-busy="true">Loading…</p> : null}
-      {state === "error" || state === "missing" ? (
-        <ErrorState noun="the learners" offline={false} onRetry={reload} />
+      <SearchField
+        key={search}
+        id="assign-search"
+        label="Search name or email"
+        value={search}
+        onSearch={setSearch}
+      />
+      {first.state === "loading" ? <p aria-busy="true">Loading…</p> : null}
+      {first.state === "error" || first.state === "missing" ? (
+        <ErrorState noun="the learners" offline={false} onRetry={first.reload} />
       ) : null}
-      {state === "ready" && rows.length === 0 ? (
-        <p>Every learner is already assigned.</p>
-      ) : null}
-      {state === "ready" && rows.length > 0 ? (
-        <AssignPicker
-          legend="Choose learners"
-          rows={rows.map((l) => ({
-            id: l.id,
-            title: l.displayName,
-            sub: `${levelLabel(l.level)}${l.disabled ? " · paused" : ""}`,
-          }))}
+      {first.state === "ready" && first.data ? (
+        <Choices
+          key={search}
+          api={api}
+          search={search}
+          first={first.data}
+          taken={taken}
+          busy={busy}
           picked={picked}
           due={due}
-          min={localToday()}
-          error={error}
-          busy={busy}
-          submitLabel="Assign"
-          onToggle={(id) => {
+          error={error || failure}
+          onToggle={(learner) => {
             setPicked((current) => {
-              const next = new Set(current)
+              const next = new Map(current)
 
-              if (!next.delete(id)) {
-                next.add(id)
+              if (!next.delete(learner.id)) {
+                next.set(learner.id, learner)
               }
 
               return next
@@ -392,14 +410,100 @@ function AssignLearners({
             }
 
             setError("")
-            void onAssign(
-              rows.filter((l) => picked.has(l.id)),
-              due === "" ? null : due,
-            )
+            void onAssign([...picked.values()], due === "" ? null : due)
           }}
         />
       ) : null}
     </Sheet>
+  )
+}
+
+interface ChoicesProps {
+  readonly api: LearnersApi
+  readonly search: string
+  readonly first: AdminLearnerPage
+  readonly taken: ReadonlySet<string>
+  readonly busy: boolean
+  readonly picked: ReadonlyMap<string, AdminLearnerSummary>
+  readonly due: string
+  readonly error: string
+  readonly onToggle: (learner: AdminLearnerSummary) => void
+  readonly onDue: (value: string) => void
+  readonly onSubmit: () => void
+  readonly onCancel: () => void
+}
+
+// Remounted (by `key`) for every search, so each starts from its own first page.
+function Choices({
+  api,
+  search,
+  first,
+  taken,
+  busy,
+  picked,
+  due,
+  error,
+  onToggle,
+  onDue,
+  onSubmit,
+  onCancel,
+}: ChoicesProps): JSX.Element {
+  const list = usePagedList(first, (cursor) => api.list({ search, cursor }))
+  const rows = list.items.filter((l) => !taken.has(l.id))
+  const more = (
+    <LoadMore
+      noun="learners"
+      hasMore={list.hasMore}
+      loading={list.loading}
+      failed={list.failed}
+      onLoadMore={list.loadMore}
+    />
+  )
+
+  if (rows.length === 0) {
+    // "Everyone is assigned" is only true once there is nothing left to read.
+    return (
+      <>
+        {list.hasMore ? null : (
+          <p>
+            {search.trim() === ""
+              ? "Every learner is already assigned."
+              : "No unassigned learner matches."}
+          </p>
+        )}
+        {more}
+      </>
+    )
+  }
+
+  return (
+    <>
+      <AssignPicker
+        legend="Choose learners"
+        rows={rows.map((l) => ({
+          id: l.id,
+          title: l.displayName,
+          sub: `${levelLabel(l.level)}${l.disabled ? " · paused" : ""}`,
+        }))}
+        picked={new Set(picked.keys())}
+        due={due}
+        min={localToday()}
+        error={error}
+        busy={busy}
+        submitLabel="Assign"
+        onToggle={(id) => {
+          const learner = rows.find((l) => l.id === id)
+
+          if (learner) {
+            onToggle(learner)
+          }
+        }}
+        onDue={onDue}
+        onCancel={onCancel}
+        onSubmit={onSubmit}
+      />
+      {more}
+    </>
   )
 }
 

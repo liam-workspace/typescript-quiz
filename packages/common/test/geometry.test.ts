@@ -6,6 +6,7 @@ import {
   type Figure,
   type GeometryFigure,
   geometryAnswer,
+  geometryFigure,
   geometryPromptErrors,
   isGeometryFamily,
   verifyMathProblem,
@@ -152,6 +153,39 @@ describe("geometry verifier", () => {
 })
 
 describe("geometry helpers", () => {
+  it.each([
+    ["zero width", "rectangle_area", { kind: "rect", w: 0, h: 5 }],
+    ["negative height", "rectangle_area", { kind: "rect", w: 8, h: -5 }],
+    ["fractional width", "rectangle_area", { kind: "rect", w: 2.5, h: 4 }],
+    ["zero angle", "triangle_third_angle", { kind: "triangle", a: 0, b: 60 }],
+    [
+      "fractional angle",
+      "triangle_third_angle",
+      { kind: "triangle", a: 50.5, b: 60 },
+    ],
+  ] as const)("refuses a figure with a %s", (_label, family, figure) => {
+    expect(() => geometryFigure(family, figure)).toThrow(
+      "whole numbers above zero",
+    )
+  })
+
+  it("refuses angles that reach 180 and accepts 179", () => {
+    const sum = (a: number, b: number) =>
+      geometryFigure("triangle_third_angle", { kind: "triangle", a, b })
+
+    expect(() => sum(90, 90)).toThrow("less than 180")
+    expect(() => sum(100, 81)).toThrow("less than 180")
+    expect(sum(90, 89)).toEqual({ kind: "triangle", a: 90, b: 89 })
+  })
+
+  it("refuses a missing, null or array figure", () => {
+    for (const figure of [undefined, null, [], "rect", 3]) {
+      expect(() => geometryFigure("rectangle_area", figure)).toThrow(
+        "a figure is required",
+      )
+    }
+  })
+
   it("answers from the figure", () => {
     expect(geometryAnswer("rectangle_area", { kind: "rect", w: 9, h: 4 })).toBe(
       36,

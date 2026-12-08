@@ -1,14 +1,14 @@
 import { Link, createFileRoute, useRouter } from "@tanstack/react-router"
-import { useEffect, type JSX } from "react"
+import { useCallback, type JSX } from "react"
 import { z } from "zod"
 import { MathEmpty, MathFrame } from "../components/MathFrame.js"
 import { MathRequestList } from "../components/MathRequestList.js"
 import { listMathGenerationRequests } from "../lib/math-candidates-api.js"
 import { hasPending } from "../lib/math-patterns.js"
+import { usePoll } from "../lib/use-poll.js"
 import type { MathRequestPage } from "../lib/math-types.js"
 
 const searchSchema = z.object({ cursor: z.uuid().optional().catch(undefined) })
-const REFRESH_MS = 3000
 const day = new Intl.DateTimeFormat("en", { day: "numeric", month: "short" })
 const dayOf = (iso: string) => day.format(new Date(iso))
 
@@ -19,22 +19,10 @@ export function RequestsScreen({
 }: {
   readonly page: MathRequestPage
   readonly cursor: string | undefined
-  readonly refresh: () => void
+  readonly refresh: () => unknown
 }): JSX.Element {
-  const pending = hasPending(page.items)
-
   // A generating request finishes within seconds; poll until none is pending.
-  useEffect(() => {
-    if (!pending) {
-      return undefined
-    }
-
-    const timer = setInterval(refresh, REFRESH_MS)
-
-    return () => {
-      clearInterval(timer)
-    }
-  }, [pending, refresh])
+  const { gaveUp, restart } = usePoll(hasPending(page.items), refresh)
 
   return (
     <MathFrame tab="requests">
@@ -46,6 +34,21 @@ export function RequestsScreen({
           text="Ask for a first set of questions."
         />
       )}
+      {gaveUp ? (
+        <div className="notice" role="status">
+          <p>Still working. Refresh to check again.</p>
+          <button
+            className="btn sec"
+            type="button"
+            onClick={() => {
+              void refresh()
+              restart()
+            }}
+          >
+            Refresh
+          </button>
+        </div>
+      ) : null}
       <div className="actions">
         {cursor ? (
           <Link className="btn sec" to="/candidates" search={{}}>
@@ -78,12 +81,7 @@ function RequestsRoute() {
   const page = Route.useLoaderData()
   const { cursor } = Route.useSearch()
   const router = useRouter()
+  const refresh = useCallback(() => router.invalidate(), [router])
 
-  return (
-    <RequestsScreen
-      page={page}
-      cursor={cursor}
-      refresh={() => void router.invalidate()}
-    />
-  )
+  return <RequestsScreen page={page} cursor={cursor} refresh={refresh} />
 }

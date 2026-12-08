@@ -173,7 +173,7 @@ describe("RequestsScreen", () => {
     ).toBeInTheDocument()
   })
 
-  it("refreshes every three seconds while a request is generating, and stops when none is", () => {
+  it("refreshes with a growing pause while a request is generating, and stops when none is", () => {
     vi.useFakeTimers()
     const refresh = vi.fn()
     const view = renderWithRouter(
@@ -191,9 +191,9 @@ describe("RequestsScreen", () => {
     )
 
     act(() => {
-      vi.advanceTimersByTime(6100)
+      vi.advanceTimersByTime(3100)
     })
-    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(refresh).toHaveBeenCalledTimes(1)
     view.unmount()
     refresh.mockClear()
     renderWithRouter(
@@ -208,5 +208,40 @@ describe("RequestsScreen", () => {
       vi.advanceTimersByTime(10_000)
     })
     expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it("says it is still working after ten minutes and refreshes again on request", async () => {
+    vi.useFakeTimers()
+    const refresh = vi.fn(() => Promise.resolve())
+
+    renderWithRouter(
+      <RequestsScreen
+        page={{
+          items: [
+            request({ status: "queued", validCount: 0, candidateCount: 0 }),
+          ],
+          nextCursor: null,
+        }}
+        cursor={undefined}
+        refresh={refresh}
+      />,
+      "/candidates",
+    )
+    await act(() => vi.advanceTimersByTimeAsync(11 * 60_000))
+
+    expect(
+      screen.getByText("Still working. Refresh to check again."),
+    ).toBeInTheDocument()
+    const calls = refresh.mock.calls.length
+
+    await act(() => {
+      screen.getByRole("button", { name: "Refresh" }).click()
+
+      return Promise.resolve()
+    })
+    expect(refresh).toHaveBeenCalledTimes(calls + 1)
+    expect(
+      screen.queryByText("Still working. Refresh to check again."),
+    ).toBeNull()
   })
 })

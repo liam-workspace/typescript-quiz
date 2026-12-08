@@ -8,8 +8,8 @@ const PATH_METADATA = "path"
 const METHOD_METADATA = "method"
 const VERBS = ["get", "post", "put", "delete", "patch"]
 // The controllers this phase added or changed. Older admin routes are covered by their own plans.
-const OWNED = new Set(["AdminController", "AdminLearnersController", "AdminAssignmentsController", "DraftsController", "AdminMediaController", "MediaUploadController"])
-const CHECKED_PREFIXES = ["/admin/learners", "/admin/drafts", "/admin/tests", "/admin/media", "/admin/versions", "/media-uploads"]
+const OWNED = new Set(["AdminController", "AdminLearnersController", "AdminAssignmentsController", "DraftsController", "AdminMediaController", "MediaUploadController", "MathGenerationController"])
+const CHECKED_PREFIXES = ["/admin/learners", "/admin/drafts", "/admin/tests", "/admin/media", "/admin/math", "/admin/versions", "/media-uploads"]
 
 const spec = readFileSync(new URL("../../../docs/api/openapi.yaml", import.meta.url), "utf8")
 

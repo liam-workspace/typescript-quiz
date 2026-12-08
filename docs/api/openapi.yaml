@@ -1378,7 +1378,7 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         "200":
-          description: List math generation requests.
+          description: List math generation requests. Each item carries candidateCount, validCount and inReviewCount.
           content:
             application/json:
               schema:
@@ -1422,6 +1422,54 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+  /admin/math/candidates:
+    get:
+      tags: [Admin]
+      operationId: listMathCandidatesAcrossRequests
+      summary: List candidates across requests
+      description: in_review lists oldest first; every other filter lists newest first.
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [draft, in_review, approved, rejected, regeneration_requested]
+        - name: requestId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: unimported
+          in: query
+          description: true keeps only candidates not yet in a draft quiz.
+          schema: { type: boolean }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - name: cursor
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: List candidates across requests.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/MathCandidate" }
+                  nextCursor: { type: [string, "null"] }
+        "400":
+          description: Invalid status, request ID, pagination or query key (invalid_math_request).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
   /admin/math/candidates/{id}:
     get:
       tags: [Admin]
@@ -1461,7 +1509,8 @@ paths:
     patch:
       tags: [Admin]
       operationId: reviewMathCandidate
-      summary: Approve or reject a math candidate
+      summary: Approve, reject or ask again for a math candidate
+      description: "regeneration_requested rejects nothing yet: the candidate leaves the review queue and one replacement is queued (a different problem). Needs status in_review."
       parameters:
         - name: id
           in: path
@@ -1477,12 +1526,12 @@ paths:
               properties:
                 decision:
                   type: string
-                  enum: [approved, rejected]
+                  enum: [approved, rejected, regeneration_requested]
                 reason: { type: string, minLength: 1, maxLength: 2000 }
               additionalProperties: false
       responses:
         "200":
-          description: Approve or reject a math candidate.
+          description: Approve, reject or ask again for a math candidate.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MathCandidateDetail" }
@@ -1520,16 +1569,21 @@ paths:
                   type: array
                   items: { type: string, format: uuid }
                   minItems: 1
+                  maxItems: 100
                   uniqueItems: true
-                title: { type: string, minLength: 1 }
-                slug: { type: string, minLength: 1 }
+                title: { type: string, minLength: 1, maxLength: 200 }
+                slug:
+                  type: string
+                  minLength: 1
+                  maxLength: 80
+                  pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
                 durationSeconds:
-                  { type: integer, minimum: 1, maximum: 2147483647 }
+                  { type: integer, minimum: 1, maximum: 86400 }
                 level: { $ref: "#/components/schemas/StudentLevel" }
               additionalProperties: false
       responses:
         "201":
-          description: Import approved candidates into a draft test.
+          description: Import approved candidates into a draft test. All geometry candidates open a geometry section, otherwise a math section; each geometry question keeps its figure.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ImportResult" }
@@ -1541,7 +1595,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/AdminOnly" }
         "409":
-          description: Missing, ineligible, changed or already imported candidates (invalid_candidate_selection).
+          description: Missing, ineligible, changed or already imported candidates (invalid_candidate_selection), or a quiz with this slug already exists (quiz_exists).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -2869,7 +2923,13 @@ components:
       properties:
         templateCode:
           type: string
-          enum: [fraction-addition-v1, percentage-of-quantity-v1]
+          enum:
+            [
+              fraction-addition-v1,
+              percentage-of-quantity-v1,
+              rectangle-area-v1,
+              triangle-third-angle-v1,
+            ]
         count: { type: integer, minimum: 1, maximum: 20 }
         curriculumBrief:
           type: object
@@ -2901,6 +2961,9 @@ components:
           parameters,
           createdAt,
           status,
+          candidateCount,
+          validCount,
+          inReviewCount,
         ]
       properties:
         id: { type: string, format: uuid }
@@ -2916,6 +2979,9 @@ components:
         status:
           type: string
           enum: [queued, processing, completed]
+        candidateCount: { type: integer, minimum: 0 }
+        validCount: { type: integer, minimum: 0 }
+        inReviewCount: { type: integer, minimum: 0 }
     MathCandidate:
       type: object
       required:
@@ -2933,6 +2999,8 @@ components:
           reviewedAt,
           testVersionId,
           createdAt,
+          family,
+          figure,
         ]
       properties:
         id: { type: string, format: uuid }
@@ -2989,6 +3057,11 @@ components:
           type: [string, "null"]
           format: uuid
         createdAt: { type: string, format: date-time }
+        family: { type: [string, "null"] }
+        figure:
+          anyOf:
+            - { $ref: "#/components/schemas/MathFigure" }
+            - { type: "null" }
     MathAnswer:
       type: object
       required: [kind, numerator, denominator]
@@ -2998,6 +3071,29 @@ components:
           enum: [integer, rational]
         numerator: { type: integer }
         denominator: { type: integer }
+    MathFigure:
+      oneOf:
+        - type: object
+          required: [kind, w, h]
+          properties:
+            kind: { const: rect }
+            w: { type: integer, minimum: 1 }
+            h: { type: integer, minimum: 1 }
+          additionalProperties: false
+        - type: object
+          required: [kind, a, b]
+          properties:
+            kind: { const: triangle }
+            a: { type: integer, minimum: 1 }
+            b: { type: integer, minimum: 1 }
+          additionalProperties: false
+    MathCandidateCheck:
+      type: object
+      required: [id, label, passed]
+      properties:
+        id: { type: string, enum: [answer, choices, wording, formulas, figure] }
+        label: { type: string }
+        passed: { type: boolean }
     MathExpression:
       oneOf:
         - type: object
@@ -3031,13 +3127,21 @@ components:
         family:
           type: string
           enum:
-            [fraction_addition, percentage_of_quantity, ratio, linear_equation]
+            [
+              fraction_addition,
+              percentage_of_quantity,
+              ratio,
+              linear_equation,
+              rectangle_area,
+              triangle_third_angle,
+            ]
         seed: { type: string }
         variables:
           type: object
           additionalProperties: { type: integer }
         expression: { $ref: "#/components/schemas/MathExpression" }
         answer: { $ref: "#/components/schemas/MathAnswer" }
+        figure: { $ref: "#/components/schemas/MathFigure" }
         constraints:
           type: object
           required: [min, max, nonNegative]
@@ -3057,8 +3161,11 @@ components:
       allOf:
         - { $ref: "#/components/schemas/MathCandidate" }
         - type: object
-          required: [canonicalSpec, provenance]
+          required: [canonicalSpec, provenance, checks]
           properties:
+            checks:
+              type: array
+              items: { $ref: "#/components/schemas/MathCandidateCheck" }
             canonicalSpec:
               anyOf:
                 - { $ref: "#/components/schemas/MathProblemSpec" }

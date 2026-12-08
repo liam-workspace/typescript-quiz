@@ -10,6 +10,12 @@ export interface CapturedRequest extends IncomingMessage {
   body?: unknown
   rawBody?: Buffer
   rawBodyByteCount?: number
+  /**
+   * Set instead of failing the request: a guard has not run yet, and a
+   * refused caller must not leave a failed_write row. BodyFaultInterceptor
+   * throws it once the guards have passed.
+   */
+  bodyFault?: PayloadTooLargeSignal | UnparseableBodySignal
 }
 
 /**
@@ -86,6 +92,19 @@ export function createRawBodyJsonMiddleware(
 
     const chunks: Buffer[] = []
     let total = 0
+    // The first next() wins: a client abort after a fault has
+    // been parked would otherwise call it again while the guards still run.
+    // The error listener stays attached so a late 'error' is never unhandled.
+    let settled = false
+
+    const finish = (err?: unknown): void => {
+      if (settled) {
+        return
+      }
+
+      settled = true
+      next(err)
+    }
 
     const onData = (chunk: Buffer): void => {
       total += chunk.length
@@ -117,7 +136,8 @@ export function createRawBodyJsonMiddleware(
         // never fully drained).
         req.off("data", onData)
         req.off("end", onEnd)
-        next(new PayloadTooLargeSignal())
+        req.bodyFault = new PayloadTooLargeSignal()
+        finish()
 
         return
       }
@@ -132,21 +152,23 @@ export function createRawBodyJsonMiddleware(
 
       if (raw.length === 0) {
         req.body = {}
-        next()
+        finish()
 
         return
       }
 
       try {
         req.body = JSON.parse(raw.toString("utf8")) as unknown
-        next()
+        finish()
       } catch {
-        next(new UnparseableBodySignal())
+        req.body = {}
+        req.bodyFault = new UnparseableBodySignal()
+        finish()
       }
     }
 
     req.on("data", onData)
     req.on("end", onEnd)
-    req.on("error", next)
+    req.on("error", finish)
   }
 }

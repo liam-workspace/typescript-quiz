@@ -1,10 +1,14 @@
 import {
   Body,
+  type CanActivate,
   Controller,
+  type ExecutionContext,
+  Injectable,
   Module,
   Post,
   type INestApplication,
 } from "@nestjs/common"
+import { APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core"
 import { Test } from "@nestjs/testing"
 import { AllExceptionsFilter } from "@liam-workspace/node-nest-common"
 import { z } from "zod"
@@ -12,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest"
 import { createFixedClock } from "@pp/common"
 import { createRawBodyJsonMiddleware } from "../src/http/raw-body-json.middleware.js"
 import { FailedWriteCaptureFilter } from "../src/durability/failed-write-capture.filter.js"
+import { BodyFaultInterceptor } from "../src/http/body-fault.interceptor.js"
 import { ZodBodyValidationPipe } from "../src/validation/zod-body-validation.pipe.js"
 import { REQUEST_POOL, CLOCK } from "../src/database/tokens.js"
 import { DatabaseModule } from "../src/database/database.module.js"
@@ -28,6 +33,19 @@ class ProbeDto implements z.infer<typeof ProbeSchema> {
   declare clientInstanceId: string
 }
 
+// Stands in for JwksGuard: the filter stores a row only for a caller a guard
+// has identified.
+@Injectable()
+class IdentifyingGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    context.switchToHttp().getRequest<{ claims?: unknown }>().claims = {
+      sub: "probe",
+    }
+
+    return true
+  }
+}
+
 @Controller("probe")
 class ProbeController {
   @Post()
@@ -36,7 +54,13 @@ class ProbeController {
   }
 }
 
-@Module({ controllers: [ProbeController] })
+@Module({
+  controllers: [ProbeController],
+  providers: [
+    { provide: APP_GUARD, useClass: IdentifyingGuard },
+    { provide: APP_INTERCEPTOR, useClass: BodyFaultInterceptor },
+  ],
+})
 class ProbeModule {}
 
 describe("FailedWriteCaptureFilter + ZodBodyValidationPipe", () => {

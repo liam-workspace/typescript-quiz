@@ -30,6 +30,10 @@ interface CapturableRequest extends CapturedRequest {
   method?: string
   originalUrl?: string
   url?: string
+  /** Set by JwksGuard once the bearer token verified. */
+  claims?: unknown
+  /** Set by UploadTicketGuard once the one-time ticket was admitted. */
+  uploadTicket?: unknown
 }
 
 /**
@@ -130,19 +134,28 @@ export class FailedWriteCaptureFilter implements ExceptionFilter {
 
     const reason = reasonFor(exception)
 
-    const captured = await insertFailedWrite(this.pool, {
-      attemptId: typeof req.params?.id === "string" ? req.params.id : null,
-      route: `${req.method ?? ""} ${req.originalUrl ?? req.url ?? ""}`,
-      reason,
-      rawBody,
-      byteSize: req.rawBodyByteCount ?? null,
-      clientVersion:
-        typeof req.headers["x-client-version"] === "string"
-          ? req.headers["x-client-version"]
-          : null,
-      clientInstanceId: null,
-      now: this.clock.now(),
-    })
+    // Fail closed: a row is stored only for a caller a guard has identified
+    // (verified token or admitted upload ticket). A public route, or any
+    // route reached without a guard, still answers 400/413 but writes nothing
+    // and offers no `capturedAs`, so an anonymous client cannot fill the table.
+    const identified =
+      req.claims !== undefined || req.uploadTicket !== undefined
+
+    const captured = identified
+      ? await insertFailedWrite(this.pool, {
+          attemptId: typeof req.params?.id === "string" ? req.params.id : null,
+          route: `${req.method ?? ""} ${req.originalUrl ?? req.url ?? ""}`,
+          reason,
+          rawBody,
+          byteSize: req.rawBodyByteCount ?? null,
+          clientVersion:
+            typeof req.headers["x-client-version"] === "string"
+              ? req.headers["x-client-version"]
+              : null,
+          clientInstanceId: null,
+          now: this.clock.now(),
+        })
+      : null
 
     const status = isOversized ? 413 : 400
 
@@ -156,7 +169,7 @@ export class FailedWriteCaptureFilter implements ExceptionFilter {
           : "The request body could not be applied",
         status,
         retryable: false,
-        capturedAs: captured.id,
+        ...(captured ? { capturedAs: captured.id } : {}),
       })
   }
 }

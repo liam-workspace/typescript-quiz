@@ -21,11 +21,13 @@ class ProbeController {
     body: unknown
     rawBody: string
     byteCount: number | undefined
+    fault: string | null
   } {
     return {
       body: req.body,
       rawBody: (req.rawBody ?? Buffer.alloc(0)).toString("utf8"),
       byteCount: req.rawBodyByteCount,
+      fault: req.bodyFault?.message ?? null,
     }
   }
 }
@@ -70,22 +72,22 @@ describe("raw-body JSON middleware", () => {
     expect(parsed.byteCount).toBe(Buffer.byteLength(body))
   })
 
-  it("captures raw bytes even when JSON parsing fails", async () => {
-    // Cannot use the probe's normal response path -- express never reaches
-    // the handler once next(err) fires. This is proven properly in Task 3's
-    // filter test, which reads the resulting failed_write row. Here we only
-    // prove the middleware ends the request rather than hanging, and that
-    // it does not silently succeed.
+  it("parks a fault instead of failing when JSON parsing fails", async () => {
+    // The fault is raised by BodyFaultInterceptor after the guards; see
+    // failed-write-preguard.e2e.test.ts for the end-to-end behaviour.
     const res = await fetch(`${url}/probe`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{not json",
     })
 
-    expect(res.status).not.toBe(201)
+    expect(res.status).toBe(201)
+    const parsed = (await res.json()) as { rawBody: string; fault: string }
+    expect(parsed.fault).toBe("unparseable_body")
+    expect(parsed.rawBody).toBe("{not json")
   })
 
-  it("stops accumulating once the body exceeds maxBytes and does not hang", async () => {
+  it("stops accumulating once the body exceeds maxBytes and parks a fault", async () => {
     const oversized = JSON.stringify({ a: "x".repeat(MAX_BYTES * 4) })
     const res = await fetch(`${url}/probe`, {
       method: "POST",
@@ -93,6 +95,14 @@ describe("raw-body JSON middleware", () => {
       body: oversized,
     })
 
-    expect(res.status).not.toBe(201)
+    expect(res.status).toBe(201)
+    const parsed = (await res.json()) as {
+      rawBody: string
+      byteCount: number
+      fault: string
+    }
+    expect(parsed.fault).toBe("payload_too_large")
+    expect(parsed.rawBody.length).toBeLessThanOrEqual(MAX_BYTES)
+    expect(parsed.byteCount).toBeGreaterThan(MAX_BYTES)
   })
 })

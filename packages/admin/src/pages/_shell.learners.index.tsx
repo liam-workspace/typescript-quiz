@@ -10,7 +10,7 @@ import { LoadingList } from "../components/LoadingList.js"
 import { PageHead } from "../components/PageHead.js"
 import { levelLabel } from "../lib/assignment-state.js"
 import { authConsoleUrl } from "../lib/auth-console.js"
-import { formatCalendarDay } from "../lib/day.js"
+import { formatCalendarDay, localToday } from "../lib/day.js"
 import { initialOf } from "../lib/format.js"
 import {
   learnersApi,
@@ -21,6 +21,15 @@ import { useOnline } from "../lib/network.js"
 import { showToast } from "../lib/toast.js"
 import { usePagedList } from "../lib/use-paged-list.js"
 import { useResource } from "../lib/use-resource.js"
+
+// A timestamp is an instant: show the day it falls on in the admin's own zone.
+function localDay(instant: string): string {
+  const at = new Date(instant)
+
+  return Number.isNaN(at.getTime())
+    ? "Unknown date"
+    : formatCalendarDay(localToday(at))
+}
 
 function copyAddress(url: string): void {
   void globalThis.navigator.clipboard.writeText(url).then(
@@ -88,7 +97,7 @@ function LearnerList({ api, search, first }: LearnerListProps): JSX.Element {
                 <span className="meta">{learner.attemptCount}</span>
                 <span className="meta">
                   {learner.lastAttemptAt
-                    ? formatCalendarDay(learner.lastAttemptAt)
+                    ? localDay(learner.lastAttemptAt)
                     : "None yet"}
                 </span>
               </span>

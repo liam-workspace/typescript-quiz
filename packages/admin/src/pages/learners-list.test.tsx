@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AdminLearnerPage, LearnersApi } from "../lib/learners-api.js"
 import type { AdminLearnerSummary } from "../lib/api-types.js"
+import { toastStore } from "../lib/toast.js"
 import { renderWithRouter } from "../test/renderWithRouter.js"
 import { LearnersScreen } from "./_shell.learners.index.js"
 
@@ -166,5 +167,70 @@ describe("LearnersScreen", () => {
     expect(
       screen.getByRole("link", { name: /sign-in console/i }),
     ).toHaveAttribute("href", expect.stringContaining("/admin/users/new"))
+  })
+
+  it("shows the last attempt on the admin's local day, not the UTC day", async () => {
+    const zone = process.env.TZ
+
+    process.env.TZ = "Asia/Ho_Chi_Minh"
+    try {
+      renderWithRouter(
+        <LearnersScreen
+          api={api(
+            vi
+              .fn()
+              .mockResolvedValue(
+                page([learner({ lastAttemptAt: "2026-11-25T20:30:00.000Z" })]),
+              ),
+          )}
+        />,
+      )
+      // 20:30 UTC on the 25th is 03:30 on the 26th in UTC+7.
+      expect(
+        await screen.findByRole("link", { name: /Mia Tran/ }),
+      ).toHaveTextContent("26 Nov 2026")
+    } finally {
+      if (zone === undefined) {
+        delete process.env.TZ
+      } else {
+        process.env.TZ = zone
+      }
+    }
+  })
+
+  it("copies the console address, and says so when copying fails", async () => {
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("denied"))
+
+    vi.stubGlobal("navigator", { clipboard: { writeText } })
+    try {
+      renderWithRouter(
+        <LearnersScreen
+          api={api(vi.fn().mockResolvedValue(page([learner()])))}
+        />,
+      )
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Invite" }),
+      )
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Copy address" }),
+      )
+      await waitFor(() => {
+        expect(toastStore.getSnapshot()?.message).toBe("Address copied.")
+      })
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining("/admin/users/new"),
+      )
+      await userEvent.click(screen.getByRole("button", { name: "Copy address" }))
+      await waitFor(() => {
+        expect(toastStore.getSnapshot()?.message).toBe(
+          "Could not copy. Select the address instead.",
+        )
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

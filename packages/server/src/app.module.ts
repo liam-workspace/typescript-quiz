@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common"
+import { APP_INTERCEPTOR } from "@nestjs/core"
 import { AdminModule } from "./admin/admin.module.js"
 import { AttemptsModule } from "./attempts/attempts.module.js"
 import { ResultsModule } from "./attempts/results.module.js"
@@ -10,6 +11,7 @@ import { MediaModule } from "./media/media.module.js"
 import { RemindersModule } from "./reminders/reminders.module.js"
 import { ResponsesModule } from "./responses/responses.module.js"
 import { SessionModule } from "./session/session.module.js"
+import { BodyFaultInterceptor } from "./http/body-fault.interceptor.js"
 
 @Module({
   imports: [
@@ -25,5 +27,6 @@ import { SessionModule } from "./session/session.module.js"
     ResponsesModule,
     SessionModule,
   ],
+  providers: [{ provide: APP_INTERCEPTOR, useClass: BodyFaultInterceptor }],
 })
 export class AppModule {}

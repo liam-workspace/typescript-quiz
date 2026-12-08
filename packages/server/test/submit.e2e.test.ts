@@ -361,9 +361,11 @@ describe("POST /api/attempts/:id/submit", () => {
 
   it("413s and captures an oversized submit body", async () => {
     const context = ready()
+    const { token } = await setup()
 
     const response = await request(context.app.http.getHttpServer() as App)
       .post(`/api/attempts/${randomUUID()}/submit`)
+      .set("Authorization", `Bearer ${token}`)
       .send({ clientInstanceId: "x".repeat(270_000) })
 
     expect(response.status).toBe(413)

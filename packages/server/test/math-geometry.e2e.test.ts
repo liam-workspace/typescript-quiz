@@ -136,6 +136,13 @@ describe("geometry generation, review and import", () => {
           [id],
         )
       ).rows
+    const decisionAudit = async (id: string) =>
+      (
+        await pool().query<Record<string, unknown>>(
+          "SELECT action, admin_subject, resource_type, resource_id, metadata FROM admin_audit_log WHERE action='math_candidate_reviewed' AND resource_id=$1",
+          [id],
+        )
+      ).rows
     const statusOf = async (id: string) =>
       (
         await pool().query<{ status: string }>(
@@ -162,6 +169,7 @@ describe("geometry generation, review and import", () => {
       expect(lost).toHaveLength(1)
       expect(JSON.stringify(lost[0].reason)).toContain("invalid_candidate_transition")
       expect(await replacementsOf(row.id)).toHaveLength(1)
+      expect(await decisionAudit(row.id)).toHaveLength(1)
       expect(await statusOf(row.id)).toBe("regeneration_requested")
     })
 
@@ -178,6 +186,16 @@ describe("geometry generation, review and import", () => {
       await expect(service().requestReplacement(row.id, undefined, actor)).rejects.toMatchObject({ status: 404 })
       expect(await statusOf(row.id)).toBe("in_review")
       expect(await replacementsOf(row.id)).toEqual([])
+      expect(await decisionAudit(row.id)).toEqual([])
+    })
+
+    it("rejects an invalid reason before touching the candidate", async () => {
+      const { row } = await oneCandidate()
+
+      for (const bad of ["", "x".repeat(2001), "bad\0", 7]) {
+        await expect(service().requestReplacement(row.id, bad, actor)).rejects.toMatchObject({ status: 400 })
+      }
+      expect(await statusOf(row.id)).toBe("in_review")
     })
 
     it("refuses a candidate that is not in review", async () => {
@@ -213,6 +231,15 @@ describe("geometry generation, review and import", () => {
       expect(replacement).toMatchObject({ status: "in_review", validation: { valid: true } })
       expect(replacement.contentHash).not.toBe(row.contentHash)
       expect(replacement.id).not.toBe(row.id)
+      expect(await decisionAudit(row.id)).toEqual([
+        {
+          action: "math_candidate_reviewed",
+          admin_subject: SUBJECT,
+          resource_type: "math_candidate",
+          resource_id: row.id,
+          metadata: { decision: "regeneration_requested", reason: "Too easy", clientId: "quiz-admin-web" },
+        },
+      ])
       const audit = await pool().query(
         "SELECT action, admin_subject, metadata FROM admin_audit_log WHERE resource_id=$1 ORDER BY created_at, id",
         [forced.id],

@@ -1,5 +1,9 @@
 import { createHash, randomUUID } from "node:crypto"
-import { withTransaction, type PgPool } from "@liam-workspace/node-postgres"
+import {
+  withTransaction,
+  type PgPool,
+  type PgQueryable,
+} from "@liam-workspace/node-postgres"
 import {
   Inject,
   Injectable,
@@ -88,10 +92,18 @@ const pageSchema = z.strictObject({
 const detailQuerySchema = z.strictObject({
   includeAudit: z.enum(["true", "false"]).optional(),
 })
+const reasonSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(2000)
+  .refine(databaseText)
+  .optional()
 const reviewSchema = z.strictObject({
   decision: z.enum(["approved", "rejected"]),
-  reason: z.string().trim().min(1).max(2000).refine(databaseText).optional(),
+  reason: reasonSchema,
 })
+type ReviewDecision = "approved" | "rejected" | "regeneration_requested"
 const wording = z
   .string()
   .trim()
@@ -494,6 +506,52 @@ export class MathGenerationService implements OnModuleInit, OnModuleDestroy {
     }
   }
   /**
+   * The one review transition: a conditional update from the allowed statuses
+   * inside the caller's transaction, then the decision's audit row. A caller
+   * that lost a race matches nothing and gets 409 (404 if the row is gone).
+   */
+  private async transition(
+    tx: PgQueryable,
+    id: string,
+    from: readonly string[],
+    to: ReviewDecision,
+    actor: AuditActor,
+    reason: string | undefined,
+  ) {
+    const claimed = await tx.query(
+      `UPDATE ai_generation_candidate SET status=$2, reviewer_subject=$3,
+        reviewed_at=now(), updated_at=now(), validator_reports=(
+          CASE WHEN validator_reports IS NULL THEN '{}'::jsonb
+               WHEN jsonb_typeof(validator_reports)='object' THEN validator_reports
+               ELSE jsonb_build_object('previousReports',validator_reports) END
+        ) || jsonb_build_object('reviewReason',$4::text)
+        WHERE id=$1 AND status = ANY($5::text[])`,
+      [id, to, actor.subject, reason ?? null, from],
+    )
+
+    if (!claimed.rowCount) {
+      const exists = await tx.query(
+        "SELECT 1 FROM ai_generation_candidate WHERE id=$1",
+        [id],
+      )
+
+      throw exists.rowCount
+        ? new ProblemException({
+            type: "invalid_candidate_transition",
+            status: 409,
+            title: "This candidate cannot make the requested review transition.",
+          })
+        : missing()
+    }
+
+    await insertAdminAudit(tx, actor, {
+      action: "math_candidate_reviewed",
+      resourceType: "math_candidate",
+      resourceId: id,
+      metadata: { decision: to, ...(reason === undefined ? {} : { reason }) },
+    })
+  }
+  /**
    * "Ask again": the candidate leaves review and one replacement is queued.
    * The conditional update is what makes a double click or two admins safe:
    * the second caller waits on the row, re-reads a status that is no longer
@@ -501,50 +559,23 @@ export class MathGenerationService implements OnModuleInit, OnModuleDestroy {
    */
   async requestReplacement(
     id: string,
-    reason: string | undefined,
+    rawReason: unknown,
     actor: AuditActor,
   ) {
     if (!z.uuid().safeParse(id).success) {
       throw missing()
     }
 
+    const reason = parse(reasonSchema, rawReason)
     const request = await withTransaction(this.pool, async (tx) => {
-      const claimed = await tx.query(
-        `UPDATE ai_generation_candidate SET status='regeneration_requested', reviewer_subject=$2,
-          reviewed_at=now(), updated_at=now(), validator_reports=(
-            CASE WHEN validator_reports IS NULL THEN '{}'::jsonb
-                 WHEN jsonb_typeof(validator_reports)='object' THEN validator_reports
-                 ELSE jsonb_build_object('previousReports',validator_reports) END
-          ) || jsonb_build_object('reviewReason',$3::text)
-          WHERE id=$1 AND status='in_review'`,
-        [id, actor.subject, reason ?? null],
+      await this.transition(
+        tx,
+        id,
+        ["in_review"],
+        "regeneration_requested",
+        actor,
+        reason,
       )
-
-      if (!claimed.rowCount) {
-        const exists = await tx.query(
-          "SELECT 1 FROM ai_generation_candidate WHERE id=$1",
-          [id],
-        )
-
-        throw exists.rowCount
-          ? new ProblemException({
-              type: "invalid_candidate_transition",
-              status: 409,
-              title:
-                "This candidate cannot make the requested review transition.",
-            })
-          : missing()
-      }
-
-      await insertAdminAudit(tx, actor, {
-        action: "math_candidate_reviewed",
-        resourceType: "math_candidate",
-        resourceId: id,
-        metadata: {
-          decision: "regeneration_requested",
-          ...(reason === undefined ? {} : { reason }),
-        },
-      })
       const replacement = await createReplacementGenerationRequest(tx, id)
 
       if (!replacement) {
@@ -652,22 +683,14 @@ export class MathGenerationService implements OnModuleInit, OnModuleDestroy {
         })
       }
 
-      await tx.query(
-        `UPDATE ai_generation_candidate SET status=$2, reviewer_subject=$3,
-          reviewed_at=now(), updated_at=now(), validator_reports=(
-            CASE WHEN validator_reports IS NULL THEN '{}'::jsonb
-                 WHEN jsonb_typeof(validator_reports)='object' THEN validator_reports
-                 ELSE jsonb_build_object('previousReports',validator_reports) END
-          ) || jsonb_build_object('reviewReason',$4::text)
-          WHERE id=$1`,
-        [id, decision.decision, actor.subject, decision.reason ?? null],
+      await this.transition(
+        tx,
+        id,
+        [candidate.status],
+        decision.decision,
+        actor,
+        decision.reason,
       )
-      await insertAdminAudit(tx, actor, {
-        action: "math_candidate_reviewed",
-        resourceType: "math_candidate",
-        resourceId: id,
-        metadata: decision,
-      })
       const updated = await loadCandidateDetail(tx, id)
 
       if (!updated) {

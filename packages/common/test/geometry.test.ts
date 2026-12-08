@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest"
 import {
   GEOMETRY_CONSTRAINTS,
-  isSafeInlineSvg,
-  renderFigure,
   type Figure,
   type GeometryFigure,
   geometryAnswer,
+  escapeText,
+  figureHtml,
+  figureSchema,
   geometryFigure,
   geometryPromptErrors,
   isGeometryFamily,
@@ -265,24 +266,43 @@ describe("geometry figures and the shared figure model", () => {
     expect(shared).toHaveLength(2)
   })
 
-  // The renderer adds `class` and `aria-label`, which the import guard's
-  // allowlist does not know (that guard is not on the render path, ruling C3).
-  // Every other tag, attribute and value must pass the fail-closed tokenizer.
-  it.each([
+  const figures = [
     ["rectangle_area", { kind: "rect", w: 8, h: 5 }],
     ["triangle_third_angle", { kind: "triangle", a: 50, b: 60 }],
-  ] as const)(
-    "draws a %s figure whose remaining markup passes the SVG guard",
-    (_family, figure) => {
-      const rendered = renderFigure(figure)
-      const stripped = (rendered?.svg ?? "")
-        .replace(/ class="[^"]*"/gu, "")
-        .replace(/ aria-label="[^"]*"/gu, "")
+  ] as const
 
-      expect(rendered).not.toBeNull()
-      expect(stripped).not.toContain("class=")
-      expect(isSafeInlineSvg(stripped)).toBe(true)
-      expect(isSafeInlineSvg(`${stripped}<script>`)).toBe(false)
+  // FigureView draws through figureHtml, which re-validates with figureSchema
+  // and rebuilds the picture from numbers (ruling C3).
+  it.each(figures)(
+    "makes a %s figure the figure validator accepts",
+    (family, figure) => {
+      const checked = geometryFigure(family, figure)
+
+      expect(figureSchema.safeParse(checked).success).toBe(true)
+      expect(figureHtml(checked)).toContain("<svg")
     },
   )
+
+  it("escapes markup characters in figure text", () => {
+    expect(escapeText(`<b a="1">&`)).toBe("&lt;b a=&quot;1&quot;&gt;&amp;")
+
+    const html = figureHtml({ kind: "rect", w: 8, h: 5 }) ?? ""
+    const label = /aria-label="([^"]*)"/u.exec(html)?.[1] ?? ""
+
+    expect(label).not.toMatch(/[<>&](?!(?:amp|lt|gt|quot|#39);)/u)
+    expect(
+      figureHtml({ kind: "rect", w: 8, h: 5, label: "<script>" }),
+    ).toBeNull()
+  })
+
+  it.each([NaN, Infinity, -Infinity, 1e21])("rejects the size %s", (n) => {
+    expect(() =>
+      geometryFigure("rectangle_area", { kind: "rect", w: n, h: 5 }),
+    ).toThrow("whole numbers above zero")
+    expect(figureHtml({ kind: "rect", w: n, h: 5 })).toBeNull()
+  })
+
+  it("leaves a figure past the drawable range to the figure validator", () => {
+    expect(figureHtml({ kind: "rect", w: 100_001, h: 5 })).toBeNull()
+  })
 })

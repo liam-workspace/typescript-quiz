@@ -1376,6 +1376,8 @@ describe("admin routes", () => {
         email: "admin-learner-a@example.com",
         attemptCount: 1,
         lastAttemptAt: first.items[0].lastAttemptAt,
+        level: null,
+        disabled: false,
       },
     ])
     expect(first.items[0].lastAttemptAt).toEqual(expect.any(String))
@@ -1393,6 +1395,8 @@ describe("admin routes", () => {
           email: "admin-learner-b@example.com",
           attemptCount: 0,
           lastAttemptAt: null,
+          level: null,
+          disabled: false,
         },
       ],
       nextCursor: null,

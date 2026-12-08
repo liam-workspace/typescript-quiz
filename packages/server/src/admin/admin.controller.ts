@@ -155,6 +155,7 @@ export class AdminController {
   }
 
   @Post("math/imports")
+  @Header("Cache-Control", "no-store")
   importApprovedMathCandidates(
     @Body() body: unknown,
     @Req() request: AdminRequest,

@@ -6,6 +6,7 @@ import {
   adminTestFilterSchema,
   draftQuestionPatchSchema,
   publishSchema,
+  slugSchema,
   testDocumentSchema,
   type AdminAttemptDetail,
   type AdminLearnerPage,
@@ -29,6 +30,7 @@ import {
   insertAdminAudit,
   importApprovedMathCandidates,
   InvalidMathCandidateImportError,
+  MathImportQuizExistsError,
   listAdminLearners,
   listAdminQuestions,
   listAdminResults,
@@ -67,13 +69,14 @@ const mathImportSchema = z.strictObject({
   candidateIds: z
     .array(z.uuid())
     .min(1)
+    .max(100)
     .refine(
       (ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length,
       "Select each candidate only once",
     ),
-  title: mathImportText,
-  slug: mathImportText,
-  durationSeconds: testDocumentSchema.shape.durationSeconds.max(2147483647),
+  title: mathImportText.max(200),
+  slug: slugSchema,
+  durationSeconds: testDocumentSchema.shape.durationSeconds.max(86_400),
   level: testDocumentSchema.shape.level,
 })
 
@@ -399,6 +402,14 @@ export class AdminService {
 
       return { ...result, revision: 1 }
     } catch (error) {
+      if (error instanceof MathImportQuizExistsError) {
+        throw new ProblemException({
+          type: "quiz_exists",
+          title: error.message,
+          status: HttpStatus.CONFLICT,
+        })
+      }
+
       if (error instanceof InvalidMathCandidateImportError) {
         throw new ProblemException({
           type: "invalid_candidate_selection",

@@ -249,4 +249,296 @@ describe("geometry generation, review and import", () => {
       ])
     })
   })
+
+  function review(id: string, decision: string, reason?: string) {
+    return request(server()).patch(`${base}/candidates/${id}/review`).set("Authorization", admin).send({ decision, reason })
+  }
+  const detail = (id: string) => request(server()).get(`${base}/candidates/${id}`).set("Authorization", admin)
+  const list = (query: Record<string, string | undefined>) =>
+    request(server()).get(`${base}/candidates`).query(query).set("Authorization", admin)
+  interface Check {
+    id: string
+    label: string
+    passed: boolean
+  }
+  type Checked = CandidateDetail & { checks: Check[] }
+  interface Page {
+    items: CandidateDetail[]
+    nextCursor: string | null
+  }
+  const asPage = (res: { body: unknown }) => res.body as Page
+  const asChecked = (res: { body: unknown }) => res.body as Checked
+  const failedIds = (checks: Check[]) => checks.filter((c) => !c.passed).map((c) => c.id)
+  const count = async (sql: string, params: unknown[] = []) =>
+    (await pool().query<{ n: number }>(sql, params)).rows[0].n
+  const unknownId = "00000000-0000-4000-8000-000000000000"
+
+  it("guards the candidate list and the review route", async () => {
+    const learner = `Bearer ${await ready().mint({ sub: "geo-learner", email: "l@example.org" })}`
+
+    await request(server()).get(`${base}/candidates`).expect(401)
+    await request(server()).get(`${base}/candidates`).set("Authorization", learner).expect(403)
+    await request(server()).patch(`${base}/candidates/${unknownId}/review`).send({ decision: "regeneration_requested" }).expect(401)
+    await request(server())
+      .patch(`${base}/candidates/${unknownId}/review`)
+      .set("Authorization", learner)
+      .send({ decision: "regeneration_requested" })
+      .expect(403)
+  })
+
+  it("lists candidates across requests by status with a stable cursor", async () => {
+    const first = await queue("rectangle-area-v1", 2)
+    const second = await queue("triangle-third-angle-v1", 2)
+    await candidates(first.candidatesUrl, 2)
+    await candidates(second.candidatesUrl, 2)
+
+    const res1 = await list({ status: "in_review", limit: "3" }).expect(200)
+    const page1 = asPage(res1)
+    const page2 = asPage(await list({ status: "in_review", limit: "3", cursor: page1.nextCursor ?? undefined }).expect(200))
+    const ids = [...page1.items, ...page2.items].map((c) => c.id)
+
+    expect(res1.headers["cache-control"]).toBe("no-store")
+    expect(page1.items).toHaveLength(3)
+    expect(page2.items).toHaveLength(1)
+    expect(page2.nextCursor).toBeNull()
+    expect(new Set(ids).size).toBe(4)
+    expect(asPage(await list({ requestId: second.requestId }).expect(200)).items).toHaveLength(2)
+    expect(asPage(await list({ status: "approved", unimported: "true" }).expect(200)).items).toEqual([])
+  })
+
+  it("pages the candidate list with the shared admin limit", async () => {
+    await list({ limit: "101" }).expect(400)
+    await list({ limit: "0" }).expect(400)
+    await list({ limit: "100" }).expect(200)
+  })
+
+  it.each([
+    { status: "done" },
+    { requestId: "nope" },
+    { cursor: "nope" },
+    { surprise: "1" },
+    { unimported: "yes" },
+  ])("refuses the candidate list query %j with a problem", async (query) => {
+    const res = await list(query).expect(400)
+
+    expect(res.headers["content-type"]).toMatch(/^application\/problem\+json/u)
+    expect(res.body).toMatchObject({ type: "invalid_math_request" })
+  })
+
+  it("returns exact list and detail shapes without raw provider data", async () => {
+    const receipt = await queue("rectangle-area-v1", 1)
+    const [row] = await candidates(receipt.candidatesUrl, 1)
+    const { rows: [req] } = await pool().query<{ seed: string; template_id: string }>(
+      "SELECT seed, template_id FROM ai_generation_request WHERE id=$1",
+      [receipt.requestId],
+    )
+    const summary = {
+      id: row.id,
+      requestId: receipt.requestId,
+      status: "in_review",
+      promptBlocks: row.promptBlocks,
+      choices: row.choices,
+      solutionBlocks: row.solutionBlocks,
+      contentHash: row.contentHash,
+      validation: row.validation,
+      reviewReason: null,
+      reviewerSubject: null,
+      reviewedAt: null,
+      testVersionId: null,
+      createdAt: expect.any(String) as string,
+      family: "rectangle_area",
+      figure: { kind: "rect", w: expect.any(Number) as number, h: expect.any(Number) as number },
+    }
+    const page = await list({ requestId: receipt.requestId }).expect(200)
+    const one = await detail(row.id).expect(200)
+
+    expect(page.body).toEqual({ items: [summary], nextCursor: null })
+    expect(one.headers["cache-control"]).toBe("no-store")
+    expect(one.body).toEqual({
+      ...summary,
+      canonicalSpec: expect.objectContaining({ family: "rectangle_area" }) as unknown,
+      provenance: { templateId: req.template_id, provider: "local", model: "template-v1", promptTemplateVersion: "1", seed: req.seed },
+      checks: [
+        { id: "answer", label: "Answer recomputed", passed: true },
+        { id: "choices", label: "Exactly one correct choice", passed: true },
+        { id: "wording", label: "Wording matches the pattern", passed: true },
+        { id: "formulas", label: "Formulas can be shown", passed: true },
+        { id: "figure", label: "Figure matches the numbers", passed: true },
+      ],
+    })
+    expect(one.body).not.toHaveProperty("audit")
+    expect(JSON.stringify(page.body)).not.toContain("rawResponse")
+    expect(JSON.stringify(one.body)).not.toContain("rawResponse")
+  })
+
+  it("shows four checks without a figure on an arithmetic candidate", async () => {
+    const receipt = await queue("fraction-addition-v1", 1)
+    const [row] = await candidates(receipt.candidatesUrl, 1)
+    const res = await detail(row.id).expect(200)
+
+    expect(asChecked(res).checks.map((c) => c.id)).toEqual(["answer", "choices", "wording", "formulas"])
+    expect(failedIds(asChecked(res).checks)).toEqual([])
+  })
+
+  it("shows the five checks, and a tampered figure fails them and blocks approval", async () => {
+    const receipt = await queue("triangle-third-angle-v1", 1)
+    const [row] = await candidates(receipt.candidatesUrl, 1)
+    const clean = await detail(row.id).expect(200)
+
+    expect(asChecked(clean).checks).toEqual([
+      { id: "answer", label: "Answer recomputed", passed: true },
+      { id: "choices", label: "Exactly one correct choice", passed: true },
+      { id: "wording", label: "Wording matches the pattern", passed: true },
+      { id: "formulas", label: "Formulas can be shown", passed: true },
+      { id: "figure", label: "Figure matches the numbers", passed: true },
+    ])
+
+    await pool().query(
+      "UPDATE ai_generation_candidate SET canonical_spec = jsonb_set(canonical_spec, '{figure,a}', '31') WHERE id=$1",
+      [row.id],
+    )
+    const bad = await detail(row.id).expect(200)
+
+    expect(failedIds(asChecked(bad).checks)).toEqual(["answer", "choices", "wording", "figure"])
+    await review(row.id, "approved").expect(409)
+    await review(row.id, "rejected", "Figure was edited").expect(200)
+  })
+
+  it("reports a failed wording check on a candidate whose prompt lost the angles", async () => {
+    const receipt = await queue("triangle-third-angle-v1", 1)
+    const [row] = await candidates(receipt.candidatesUrl, 1)
+    await pool().query(
+      `UPDATE ai_generation_candidate SET prompt_blocks = '[{"kind":"text","value":"What is the third angle?"}]'::jsonb WHERE id=$1`,
+      [row.id],
+    )
+
+    const res = await detail(row.id).expect(200)
+
+    expect(failedIds(asChecked(res).checks)).toEqual(["wording", "figure"])
+  })
+
+  it("asks again over HTTP: replaces the candidate with a different problem, audited, once", async () => {
+    const receipt = await queue("rectangle-area-v1", 1)
+    const [original] = await candidates(receipt.candidatesUrl, 1)
+    const detailBefore = (await detail(original.id).expect(200)).body as CandidateDetail
+    const create = vi.mocked(createReplacementGenerationRequest).getMockImplementation()
+    // Force the replacement onto the SAME random draw, so only the skip can save it.
+    vi.mocked(createReplacementGenerationRequest).mockImplementationOnce(async (tx, id) => {
+      const made = await (create ?? createReplacementGenerationRequest)(tx, id)
+      await tx.query("UPDATE ai_generation_request SET seed=$2 WHERE id=$1", [made?.id, detailBefore.provenance.seed])
+
+      return made
+    })
+
+    const res = await review(original.id, "regeneration_requested", "Too easy").expect(200)
+
+    expect(res.body).toMatchObject({ id: original.id, status: "regeneration_requested", reviewReason: "Too easy" })
+    expect(asChecked(res).checks).toHaveLength(5)
+    const replacement = await vi.waitFor(
+      async () => {
+        const found = asPage(await list({ status: "in_review" }).expect(200))
+        expect(found.items).toHaveLength(1)
+
+        return found.items[0]
+      },
+      { timeout: 8000 },
+    )
+
+    expect(replacement.id).not.toBe(original.id)
+    expect(replacement.contentHash).not.toBe(original.contentHash)
+    expect(replacement.requestId).not.toBe(original.requestId)
+    const params = await pool().query<{ parameters: unknown }>("SELECT parameters FROM ai_generation_request WHERE id=$1", [replacement.requestId])
+
+    expect(params.rows[0].parameters).toMatchObject({ count: 1, replacesCandidateId: original.id })
+    const audit = (action: string, id: string) =>
+      pool().query(
+        "SELECT admin_subject, resource_type, metadata FROM admin_audit_log WHERE action=$1 AND resource_id=$2",
+        [action, id],
+      )
+
+    expect((await audit("math_candidate_reviewed", original.id)).rows).toEqual([
+      { admin_subject: SUBJECT, resource_type: "math_candidate", metadata: { decision: "regeneration_requested", reason: "Too easy", clientId: "quiz-admin-web" } },
+    ])
+    expect((await audit("math_generation_requested", replacement.requestId)).rows).toEqual([
+      { admin_subject: SUBJECT, resource_type: "math_generation_request", metadata: { replacesCandidateId: original.id, clientId: "quiz-admin-web" } },
+    ])
+    await review(original.id, "regeneration_requested").expect(409)
+    await review(original.id, "approved").expect(409)
+    await review("not-a-uuid", "regeneration_requested").expect(404)
+    await review(unknownId, "regeneration_requested").expect(404)
+  })
+
+  it("lets exactly one of two simultaneous Ask again requests win", async () => {
+    const receipt = await queue("rectangle-area-v1", 1)
+    const [row] = await candidates(receipt.candidatesUrl, 1)
+
+    const settled = await Promise.all([
+      review(row.id, "regeneration_requested", "Again"),
+      review(row.id, "regeneration_requested", "Again"),
+    ])
+
+    expect(settled.map((r) => r.status).sort((x, y) => x - y)).toEqual([200, 409])
+    expect(await count("SELECT count(*)::int AS n FROM ai_generation_request WHERE parameters->>'replacesCandidateId'=$1", [row.id])).toBe(1)
+    // Let the queued replacement finish so the next test's cleanup does not race the worker.
+    const [{ id }] = (await pool().query<{ id: string }>("SELECT id FROM ai_generation_request WHERE parameters->>'replacesCandidateId'=$1", [row.id])).rows
+    await candidates(`${requests}/${id}/candidates`, 1)
+  })
+
+  it("validates the Ask again body before touching the candidate", async () => {
+    const receipt = await queue("rectangle-area-v1", 1)
+    const [row] = await candidates(receipt.candidatesUrl, 1)
+
+    for (const bad of [{ decision: "regeneration_requested", reason: "" }, { decision: "regeneration_requested", reason: "x".repeat(2001) }, { decision: "again" }, { decision: "regeneration_requested", extra: 1 }]) {
+      await request(server()).patch(`${base}/candidates/${row.id}/review`).set("Authorization", admin).send(bad).expect(400)
+    }
+    expect(asChecked(await detail(row.id).expect(200)).status).toBe("in_review")
+  })
+
+  it("does not ask again on a candidate that is already decided", async () => {
+    const receipt = await queue("rectangle-area-v1", 1)
+    const [row] = await candidates(receipt.candidatesUrl, 1)
+    await review(row.id, "approved").expect(200)
+
+    await review(row.id, "regeneration_requested").expect(409)
+    expect(await count("SELECT count(*)::int AS n FROM ai_generation_request WHERE parameters ? 'replacesCandidateId'")).toBe(0)
+  })
+
+  it("imports approved geometry into a locked, publishable geometry draft (keep this test last)", async () => {
+    const receipt = await queue("rectangle-area-v1", 4)
+    const all = await candidates(receipt.candidatesUrl, 4)
+
+    for (const row of all) {
+      await review(row.id, "approved").expect(200)
+    }
+
+    const rows = all.slice(0, 2)
+    const body = { candidateIds: rows.map((r) => r.id), title: "Shape Practice", slug: "shape-practice", durationSeconds: 600, level: "primary-step-1" }
+    const res = await request(server()).post(`${base}/imports`).set("Authorization", admin).send(body).expect(201)
+    const { versionId } = res.body as { versionId: string }
+    const imported = await pool().query<{ type: string; figure: { kind: string }; solution_blocks: unknown[] }>(
+      "SELECT s.type, q.figure, m.solution_blocks FROM test_section s JOIN question_group g ON g.test_section_id=s.id JOIN question q ON q.question_group_id=g.id JOIN question_math m ON m.question_id=q.id WHERE s.test_version_id=$1 ORDER BY q.ordinal",
+      [versionId],
+    )
+
+    expect(imported.rows.map((r) => r.type)).toEqual(["geometry", "geometry"])
+    expect(imported.rows.map((r) => r.figure.kind)).toEqual(["rect", "rect"])
+    expect(imported.rows[0].solution_blocks).toHaveLength(2)
+    expect((await pool().query("SELECT metadata FROM admin_audit_log WHERE action='math_candidates_imported' AND resource_id=$1", [versionId])).rows).toEqual([
+      { metadata: { candidateIds: body.candidateIds, clientId: "quiz-admin-web" } },
+    ])
+    // Two other approved candidates, the same slug: refused before anything is written.
+    const taken = await request(server())
+      .post(`${base}/imports`)
+      .set("Authorization", admin)
+      .send({ ...body, candidateIds: all.slice(2).map((r) => r.id) })
+      .expect(409)
+
+    expect(taken.body).toMatchObject({ type: "quiz_exists", title: "A quiz with this title already exists." })
+    const validation = await request(server())
+      .get(`/api/admin/drafts/${versionId}/validation`)
+      .set("Authorization", admin)
+      .expect(200)
+
+    expect((validation.body as { violations: unknown[] }).violations).toEqual([])
+  })
 })

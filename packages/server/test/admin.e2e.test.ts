@@ -248,6 +248,13 @@ describe("admin routes", () => {
         { ...body, durationSeconds: 0 },
         { ...body, title: "   " },
         { ...body, slug: "algebra\0" },
+        { ...body, candidateIds: Array.from({ length: 101 }, (_, n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`) },
+        { ...body, title: "t".repeat(201) },
+        { ...body, slug: "a".repeat(81) },
+        { ...body, slug: "Not A Slug" },
+        { ...body, durationSeconds: 86_401 },
+        { ...body, durationSeconds: 2_147_483_647 },
+        { ...body, surprise: true },
       ].map((invalid) =>
         request(server)
           .post(mathImports)

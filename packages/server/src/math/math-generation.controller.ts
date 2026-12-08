@@ -49,6 +49,12 @@ export class MathGenerationController {
     return this.generation.candidates(id)
   }
 
+  @Get("candidates")
+  @Header("Cache-Control", "no-store")
+  candidatePage(@Query() query: Record<string, unknown>) {
+    return this.generation.candidatePage(query)
+  }
+
   @Get("candidates/:id")
   @Header("Cache-Control", "no-store")
   detail(
@@ -60,6 +66,7 @@ export class MathGenerationController {
   }
 
   @Patch("candidates/:id/review")
+  @Header("Cache-Control", "no-store")
   review(
     @Param("id") id: string,
     @Body() body: unknown,

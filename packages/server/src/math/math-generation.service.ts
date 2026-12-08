@@ -26,6 +26,7 @@ import {
   createReplacementGenerationRequest,
   insertAdminAudit,
   isMathProblemTaken,
+  listCandidatePage,
   listCandidates,
   listGenerationRequests,
   loadCandidateDetail,
@@ -45,6 +46,7 @@ import {
   makeGeometryProblem,
   type GeometryProblem,
 } from "./geometry-templates.js"
+import { candidateChecks } from "./candidate-checks.js"
 
 const briefSchema = z.strictObject({
   level: z.enum(["primary-step-1", "primary-step-2"]),
@@ -89,6 +91,20 @@ const pageSchema = z.strictObject({
     .default(25),
   cursor: z.uuid().nullable().default(null),
 })
+const candidateStatuses = [
+  "draft",
+  "in_review",
+  "approved",
+  "rejected",
+  "regeneration_requested",
+] as const
+const candidatePageSchema = z.strictObject({
+  limit: pageSchema.shape.limit,
+  cursor: pageSchema.shape.cursor,
+  status: z.enum(candidateStatuses).optional(),
+  requestId: z.uuid().optional(),
+  unimported: z.enum(["true", "false"]).optional(),
+})
 const detailQuerySchema = z.strictObject({
   includeAudit: z.enum(["true", "false"]).optional(),
 })
@@ -100,7 +116,7 @@ const reasonSchema = z
   .refine(databaseText)
   .optional()
 const reviewSchema = z.strictObject({
-  decision: z.enum(["approved", "rejected"]),
+  decision: z.enum(["approved", "rejected", "regeneration_requested"]),
   reason: reasonSchema,
 })
 type ReviewDecision = "approved" | "rejected" | "regeneration_requested"
@@ -186,6 +202,11 @@ function missing(): ProblemException {
     title: "No such math candidate exists.",
   })
 }
+
+const withChecks = (candidate: CandidateDetail) => ({
+  ...candidate,
+  checks: candidateChecks(candidate),
+})
 
 function answer(numerator: number, denominator: number): MathAnswer {
   return {
@@ -637,19 +658,43 @@ export class MathGenerationService implements OnModuleInit, OnModuleDestroy {
       })
     }
 
-    return candidate
+    return withChecks(candidate)
+  }
+  candidatePage(query: unknown) {
+    const { limit, cursor, status, requestId, unimported } = parse(
+      candidatePageSchema,
+      query,
+    )
+
+    return listCandidatePage(
+      this.pool,
+      { status, requestId, unimported: unimported === "true" },
+      { limit, cursor },
+    )
   }
 
-  review(id: string, body: unknown, actor: AuditActor) {
+  async review(id: string, body: unknown, actor: AuditActor) {
     const decision = parse(reviewSchema, body)
 
     if (!z.uuid().safeParse(id).success) {
       throw missing()
     }
 
+    if (decision.decision === "regeneration_requested") {
+      // "Ask again" is one transition, owned by requestReplacement.
+      await this.requestReplacement(id, decision.reason, actor)
+      const updated = await loadCandidateDetail(this.pool, id)
+
+      if (!updated) {
+        throw missing()
+      }
+
+      return withChecks(updated)
+    }
+
     // The repository's standalone review commits its own transaction. This HTTP
     // decision must commit together with the immutable audit entry.
-    return withTransaction(this.pool, async (tx) => {
+    const updated = await withTransaction(this.pool, async (tx) => {
       const { rows } = await tx.query<
         Pick<CandidateDetail, "status" | "validation" | "canonicalSpec"> & {
           ownsContent: boolean
@@ -691,13 +736,15 @@ export class MathGenerationService implements OnModuleInit, OnModuleDestroy {
         actor,
         decision.reason,
       )
-      const updated = await loadCandidateDetail(tx, id)
+      const result = await loadCandidateDetail(tx, id)
 
-      if (!updated) {
+      if (!result) {
         throw missing()
       }
 
-      return updated
+      return result
     })
+
+    return withChecks(updated)
   }
 }

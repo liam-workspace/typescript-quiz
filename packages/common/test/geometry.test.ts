@@ -1,0 +1,219 @@
+import { describe, expect, it } from "vitest"
+import {
+  GEOMETRY_CONSTRAINTS,
+  isSafeInlineSvg,
+  renderFigure,
+  type Figure,
+  type GeometryFigure,
+  geometryAnswer,
+  geometryPromptErrors,
+  isGeometryFamily,
+  verifyMathProblem,
+  type MathAnswer,
+  type MathProblemSpec,
+} from "../src/index.js"
+
+const int = (value: number) => ({ kind: "integer" as const, value })
+const answer = (n: number): MathAnswer => ({
+  kind: "integer",
+  numerator: n,
+  denominator: 1,
+})
+const rect = (w: number, h: number): MathProblemSpec => ({
+  family: "rectangle_area",
+  seed: "s:0",
+  variables: {},
+  expression: { kind: "multiply", left: int(w), right: int(h) },
+  answer: answer(w * h),
+  constraints: GEOMETRY_CONSTRAINTS.rectangle_area,
+  figure: { kind: "rect", w, h },
+})
+const triangle = (a: number, b: number): MathProblemSpec => ({
+  family: "triangle_third_angle",
+  seed: "s:0",
+  variables: {},
+  expression: {
+    kind: "subtract",
+    left: { kind: "subtract", left: int(180), right: int(a) },
+    right: int(b),
+  },
+  answer: answer(180 - a - b),
+  constraints: GEOMETRY_CONSTRAINTS.triangle_third_angle,
+  figure: { kind: "triangle", a, b },
+})
+const errorsOf = (spec: unknown) =>
+  verifyMathProblem(spec as MathProblemSpec).errors.join(";")
+
+describe("geometry verifier", () => {
+  it("accepts a rectangle and a triangle whose figure, expression and answer agree", () => {
+    expect(verifyMathProblem(rect(8, 5))).toEqual({ valid: true, errors: [] })
+    expect(verifyMathProblem(triangle(50, 60))).toEqual({
+      valid: true,
+      errors: [],
+    })
+  })
+
+  it("checks four choices: one correct, no duplicates", () => {
+    const choices = [40, 26, 13, 45].map((n, i) => ({
+      answer: answer(n),
+      isCorrect: i === 0,
+    }))
+
+    expect(verifyMathProblem({ ...rect(8, 5), choices }).valid).toBe(true)
+    expect(
+      verifyMathProblem({
+        ...rect(8, 5),
+        choices: [
+          ...choices.slice(0, 3),
+          { answer: answer(13), isCorrect: false },
+        ],
+      }).errors.join(),
+    ).toContain("duplicate")
+  })
+
+  it("rejects an answer that does not match the figure", () => {
+    expect(errorsOf({ ...rect(8, 5), answer: answer(41) })).toContain(
+      "answer does not match the figure",
+    )
+  })
+
+  it("recomputes from the figure, so a consistent but different expression and answer still fail", () => {
+    const other = rect(9, 5)
+
+    expect(
+      errorsOf({
+        ...rect(8, 5),
+        expression: other.expression,
+        answer: other.answer,
+      }),
+    ).toContain("expression does not match the figure")
+    expect(
+      errorsOf({
+        ...triangle(50, 60),
+        figure: { kind: "triangle", a: 50, b: 61 },
+      }),
+    ).toContain("expression does not match the figure")
+  })
+
+  it("requires a figure for the geometry families and refuses one elsewhere", () => {
+    const { figure: _figure, ...withoutFigure } = rect(8, 5)
+
+    expect(errorsOf(withoutFigure)).toContain("a figure is required")
+    expect(
+      errorsOf({
+        family: "ratio",
+        seed: "s",
+        variables: {},
+        expression: { kind: "divide", left: int(6), right: int(8) },
+        answer: { kind: "rational", numerator: 3, denominator: 4 },
+        constraints: { min: 0, max: 10, nonNegative: true },
+        figure: { kind: "rect", w: 1, h: 1 },
+      }),
+    ).toContain("unexpected figure")
+  })
+
+  it.each([
+    ["zero side", { kind: "rect", w: 0, h: 5 }],
+    ["fractional side", { kind: "rect", w: 2.5, h: 4 }],
+    ["wrong kind", { kind: "triangle", a: 50, b: 60 }],
+    ["extra field", { kind: "rect", w: 8, h: 5, unit: "cm" }],
+    ["string number", { kind: "rect", w: "8", h: 5 }],
+  ])("rejects a rectangle figure with a %s", (_label, figure) => {
+    expect(verifyMathProblem({ ...rect(8, 5), figure } as never).valid).toBe(
+      false,
+    )
+  })
+
+  it("rejects angles that add up to 180 or more", () => {
+    expect(errorsOf(triangle(90, 90))).toContain("less than 180")
+    expect(errorsOf(triangle(100, 80))).toContain("less than 180")
+  })
+})
+
+describe("geometry helpers", () => {
+  it("answers from the figure", () => {
+    expect(geometryAnswer("rectangle_area", { kind: "rect", w: 9, h: 4 })).toBe(
+      36,
+    )
+    expect(
+      geometryAnswer("triangle_third_angle", {
+        kind: "triangle",
+        a: 50,
+        b: 60,
+      }),
+    ).toBe(70)
+    expect(isGeometryFamily("rectangle_area")).toBe(true)
+    expect(isGeometryFamily("ratio")).toBe(false)
+  })
+
+  it("checks the question text against the figure", () => {
+    const tri = { kind: "triangle", a: 50, b: 60 }
+
+    expect(
+      geometryPromptErrors(
+        "rectangle_area",
+        { kind: "rect", w: 8, h: 5 },
+        "What is the area of this rectangle?",
+      ),
+    ).toEqual([])
+    expect(
+      geometryPromptErrors(
+        "rectangle_area",
+        { kind: "rect", w: 8, h: 5 },
+        "How big is it?",
+      ),
+    ).toHaveLength(1)
+    expect(
+      geometryPromptErrors(
+        "triangle_third_angle",
+        tri,
+        "Two angles of this triangle are 50° and 60°. What is the third angle?",
+      ),
+    ).toEqual([])
+    expect(
+      geometryPromptErrors(
+        "triangle_third_angle",
+        tri,
+        "Two angles of this triangle are 50° and 70°. What is the third angle?",
+      ),
+    ).toEqual(["The angles in the question text do not match the figure."])
+    expect(
+      geometryPromptErrors(
+        "triangle_third_angle",
+        tri,
+        "What is the third angle?",
+      ),
+    ).toHaveLength(1)
+  })
+})
+
+describe("geometry figures and the shared figure model", () => {
+  it("keeps GeometryFigure assignable to Figure", () => {
+    const rectFigure: GeometryFigure = { kind: "rect", w: 8, h: 5 }
+    const triangleFigure: GeometryFigure = { kind: "triangle", a: 50, b: 60 }
+    const shared: Figure[] = [rectFigure, triangleFigure]
+
+    expect(shared).toHaveLength(2)
+  })
+
+  // The renderer adds `class` and `aria-label`, which the import guard's
+  // allowlist does not know (that guard is not on the render path, ruling C3).
+  // Every other tag, attribute and value must pass the fail-closed tokenizer.
+  it.each([
+    ["rectangle_area", { kind: "rect", w: 8, h: 5 }],
+    ["triangle_third_angle", { kind: "triangle", a: 50, b: 60 }],
+  ] as const)(
+    "draws a %s figure whose remaining markup passes the SVG guard",
+    (_family, figure) => {
+      const rendered = renderFigure(figure)
+      const stripped = (rendered?.svg ?? "")
+        .replace(/ class="[^"]*"/gu, "")
+        .replace(/ aria-label="[^"]*"/gu, "")
+
+      expect(rendered).not.toBeNull()
+      expect(stripped).not.toContain("class=")
+      expect(isSafeInlineSvg(stripped)).toBe(true)
+      expect(isSafeInlineSvg(`${stripped}<script>`)).toBe(false)
+    },
+  )
+})

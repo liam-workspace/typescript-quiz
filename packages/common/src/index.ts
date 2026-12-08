@@ -18,6 +18,8 @@ export * from "./admin-contract.js"
 
 export * from "./math/verify.js"
 
+export * from "./math/geometry.js"
+
 export * from "./draft-contract.js"
 
 export * from "./inline-math.js"

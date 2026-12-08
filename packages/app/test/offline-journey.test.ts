@@ -167,6 +167,7 @@ describe("an offline attempt from start to finished section, as the server will 
       clockNow: () => clock.nowMs(),
       isOnline: () => online.v,
       currentSub: () => "sub-1",
+      isHeld: () => false,
       onSynced: () => undefined,
       status: createSyncStatusStore(),
     })

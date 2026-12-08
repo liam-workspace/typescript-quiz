@@ -63,7 +63,7 @@ export interface JournalSyncDeps {
    * True while the account is on hold (`student_disabled`, `role_not_granted`).
    * Nothing is sent meanwhile; `syncAll` after the hold is released sends it.
    */
-  readonly isHeld?: () => boolean
+  readonly isHeld: () => boolean
   /** Defaults to Web Locks where available, so two tabs never sync one attempt at once. */
   readonly withLock?: LockRunner
 }
@@ -345,7 +345,7 @@ export function createJournalSync(deps: JournalSyncDeps): JournalSync {
 
       // Held: the account is refused, so nothing is asked of the server until
       // the hold is lifted (sign-in or "Try again" releases it, then syncs).
-      if (deps.isHeld?.() === true) {
+      if (deps.isHeld()) {
         return { kind: "held", type: "held" }
       }
 

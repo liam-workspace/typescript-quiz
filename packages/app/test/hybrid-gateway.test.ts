@@ -611,6 +611,7 @@ describe("HybridAttemptGateway — an online answer whose send never landed (A2)
       clockNow: () => T0,
       isOnline: () => true,
       currentSub: () => "sub-1",
+      isHeld: () => false,
       onSynced: () => undefined,
       status: createSyncStatusStore(),
     })

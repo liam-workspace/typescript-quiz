@@ -9,7 +9,7 @@ import {
   listMathCandidatePage,
   reviewMathCandidate,
 } from "../lib/math-candidates-api.js"
-import { formatCalendarDay } from "../lib/day.js"
+import { formatCalendarDay, localToday } from "../lib/day.js"
 import { describeMathError } from "../lib/math-errors.js"
 import { candidateChip } from "../lib/math-patterns.js"
 import type {
@@ -17,6 +17,15 @@ import type {
   MathReviewDecision,
 } from "../lib/math-types.js"
 import { showToast } from "../lib/toast.js"
+
+// A timestamp is an instant: show the day it falls on in the admin's own zone.
+function localDay(instant: string): string {
+  const at = new Date(instant)
+
+  return Number.isNaN(at.getTime())
+    ? "Unknown date"
+    : formatCalendarDay(localToday(at))
+}
 
 export function CandidateScreen({
   candidate,
@@ -126,7 +135,7 @@ export function CandidateScreen({
               <Icon name="check" />
               <span>
                 {candidate.reviewedAt
-                  ? `Decided ${formatCalendarDay(candidate.reviewedAt)}.`
+                  ? `Decided ${localDay(candidate.reviewedAt)}.`
                   : "Decided."}
                 {candidate.reviewReason
                   ? ` Note: ${candidate.reviewReason}.`
@@ -153,19 +162,31 @@ export const Route = createFileRoute("/_shell/candidates/$candidateId")({
   component: CandidateRoute,
 })
 
-function CandidateRoute() {
-  const candidate = Route.useLoaderData()
-  const navigate = useNavigate()
-  const decide = async (decision: MathReviewDecision, reason: string) => {
+type Navigate = (options: {
+  to: "/candidates/$candidateId" | "/candidates/review"
+  params?: { candidateId: string }
+  search?: { status: "in_review" }
+}) => Promise<unknown>
+
+// Sends the decision, then opens the next question waiting for review.
+export function decideAndAdvance(
+  candidateId: string,
+  navigate: Navigate,
+): (decision: MathReviewDecision, reason: string) => Promise<void> {
+  return async (decision, reason) => {
     await reviewMathCandidate(
-      candidate.id,
+      candidateId,
       decision,
       reason === "" ? undefined : reason,
     )
-    // Show the next question waiting for review, as the prototype does.
-    const next = (
-      await listMathCandidatePage({ status: "in_review" }, { limit: 1 })
-    ).items.at(0)
+
+    // The decision has landed; a failed lookup must not look like a failed decision.
+    const next = await listMathCandidatePage(
+      { status: "in_review" },
+      { limit: 1 },
+    )
+      .then((page) => page.items.at(0))
+      .catch(() => undefined)
 
     showToast(`${TOAST[decision]}${next ? " Showing the next one." : ""}`)
 
@@ -181,6 +202,16 @@ function CandidateRoute() {
       })
     }
   }
+}
 
-  return <CandidateScreen candidate={candidate} decide={decide} />
+function CandidateRoute() {
+  const candidate = Route.useLoaderData()
+  const navigate = useNavigate()
+
+  return (
+    <CandidateScreen
+      candidate={candidate}
+      decide={decideAndAdvance(candidate.id, navigate)}
+    />
+  )
 }

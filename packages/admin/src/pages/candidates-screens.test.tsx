@@ -12,7 +12,12 @@ import type {
 import { renderWithRouter } from "../test/renderWithRouter.js"
 import { NewRequestScreen } from "./_shell.candidates.new.js"
 import { RequestsScreen } from "./_shell.candidates.index.js"
-import { CandidateScreen } from "./_shell.candidates.$candidateId.js"
+import * as api from "../lib/math-candidates-api.js"
+import * as toast from "../lib/toast.js"
+import {
+  CandidateScreen,
+  decideAndAdvance,
+} from "./_shell.candidates.$candidateId.js"
 import {
   ReviewQueueScreen,
   reviewSearchSchema,
@@ -556,5 +561,113 @@ describe("CandidateScreen", () => {
 
     expect(screen.getByText("In a quiz")).toBeInTheDocument()
     expect(screen.getByText(/in a draft quiz/iu)).toBeInTheDocument()
+  })
+})
+
+describe("decided date", () => {
+  it("shows the admin's own calendar day for an instant near UTC midnight", () => {
+    const zone = process.env.TZ
+
+    process.env.TZ = "Asia/Ho_Chi_Minh"
+
+    try {
+      // 20:00 UTC on 3 Dec is 03:00 on 4 Dec in Ho Chi Minh City.
+      renderWithRouter(
+        <CandidateScreen
+          candidate={detail({
+            status: "rejected",
+            reviewedAt: "2026-12-03T20:00:00Z",
+          })}
+          decide={vi.fn()}
+        />,
+        "/candidates/c1",
+      )
+
+      expect(screen.getByText(/Decided 4 Dec 2026/u)).toBeInTheDocument()
+    } finally {
+      if (zone === undefined) {
+        delete process.env.TZ
+      } else {
+        process.env.TZ = zone
+      }
+    }
+  })
+})
+
+describe("Reject button", () => {
+  it("is styled as destructive", () => {
+    renderWithRouter(
+      <CandidateScreen candidate={detail()} decide={vi.fn()} />,
+      "/candidates/c1",
+    )
+
+    expect(screen.getByRole("button", { name: "Reject" })).toHaveClass("danger")
+  })
+})
+
+describe("decideAndAdvance", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("sends the note, then opens the next question waiting for review", async () => {
+    const review = vi
+      .spyOn(api, "reviewMathCandidate")
+      .mockResolvedValue(detail())
+
+    vi.spyOn(api, "listMathCandidatePage").mockResolvedValue({
+      items: [detail({ id: "c2" })],
+      nextCursor: null,
+    })
+
+    const toasted = vi.spyOn(toast, "showToast").mockReturnValue(undefined)
+    const navigate = vi.fn().mockResolvedValue(undefined)
+
+    await decideAndAdvance("c1", navigate)("approved", "Good")
+
+    expect(review).toHaveBeenCalledWith("c1", "approved", "Good")
+    expect(toasted).toHaveBeenCalledWith("Approved. Showing the next one.")
+    expect(navigate).toHaveBeenCalledWith({
+      to: "/candidates/$candidateId",
+      params: { candidateId: "c2" },
+    })
+  })
+
+  it("returns to the queue when none is left, sending no empty note", async () => {
+    const review = vi
+      .spyOn(api, "reviewMathCandidate")
+      .mockResolvedValue(detail())
+
+    vi.spyOn(api, "listMathCandidatePage").mockResolvedValue({
+      items: [],
+      nextCursor: null,
+    })
+    vi.spyOn(toast, "showToast").mockReturnValue(undefined)
+
+    const navigate = vi.fn().mockResolvedValue(undefined)
+
+    await decideAndAdvance("c1", navigate)("rejected", "")
+
+    expect(review).toHaveBeenCalledWith("c1", "rejected", undefined)
+    expect(navigate).toHaveBeenCalledWith({
+      to: "/candidates/review",
+      search: { status: "in_review" },
+    })
+  })
+
+  it("does not report a failed decision when only the next-question lookup fails", async () => {
+    vi.spyOn(api, "reviewMathCandidate").mockResolvedValue(detail())
+    vi.spyOn(api, "listMathCandidatePage").mockRejectedValue(new Error("x"))
+    vi.spyOn(toast, "showToast").mockReturnValue(undefined)
+
+    const navigate = vi.fn().mockResolvedValue(undefined)
+
+    await expect(
+      decideAndAdvance("c1", navigate)("approved", ""),
+    ).resolves.toBeUndefined()
+    expect(navigate).toHaveBeenCalledWith({
+      to: "/candidates/review",
+      search: { status: "in_review" },
+    })
   })
 })

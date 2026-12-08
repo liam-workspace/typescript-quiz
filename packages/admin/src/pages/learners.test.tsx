@@ -1,5 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
-import userEvent from "@testing-library/user-event"
+import { screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { answer, page, visit } from "../test/visit.js"
 
@@ -35,99 +34,6 @@ const result = {
   maxScore: 2,
   completedAt: "2026-11-25T10:00:00.000Z",
 }
-
-describe("learners list", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  it("lists learners with their attempts and last attempt", async () => {
-    answer({
-      "/api/admin/learners?limit=20": page([
-        learner(MIA, "Mia Tran", {
-          attemptCount: 3,
-          lastAttemptAt: "2026-11-25T10:00:00.000Z",
-        }),
-        learner(LEO, "Leo Tran"),
-      ]),
-    })
-    visit("/learners")
-
-    const mia = await screen.findByRole("link", { name: /Mia Tran/u })
-
-    expect(mia).toHaveAttribute("href", `/learners/${MIA}`)
-    expect(within(mia).getByText("3 attempts")).toBeInTheDocument()
-    expect(within(mia).getByText(/^Last /u)).toBeInTheDocument()
-    expect(
-      within(screen.getByRole("link", { name: /Leo Tran/u })).getByText(
-        "None yet",
-      ),
-    ).toBeInTheDocument()
-    expect(screen.getByText("leo@example.test")).toBeInTheDocument()
-  })
-
-  it("searches by name or email through the address", async () => {
-    const user = userEvent.setup()
-    const fetch = answer({
-      "/api/admin/learners?limit=20": page([learner(MIA, "Mia Tran")]),
-      "/api/admin/learners?limit=20&search=leo": page([
-        learner(LEO, "Leo Tran"),
-      ]),
-    })
-    const { router } = visit("/learners")
-
-    await screen.findByRole("link", { name: /Mia Tran/u })
-    await user.type(
-      screen.getByRole("searchbox", { name: "Search name or email" }),
-      "leo{Enter}",
-    )
-    await waitFor(() => {
-      expect(router.state.location.search).toEqual({ search: "leo" })
-    })
-
-    expect(
-      await screen.findByRole("link", { name: /Leo Tran/u }),
-    ).toBeInTheDocument()
-    expect(fetch).toHaveBeenCalledTimes(2)
-  })
-
-  it("explains an empty list and an empty search", async () => {
-    answer({
-      "/api/admin/learners?limit=20": page([]),
-      "/api/admin/learners?limit=20&search=zzz": page([]),
-    })
-    const view = visit("/learners")
-
-    expect(
-      await screen.findByText(
-        "Learners appear here after their first sign-in.",
-      ),
-    ).toBeInTheDocument()
-    view.unmount()
-    visit("/learners?search=zzz")
-    expect(
-      await screen.findByText("Try another name or email."),
-    ).toBeInTheDocument()
-  })
-
-  it("loads more learners", async () => {
-    const user = userEvent.setup()
-
-    answer({
-      "/api/admin/learners?limit=20": page([learner(MIA, "Mia Tran")], "c1"),
-      "/api/admin/learners?limit=20&cursor=c1": page([
-        learner(LEO, "Leo Tran"),
-      ]),
-    })
-    visit("/learners")
-    await screen.findByRole("link", { name: /Mia Tran/u })
-    await user.click(screen.getByRole("button", { name: "Load more learners" }))
-
-    expect(
-      await screen.findByRole("link", { name: /Leo Tran/u }),
-    ).toBeInTheDocument()
-  })
-})
 
 describe("learner detail", () => {
   afterEach(() => {

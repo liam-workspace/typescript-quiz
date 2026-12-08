@@ -251,6 +251,13 @@ describe("geometry helpers", () => {
       geometryPromptErrors(
         "triangle_third_angle",
         tri,
+        "Two angles of this triangle are 150° and 60°. What is the third angle?",
+      ),
+    ).toHaveLength(1)
+    expect(
+      geometryPromptErrors(
+        "triangle_third_angle",
+        tri,
         "What is the third angle?",
       ),
     ).toHaveLength(1)
@@ -284,6 +291,7 @@ describe("geometry figures and the shared figure model", () => {
   )
 
   it("escapes markup characters in figure text", () => {
+    expect(escapeText("<script>")).toBe("&lt;script&gt;")
     expect(escapeText(`<b a="1">&`)).toBe("&lt;b a=&quot;1&quot;&gt;&amp;")
 
     const html = figureHtml({ kind: "rect", w: 8, h: 5 }) ?? ""
@@ -302,7 +310,21 @@ describe("geometry figures and the shared figure model", () => {
     expect(figureHtml({ kind: "rect", w: n, h: 5 })).toBeNull()
   })
 
-  it("leaves a figure past the drawable range to the figure validator", () => {
-    expect(figureHtml({ kind: "rect", w: 100_001, h: 5 })).toBeNull()
+  it("stops at the largest size the figure validator draws", () => {
+    const big = { kind: "rect", w: 100_001, h: 1 }
+
+    expect(() => geometryFigure("rectangle_area", big)).toThrow(
+      "whole numbers above zero",
+    )
+    expect(
+      verifyMathProblem({
+        ...rect(100_001, 1),
+        constraints: { min: 0, max: 1_000_000, nonNegative: true },
+      }).valid,
+    ).toBe(false)
+    expect(figureHtml(big)).toBeNull()
+    expect(
+      figureHtml(geometryFigure("rectangle_area", { ...big, w: 100_000 })),
+    ).not.toBeNull()
   })
 })

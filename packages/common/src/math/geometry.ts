@@ -28,8 +28,12 @@ export function isGeometryFamily(family: string): family is GeometryFamily {
   return family === "rectangle_area" || family === "triangle_third_angle"
 }
 
+// The upper bound matches the figure validator's drawable range.
 const whole = (value: unknown): value is number =>
-  typeof value === "number" && Number.isSafeInteger(value) && value > 0
+  typeof value === "number" &&
+  Number.isSafeInteger(value) &&
+  value > 0 &&
+  value <= 100_000
 
 /** Returns the figure when it fits the family exactly, otherwise throws. */
 export function geometryFigure(
@@ -81,6 +85,10 @@ export function geometryAnswer(
   return f.kind === "rect" ? f.w * f.h : 180 - f.a - f.b
 }
 
+// A number followed by the degree sign, not the tail of a longer number.
+const hasDegrees = (text: string, value: number): boolean =>
+  new RegExp(`(?<![\\d.])${value}°`, "u").test(text)
+
 /**
  * Checks the question text for what the learner needs to see. The wording
  * must say what is asked, and a triangle's text must repeat its two angles.
@@ -100,8 +108,8 @@ export function geometryPromptErrors(
   }
 
   return text.includes("third angle") &&
-    text.includes(`${f.a}°`) &&
-    text.includes(`${f.b}°`)
+    hasDegrees(text, f.a) &&
+    hasDegrees(text, f.b)
     ? []
     : ["The angles in the question text do not match the figure."]
 }

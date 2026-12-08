@@ -116,5 +116,12 @@ it("still returns no hash for a family it does not know", async () => {
 
     expect(rows[0].known).toMatch(/^[0-9a-f]{64}$/u)
     expect(rows[0].unknown).toBeNull()
+
+    const triangle = await pool.query<{ hash: string | null }>(
+      "SELECT math_candidate_content_hash($1::jsonb) AS hash",
+      [JSON.stringify({ ...rectSpec(8, 5), family: "triangle_third_angle" })],
+    )
+
+    expect(triangle.rows[0].hash).toMatch(/^[0-9a-f]{64}$/u)
   })
 })

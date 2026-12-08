@@ -824,8 +824,13 @@ describe("ImportScreen", () => {
     })
   })
 
-  it("sends once when the form is submitted twice before it re-renders", async () => {
-    const submit = vi.fn(() => new Promise<void>(() => undefined))
+  it("sends once when the form is submitted twice before it re-renders", () => {
+    const submit = vi.fn(
+      () =>
+        new Promise<void>(() => {
+          /* never settles */
+        }),
+    )
 
     renderWithRouter(
       <ImportScreen
@@ -838,7 +843,9 @@ describe("ImportScreen", () => {
       .getByRole("button", { name: "Create draft quiz" })
       .closest("form")
 
-    if (!form) throw new Error("no form")
+    if (!form) {
+      throw new Error("no form")
+    }
     fireEvent.submit(form)
     fireEvent.submit(form)
 

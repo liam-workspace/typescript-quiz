@@ -114,6 +114,35 @@ describe("NewRequestScreen", () => {
   })
 })
 
+describe("NewRequestScreen (second submit while sending)", () => {
+  it("ignores a second submit that bypasses the disabled button", async () => {
+    let finish: (() => void) | undefined
+    const send = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        }),
+    )
+
+    renderWithRouter(<NewRequestScreen send={send} />, "/candidates/new")
+    const form = screen
+      .getByRole("button", { name: "Generate" })
+      .closest("form")!
+
+    await act(async () => {
+      form.requestSubmit()
+      form.requestSubmit()
+      await Promise.resolve()
+    })
+
+    expect(send).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      finish?.()
+      await Promise.resolve()
+    })
+  })
+})
+
 describe("RequestsScreen", () => {
   it("lists requests, or invites the first one", () => {
     const view = renderWithRouter(

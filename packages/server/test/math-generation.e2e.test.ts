@@ -100,7 +100,10 @@ describe("math generation and review", () => {
       [receipt.requestId],
     )
     expect(logged.rows).toEqual([
-      { admin_subject: subject, metadata: { clientId } },
+      {
+        admin_subject: subject,
+        metadata: { templateCode: body.templateCode, count: body.count, clientId },
+      },
     ])
 
     return receipt

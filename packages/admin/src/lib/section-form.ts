@@ -1,4 +1,8 @@
-import type { SectionType, UpdateSectionInput, VersionSection } from "@pp/common"
+import type {
+  SectionType,
+  UpdateSectionInput,
+  VersionSection,
+} from "@pp/common"
 import type { FormProblem } from "./question-form.js"
 
 export interface SectionFormValue {
@@ -12,7 +16,12 @@ export interface SectionFormValue {
 }
 
 export const SECTION_TYPES: ReadonlyArray<readonly [SectionType, string]> = [
-  ["listening", "Listening"], ["reading", "Reading"], ["vocabulary", "Vocabulary"], ["grammar", "Grammar"], ["math", "Math"], ["geometry", "Geometry"],
+  ["listening", "Listening"],
+  ["reading", "Reading"],
+  ["vocabulary", "Vocabulary"],
+  ["grammar", "Grammar"],
+  ["math", "Math"],
+  ["geometry", "Geometry"],
 ]
 
 export const formFromSection = (s: VersionSection): SectionFormValue => ({
@@ -21,7 +30,10 @@ export const formFromSection = (s: VersionSection): SectionFormValue => ({
   minutes: String(Math.round((s.durationSeconds / 60) * 100) / 100),
   forward: s.navigation === "forward_only",
   change: s.allowAnswerChange,
-  maxPlays: s.playback?.maxPlays === undefined || s.playback.maxPlays === null ? "" : String(s.playback.maxPlays),
+  maxPlays:
+    s.playback?.maxPlays === undefined || s.playback.maxPlays === null
+      ? ""
+      : String(s.playback.maxPlays),
   instructions: s.instructions.join("\n"),
 })
 
@@ -33,42 +45,78 @@ export function checkSectionForm(f: SectionFormValue): FormProblem[] {
   }
 
   if (!(Number(f.minutes) >= 1)) {
-    out.push({ field: "minutes", message: "The time limit must be at least 1 minute." })
+    out.push({
+      field: "minutes",
+      message: "The time limit must be at least 1 minute.",
+    })
   }
 
-  if (f.type === "listening" && f.maxPlays.trim() !== "" && !(Number.isInteger(Number(f.maxPlays)) && Number(f.maxPlays) >= 1)) {
-    out.push({ field: "maxPlays", message: "Plays must be 1 or more, or empty for no limit." })
+  if (
+    f.type === "listening" &&
+    f.maxPlays.trim() !== "" &&
+    !(Number.isInteger(Number(f.maxPlays)) && Number(f.maxPlays) >= 1)
+  ) {
+    out.push({
+      field: "maxPlays",
+      message: "Plays must be 1 or more, or empty for no limit.",
+    })
   }
 
   return out
 }
 
-const lines = (text: string): string[] => text.split("\n").map((l) => l.trim()).filter(Boolean)
+const lines = (text: string): string[] =>
+  text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
 
 /** Only what differs from the saved section, in the units the API takes. */
-export function toSectionChanges(f: SectionFormValue, original: VersionSection): UpdateSectionInput {
+export function toSectionChanges(
+  f: SectionFormValue,
+  original: VersionSection,
+): UpdateSectionInput {
   const out: UpdateSectionInput = {}
   const seconds = Math.round(Number(f.minutes) * 60)
 
-  if (f.title.trim() !== original.title) { out.title = f.title.trim() }
+  if (f.title.trim() !== original.title) {
+    out.title = f.title.trim()
+  }
 
-  if (f.type !== original.type) { out.type = f.type }
+  if (f.type !== original.type) {
+    out.type = f.type
+  }
 
-  if (seconds !== original.durationSeconds) { out.durationSeconds = seconds }
+  if (seconds !== original.durationSeconds) {
+    out.durationSeconds = seconds
+  }
 
-  if (f.forward !== (original.navigation === "forward_only")) { out.navigation = f.forward ? "forward_only" : "free" }
+  if (f.forward !== (original.navigation === "forward_only")) {
+    out.navigation = f.forward ? "forward_only" : "free"
+  }
 
-  if (f.change !== original.allowAnswerChange) { out.allowAnswerChange = f.change }
+  if (f.change !== original.allowAnswerChange) {
+    out.allowAnswerChange = f.change
+  }
 
   const instructions = lines(f.instructions)
 
-  if (JSON.stringify(instructions) !== JSON.stringify(original.instructions)) { out.instructions = instructions }
+  if (JSON.stringify(instructions) !== JSON.stringify(original.instructions)) {
+    out.instructions = instructions
+  }
 
   if (f.type === "listening") {
     const maxPlays = f.maxPlays.trim() === "" ? null : Number(f.maxPlays)
 
-    if (maxPlays !== (original.playback?.maxPlays ?? null) || original.playback === null) {
-      out.playback = { maxPlays, allowPause: original.playback?.allowPause ?? false, allowSeek: original.playback?.allowSeek ?? false }
+    if (
+      maxPlays !== (original.playback?.maxPlays ?? null) ||
+      original.playback === null
+    ) {
+      out.playback = {
+        maxPlays,
+        allowPause: original.playback?.allowPause ?? false,
+        allowSeek: original.playback?.allowSeek ?? false,
+      }
     }
   }
 

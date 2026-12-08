@@ -85,7 +85,9 @@ describe("the stored session", () => {
     const stop = watchSessionAcrossTabs(reload)
 
     signOut()
-    globalThis.dispatchEvent(new StorageEvent("storage", { key: "pp.admin.auth.sub" }))
+    globalThis.dispatchEvent(
+      new StorageEvent("storage", { key: "pp.admin.auth.sub" }),
+    )
     stop()
 
     expect(reload).not.toHaveBeenCalled()
@@ -200,13 +202,12 @@ describe("signOutAndRevoke", () => {
     seedSession("admin-1", "refresh-1")
 
     let finishDiscovery: (response: Response) => void = () => undefined
-    const fetchFn = vi.fn(
-      (input: RequestInfo | URL, _init?: RequestInit) =>
-        urlOf(input).endsWith("openid-configuration")
-          ? new Promise<Response>((resolve) => {
-              finishDiscovery = resolve
-            })
-          : Promise.resolve(new Response(null, { status: 200 })),
+    const fetchFn = vi.fn((input: RequestInfo | URL, _init?: RequestInit) =>
+      urlOf(input).endsWith("openid-configuration")
+        ? new Promise<Response>((resolve) => {
+            finishDiscovery = resolve
+          })
+        : Promise.resolve(new Response(null, { status: 200 })),
     )
 
     vi.stubGlobal("fetch", fetchFn)
@@ -217,7 +218,11 @@ describe("signOutAndRevoke", () => {
     expect(tokenStore.get("refresh_token")).toBeNull()
     expect(tokenStore.get("sub")).toBeNull()
 
-    finishDiscovery(Response.json({ revocation_endpoint: "https://auth.test/token/revocation" }))
+    finishDiscovery(
+      Response.json({
+        revocation_endpoint: "https://auth.test/token/revocation",
+      }),
+    )
     await done
 
     const [url, init] = fetchFn.mock.calls[1] as [string, RequestInit]
@@ -232,7 +237,10 @@ describe("signOutAndRevoke", () => {
 
   it("finishes locally and resolves when the provider is unreachable", async () => {
     seedSession("admin-1", "refresh-1")
-    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("offline"))))
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.reject(new TypeError("offline"))),
+    )
 
     await expect(signOutAndRevoke()).resolves.toBeUndefined()
 
@@ -314,7 +322,9 @@ describe("a refresh response", () => {
       ),
     )
 
-    const refreshing = getAuthClient().refresh().catch(() => null)
+    const refreshing = getAuthClient()
+      .refresh()
+      .catch(() => null)
 
     tokenStore.clear()
     answer(
@@ -344,7 +354,9 @@ describe("a refresh response", () => {
       ),
     )
 
-    const refreshing = getAuthClient().refresh().catch(() => null)
+    const refreshing = getAuthClient()
+      .refresh()
+      .catch(() => null)
 
     signOut()
     answer(
@@ -438,7 +450,9 @@ describe("a sign-out that lands while the token body is being read", () => {
     seedSession("admin-1", "refresh-1")
 
     const { read, resolveBody } = slowBody()
-    const refreshing = getAuthClient().refresh().catch(() => null)
+    const refreshing = getAuthClient()
+      .refresh()
+      .catch(() => null)
 
     await read
     endSession()

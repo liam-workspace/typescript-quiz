@@ -165,7 +165,9 @@ export function QuizDetailScreen({
   const facts = [
     LEVELS[quiz.level ?? ""] ?? "No level",
     plural(quiz.questionCount ?? 0, "question"),
-    ...(minutes > 0 ? [`${minutes} ${minutes === 1 ? "minute" : "minutes"}`] : []),
+    ...(minutes > 0
+      ? [`${minutes} ${minutes === 1 ? "minute" : "minutes"}`]
+      : []),
   ].join(" · ")
 
   return (
@@ -233,7 +235,9 @@ export function QuizDetailScreen({
             </span>
           ) : null}
           {!action.archived && action.published ? (
-            <span className="chip good">Published v{action.publishedVersion}</span>
+            <span className="chip good">
+              Published v{action.publishedVersion}
+            </span>
           ) : null}
           {!action.archived && !action.published ? (
             <span className="chip warn">Never published</span>

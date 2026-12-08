@@ -1,4 +1,10 @@
-export type ToastIcon = "check" | "alert" | "wifioff" | "refresh" | "archive" | "trash"
+export type ToastIcon =
+  | "check"
+  | "alert"
+  | "wifioff"
+  | "refresh"
+  | "archive"
+  | "trash"
 
 export interface ToastSnapshot {
   readonly id: number

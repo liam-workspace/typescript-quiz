@@ -34,7 +34,13 @@ export function QuizActions({
   onExport,
 }: QuizActionsProps): JSX.Element {
   const items: readonly MenuItem[] = [
-    { icon: "download", label: "Export as JSON", onClick: onExport, why: "", danger: false },
+    {
+      icon: "download",
+      label: "Export as JSON",
+      onClick: onExport,
+      why: "",
+      danger: false,
+    },
     {
       icon: "archive",
       label: quiz.archived ? "Unarchive" : "Archive",
@@ -59,7 +65,9 @@ export function QuizActions({
       onClick: () => {
         onAsk("deleteQuiz")
       },
-      why: quiz.published ? "Published quizzes keep results. Archive it instead." : "",
+      why: quiz.published
+        ? "Published quizzes keep results. Archive it instead."
+        : "",
       danger: true,
     },
   ]

@@ -8,13 +8,29 @@ import * as quizApi from "../lib/quiz-api.js"
 import { renderWithRouter } from "../test/renderWithRouter.js"
 import { QuizDetailScreen } from "./_shell.quizzes.$testId.js"
 
-vi.mock("../lib/quiz-api.js", () => ({ validateDraft: vi.fn().mockResolvedValue({ versionId: "v2", revision: 3, valid: true, violations: [] }), publishQuiz: vi.fn(), reviseQuiz: vi.fn(), setArchived: vi.fn(), deleteDraft: vi.fn(), deleteQuiz: vi.fn() }))
+vi.mock("../lib/quiz-api.js", () => ({
+  validateDraft: vi.fn().mockResolvedValue({
+    versionId: "v2",
+    revision: 3,
+    valid: true,
+    violations: [],
+  }),
+  publishQuiz: vi.fn(),
+  reviseQuiz: vi.fn(),
+  setArchived: vi.fn(),
+  deleteDraft: vi.fn(),
+  deleteQuiz: vi.fn(),
+}))
 
 afterEach(cleanup)
 beforeEach(() => {
   vi.mocked(quizApi.reviseQuiz).mockReset()
-  vi.mocked(quizApi.setArchived).mockReset().mockResolvedValue({ testId: "t1", archived: true, archivedAt: "x" })
-  vi.mocked(quizApi.deleteQuiz).mockReset().mockResolvedValue({ testId: "t1", releasedCandidates: 0 })
+  vi.mocked(quizApi.setArchived)
+    .mockReset()
+    .mockResolvedValue({ testId: "t1", archived: true, archivedAt: "x" })
+  vi.mocked(quizApi.deleteQuiz)
+    .mockReset()
+    .mockResolvedValue({ testId: "t1", releasedCandidates: 0 })
 })
 
 const published: AdminTestDetail = {
@@ -35,27 +51,52 @@ const published: AdminTestDetail = {
 }
 
 const show = (quiz: AdminTestDetail) =>
-  renderWithRouter(<QuizDetailScreen quiz={quiz} tab="content" />, "/quizzes/t1")
+  renderWithRouter(
+    <QuizDetailScreen quiz={quiz} tab="content" />,
+    "/quizzes/t1",
+  )
 
 describe("the quiz page actions", () => {
   it("a published quiz with no draft offers Revise, which asks first and then opens the editor", async () => {
-    vi.mocked(quizApi.reviseQuiz).mockResolvedValue({ testId: "t1", versionId: "v2", version: 2, revision: 1 })
+    vi.mocked(quizApi.reviseQuiz).mockResolvedValue({
+      testId: "t1",
+      versionId: "v2",
+      version: 2,
+      revision: 1,
+    })
     const { router } = show(published)
 
     expect(screen.queryByRole("link", { name: "Edit draft" })).toBeNull()
     await userEvent.click(screen.getByRole("button", { name: "Revise" }))
     expect(quizApi.reviseQuiz).not.toHaveBeenCalled()
-    expect(screen.getByRole("alertdialog", { name: "Revise “Shapes”?" })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole("button", { name: "Revise", description: undefined, hidden: false }))
+    expect(
+      screen.getByRole("alertdialog", { name: "Revise “Shapes”?" }),
+    ).toBeInTheDocument()
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Revise",
+        description: undefined,
+        hidden: false,
+      }),
+    )
 
     expect(quizApi.reviseQuiz).toHaveBeenCalledWith("t1")
     expect(router.state.location.pathname).toBe("/quizzes/t1/edit")
   })
 
   it("a quiz with a draft offers Edit draft, not Revise", () => {
-    show({ ...published, status: "draft", draftVersionId: "v2", draftVersion: 2, draftRevision: 3 })
+    show({
+      ...published,
+      status: "draft",
+      draftVersionId: "v2",
+      draftVersion: 2,
+      draftRevision: 3,
+    })
 
-    expect(screen.getByRole("link", { name: "Edit draft" })).toHaveAttribute("href", "/quizzes/t1/edit")
+    expect(screen.getByRole("link", { name: "Edit draft" })).toHaveAttribute(
+      "href",
+      "/quizzes/t1/edit",
+    )
     expect(screen.queryByRole("button", { name: "Revise" })).toBeNull()
   })
 
@@ -67,14 +108,24 @@ describe("the quiz page actions", () => {
   })
 
   it("Revise when the quiz already has a draft says so and offers that draft", async () => {
-    vi.mocked(quizApi.reviseQuiz).mockRejectedValue(Object.assign(Object.create(ApiError.prototype) as ApiError, { problem: { type: "draft_exists", title: "x", status: 409 } }))
+    vi.mocked(quizApi.reviseQuiz).mockRejectedValue(
+      Object.assign(Object.create(ApiError.prototype) as ApiError, {
+        problem: { type: "draft_exists", title: "x", status: 409 },
+      }),
+    )
     show(published)
 
     await userEvent.click(screen.getByRole("button", { name: "Revise" }))
-    await userEvent.click(screen.getByRole("button", { name: "Revise", description: undefined }))
+    await userEvent.click(
+      screen.getByRole("button", { name: "Revise", description: undefined }),
+    )
 
-    expect(await screen.findByText("This quiz already has a draft.")).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Open the draft" })).toHaveAttribute("href", "/quizzes/t1/edit")
+    expect(
+      await screen.findByText("This quiz already has a draft."),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: "Open the draft" }),
+    ).toHaveAttribute("href", "/quizzes/t1/edit")
   })
 
   it("More lists the actions; Archive from it asks, and Cancel returns focus to More", async () => {
@@ -86,7 +137,9 @@ describe("the quiz page actions", () => {
     expect(screen.getByRole("dialog", { name: "Shapes" })).toBeInTheDocument()
     await userEvent.click(screen.getByRole("button", { name: /^Archive/ }))
     expect(screen.queryByRole("dialog", { name: "Shapes" })).toBeNull()
-    expect(screen.getByRole("alertdialog", { name: "Archive “Shapes”?" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("alertdialog", { name: "Archive “Shapes”?" }),
+    ).toBeInTheDocument()
     expect(quizApi.setArchived).not.toHaveBeenCalled()
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }))
 
@@ -123,7 +176,9 @@ describe("the quiz page actions", () => {
     cleanup()
     show({ ...published, status: "archived", archived: true })
     await userEvent.click(screen.getByRole("button", { name: "More actions" }))
-    expect(screen.getByRole("button", { name: /Unarchive/ })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /Unarchive/ }),
+    ).toBeInTheDocument()
   })
 
   it("an archived published quiz can still be revised", () => {
@@ -133,7 +188,15 @@ describe("the quiz page actions", () => {
   })
 
   it("a never-published quiz can be deleted: the menu asks, then goes to the list", async () => {
-    const { router } = show({ ...published, status: "draft", publishedVersion: null, currentVersionId: null, draftVersionId: "v1", draftVersion: 1, draftRevision: 2 })
+    const { router } = show({
+      ...published,
+      status: "draft",
+      publishedVersion: null,
+      currentVersionId: null,
+      draftVersionId: "v1",
+      draftVersion: 1,
+      draftRevision: 2,
+    })
 
     await userEvent.click(screen.getByRole("button", { name: "More actions" }))
     await userEvent.click(screen.getByRole("button", { name: /Delete quiz/ }))
@@ -151,7 +214,9 @@ describe("the quiz page actions", () => {
     const { router } = show(published)
 
     await userEvent.click(screen.getByRole("button", { name: "More actions" }))
-    await userEvent.click(screen.getByRole("button", { name: /Export as JSON/ }))
+    await userEvent.click(
+      screen.getByRole("button", { name: /Export as JSON/ }),
+    )
 
     expect(router.state.location.pathname).toBe("/quizzes/t1/export")
     expect(screen.queryByRole("dialog")).toBeNull()

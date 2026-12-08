@@ -80,9 +80,7 @@ describe("LearnersScreen", () => {
         ? new Promise<AdminLearnerPage>((resolve) => {
             release = resolve
           })
-        : Promise.resolve(
-            page(query.search === "" ? [learner(), leo] : [leo]),
-          ),
+        : Promise.resolve(page(query.search === "" ? [learner(), leo] : [leo])),
     )
 
     renderWithRouter(<LearnersScreen api={api(list as LearnersApi["list"])} />)
@@ -225,7 +223,9 @@ describe("LearnersScreen", () => {
       expect(writeText).toHaveBeenCalledWith(
         expect.stringContaining("/admin/users/new"),
       )
-      await userEvent.click(screen.getByRole("button", { name: "Copy address" }))
+      await userEvent.click(
+        screen.getByRole("button", { name: "Copy address" }),
+      )
       await waitFor(() => {
         expect(toastStore.getSnapshot()?.message).toBe(
           "Could not copy. Select the address instead.",

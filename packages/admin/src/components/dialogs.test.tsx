@@ -41,7 +41,12 @@ describe("ConfirmDialog", () => {
 
     render(
       <>
-        <button type="button" ref={(node) => { target.current = node }}>
+        <button
+          type="button"
+          ref={(node) => {
+            target.current = node
+          }}
+        >
           Elsewhere
         </button>
         <Harness returnFocusTo={target} />

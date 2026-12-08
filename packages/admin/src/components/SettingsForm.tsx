@@ -37,7 +37,9 @@ export function SettingsForm({
             {...control}
             className="input"
             value={value.title}
-            onChange={(event) => onChange({ ...value, title: event.target.value })}
+            onChange={(event) =>
+              onChange({ ...value, title: event.target.value })
+            }
           />
         )}
       </FormField>

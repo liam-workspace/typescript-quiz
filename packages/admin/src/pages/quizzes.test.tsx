@@ -214,22 +214,41 @@ describe("quiz detail", () => {
     answer({ "/api/admin/tests?limit=20": page([quiz("q1", "Warm-up")]) })
     const { router } = visit("/quizzes")
 
-    expect(await screen.findByRole("link", { name: "New quiz" })).toHaveAttribute("href", "/quizzes/new")
-    expect(screen.getByRole("link", { name: "Import" })).toHaveAttribute("href", "/quizzes/import")
+    expect(
+      await screen.findByRole("link", { name: "New quiz" }),
+    ).toHaveAttribute("href", "/quizzes/new")
+    expect(screen.getByRole("link", { name: "Import" })).toHaveAttribute(
+      "href",
+      "/quizzes/import",
+    )
 
     await userEvent.click(screen.getByRole("link", { name: "New quiz" }))
-    expect(await screen.findByRole("heading", { level: 1, name: "New quiz" })).toBeInTheDocument()
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "New quiz" }),
+    ).toBeInTheDocument()
     await router.navigate({ to: "/quizzes/import" })
-    expect(await screen.findByRole("heading", { level: 1, name: "Import a quiz" })).toBeInTheDocument()
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Import a quiz" }),
+    ).toBeInTheDocument()
   })
 
   it("exports the version it was asked for, and ignores a version that is not a number", async () => {
-    const doc = { title: "Shapes", slug: "shapes", durationSeconds: 60, sections: [] }
-    const fetch = answer({ "/api/admin/tests/q1/export?version=2": doc, "/api/admin/tests/q1/export": doc })
+    const doc = {
+      title: "Shapes",
+      slug: "shapes",
+      durationSeconds: 60,
+      sections: [],
+    }
+    const fetch = answer({
+      "/api/admin/tests/q1/export?version=2": doc,
+      "/api/admin/tests/q1/export": doc,
+    })
     visit("/quizzes/q1/export?version=2")
 
     expect(await screen.findByText(/"slug": "shapes"/)).toBeInTheDocument()
-    expect(fetch.mock.calls.at(-1)?.[0]).toBe("/api/admin/tests/q1/export?version=2")
+    expect(fetch.mock.calls.at(-1)?.[0]).toBe(
+      "/api/admin/tests/q1/export?version=2",
+    )
 
     for (const bad of ["abc", "0", "-1", "1.5", "1e21", "9007199254740993"]) {
       cleanup()
@@ -237,24 +256,50 @@ describe("quiz detail", () => {
       visit(`/quizzes/q1/export?version=${bad}`)
       // oxlint-disable-next-line no-await-in-loop -- each page must finish before the next is opened
       expect(await screen.findByText(/"slug": "shapes"/)).toBeInTheDocument()
-      expect(fetch.mock.calls.map((call) => call[0])).toEqual(["/api/admin/tests/q1/export"])
+      expect(fetch.mock.calls.map((call) => call[0])).toEqual([
+        "/api/admin/tests/q1/export",
+      ])
     }
   })
 
   it("moving to another version of the export does not leave the old one on screen", async () => {
-    const doc = { title: "Shapes", slug: "shapes", durationSeconds: 60, sections: [] }
+    const doc = {
+      title: "Shapes",
+      slug: "shapes",
+      durationSeconds: 60,
+      sections: [],
+    }
     const never = new Promise<Response>(noop)
 
-    answer({ "/api/admin/tests/q1/export?version=2": doc, "/api/admin/tests/q1/export?version=3": () => never })
+    answer({
+      "/api/admin/tests/q1/export?version=2": doc,
+      "/api/admin/tests/q1/export?version=3": () => never,
+    })
     const { router } = visit("/quizzes/q1/export?version=2")
 
     expect(await screen.findByText(/"slug": "shapes"/)).toBeInTheDocument()
-    await router.navigate({ to: "/quizzes/$testId/export", params: { testId: "q1" }, search: { version: 3 } })
-    await waitFor(() => expect(screen.queryByText(/"slug": "shapes"/)).toBeNull())
+    await router.navigate({
+      to: "/quizzes/$testId/export",
+      params: { testId: "q1" },
+      search: { version: 3 },
+    })
+    await waitFor(() =>
+      expect(screen.queryByText(/"slug": "shapes"/)).toBeNull(),
+    )
   })
 
   describe("after an action the page shows the new state", () => {
-    const published = { ...detail, id: "q1", status: "published", currentVersionId: "v1", archived: false, publishedVersion: 1, draftVersionId: null, draftVersion: null, draftRevision: null }
+    const published = {
+      ...detail,
+      id: "q1",
+      status: "published",
+      currentVersionId: "v1",
+      archived: false,
+      publishedVersion: 1,
+      draftVersionId: null,
+      draftVersion: null,
+      draftRevision: null,
+    }
     const questions = "/api/admin/questions?limit=20&testId=q1"
 
     it("archiving offers Unarchive", async () => {
@@ -266,21 +311,45 @@ describe("quiz detail", () => {
         "/api/admin/tests/q1/archive": () => {
           current = { ...published, status: "archived", archived: true }
 
-          return Response.json({ testId: "q1", archived: true, archivedAt: "x" })
+          return Response.json({
+            testId: "q1",
+            archived: true,
+            archivedAt: "x",
+          })
         },
       })
       visit("/quizzes/q1")
-      await userEvent.click(await screen.findByRole("button", { name: "More actions" }))
+      await userEvent.click(
+        await screen.findByRole("button", { name: "More actions" }),
+      )
       await userEvent.click(screen.getByRole("button", { name: /^Archive/ }))
       await userEvent.click(screen.getByRole("button", { name: "Archive" }))
 
-      await userEvent.click(await screen.findByRole("button", { name: "More actions" }))
-      expect(await screen.findByRole("button", { name: /Unarchive/ })).toBeInTheDocument()
+      await userEvent.click(
+        await screen.findByRole("button", { name: "More actions" }),
+      )
+      expect(
+        await screen.findByRole("button", { name: /Unarchive/ }),
+      ).toBeInTheDocument()
     })
 
     it("deleting the draft of an archived quiz leaves no Edit draft or Delete draft", async () => {
-      const archivedWithDraft = { ...published, versionId: "v2", revision: 4, status: "archived", archived: true, draftVersionId: "v2", draftVersion: 2, draftRevision: 4 }
-      const archivedPublished = { ...published, revision: 4, status: "archived", archived: true }
+      const archivedWithDraft = {
+        ...published,
+        versionId: "v2",
+        revision: 4,
+        status: "archived",
+        archived: true,
+        draftVersionId: "v2",
+        draftVersion: 2,
+        draftRevision: 4,
+      }
+      const archivedPublished = {
+        ...published,
+        revision: 4,
+        status: "archived",
+        archived: true,
+      }
       let current: object = archivedWithDraft
 
       answer({
@@ -289,19 +358,37 @@ describe("quiz detail", () => {
         "/api/admin/tests/q1/draft?revision=4": () => {
           current = archivedPublished
 
-          return Response.json({ testId: "q1", deletedVersion: 2, releasedCandidates: 0 })
+          return Response.json({
+            testId: "q1",
+            deletedVersion: 2,
+            releasedCandidates: 0,
+          })
         },
       })
       visit("/quizzes/q1")
-      expect(await screen.findByRole("link", { name: "Edit draft" })).toBeInTheDocument()
-      await userEvent.click(screen.getByRole("button", { name: "More actions" }))
-      await userEvent.click(screen.getByRole("button", { name: /Delete draft/ }))
-      await userEvent.click(screen.getByRole("button", { name: "Delete draft" }))
+      expect(
+        await screen.findByRole("link", { name: "Edit draft" }),
+      ).toBeInTheDocument()
+      await userEvent.click(
+        screen.getByRole("button", { name: "More actions" }),
+      )
+      await userEvent.click(
+        screen.getByRole("button", { name: /Delete draft/ }),
+      )
+      await userEvent.click(
+        screen.getByRole("button", { name: "Delete draft" }),
+      )
 
-      expect(await screen.findByRole("button", { name: "Revise" })).toBeInTheDocument()
+      expect(
+        await screen.findByRole("button", { name: "Revise" }),
+      ).toBeInTheDocument()
       expect(screen.queryByRole("link", { name: "Edit draft" })).toBeNull()
-      await userEvent.click(screen.getByRole("button", { name: "More actions" }))
-      expect(screen.getByRole("button", { name: /Delete draft/ })).toBeDisabled()
+      await userEvent.click(
+        screen.getByRole("button", { name: "More actions" }),
+      )
+      expect(
+        screen.getByRole("button", { name: /Delete draft/ }),
+      ).toBeDisabled()
     })
   })
 

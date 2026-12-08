@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { formatDay, greetingFor, initialOf, percent, plural, shortId } from "./format.js"
+import {
+  formatDay,
+  greetingFor,
+  initialOf,
+  percent,
+  plural,
+  shortId,
+} from "./format.js"
 
 describe("format", () => {
   it("pluralises", () => {
@@ -24,7 +31,9 @@ describe("format", () => {
 
   it("formats a day and survives a bad value", () => {
     // Browsers and Node disagree on the comma, so accept both.
-    expect(formatDay("2026-12-01T09:30:00.000Z", "UTC")).toMatch(/^Tue,? 1 Dec$/u)
+    expect(formatDay("2026-12-01T09:30:00.000Z", "UTC")).toMatch(
+      /^Tue,? 1 Dec$/u,
+    )
     expect(formatDay("not a date")).toBe("Unknown date")
     expect(formatDay("")).toBe("Unknown date")
   })

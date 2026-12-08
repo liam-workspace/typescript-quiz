@@ -106,7 +106,11 @@ describe("LearnerPreview", () => {
         type="multi_choice"
         figure={null}
         choices={[{ text: "a" }, { text: "b" }]}
-        stimulus={{ kind: "passage", title: "The Garden", bodyText: "Beans grow." }}
+        stimulus={{
+          kind: "passage",
+          title: "The Garden",
+          bodyText: "Beans grow.",
+        }}
       />,
     )
 
@@ -164,27 +168,71 @@ describe("LearnerPreview", () => {
 })
 
 describe("LearnerPreview choice pictures", () => {
-  const SAFE = '<svg viewBox="0 0 10 10" role="img"><circle cx="5" cy="5" r="4" fill="none" stroke="currentColor"/></svg>'
+  const SAFE =
+    '<svg viewBox="0 0 10 10" role="img"><circle cx="5" cy="5" r="4" fill="none" stroke="currentColor"/></svg>'
   const hostile = [
-    ["a script element", '<svg viewBox="0 0 10 10"><script>alert(1)</script></svg>'],
-    ["an event handler", '<svg viewBox="0 0 10 10" onload="alert(1)"><circle cx="5" cy="5" r="4"/></svg>'],
-    ["a javascript: link", '<svg viewBox="0 0 10 10"><a href="javascript:alert(1)"><circle cx="5" cy="5" r="4"/></a></svg>'],
-    ["a tag hidden inside an attribute-looking text", '<svg viewBox="0 0 1 1"><text>x="</text><svg onload=alert(1)>"</text></svg>'],
-    ["a handler hidden after a single-quote in text", "<svg viewBox=\"0 0 9 9\"><text>fill='</text><rect width=\"9\" height=\"9\" onmouseover=alert(1) />'</text></svg>"],
-    ["a foreignObject", '<svg viewBox="0 0 10 10"><foreignObject><div onclick="x()">hi</div></foreignObject></svg>'],
+    [
+      "a script element",
+      '<svg viewBox="0 0 10 10"><script>alert(1)</script></svg>',
+    ],
+    [
+      "an event handler",
+      '<svg viewBox="0 0 10 10" onload="alert(1)"><circle cx="5" cy="5" r="4"/></svg>',
+    ],
+    [
+      "a javascript: link",
+      '<svg viewBox="0 0 10 10"><a href="javascript:alert(1)"><circle cx="5" cy="5" r="4"/></a></svg>',
+    ],
+    [
+      "a tag hidden inside an attribute-looking text",
+      '<svg viewBox="0 0 1 1"><text>x="</text><svg onload=alert(1)>"</text></svg>',
+    ],
+    [
+      "a handler hidden after a single-quote in text",
+      '<svg viewBox="0 0 9 9"><text>fill=\'</text><rect width="9" height="9" onmouseover=alert(1) />\'</text></svg>',
+    ],
+    [
+      "a foreignObject",
+      '<svg viewBox="0 0 10 10"><foreignObject><div onclick="x()">hi</div></foreignObject></svg>',
+    ],
   ] as const
 
   it("draws a safe picture", () => {
-    const { container } = render(<LearnerPreview prompt="Pick" type="single_choice" figure={null} choices={[{ text: "a", imageSvg: SAFE }]} />)
+    const { container } = render(
+      <LearnerPreview
+        prompt="Pick"
+        type="single_choice"
+        figure={null}
+        choices={[{ text: "a", imageSvg: SAFE }]}
+      />,
+    )
 
     expect(container.querySelector(".lchoice svg circle")).not.toBeNull()
   })
 
-  it.each(hostile)("never puts %s into the page, and says why", (_name, svg) => {
-    const { container } = render(<LearnerPreview prompt="Pick" type="single_choice" figure={null} choices={[{ text: "a", imageSvg: svg }, { text: "b" }]} />)
+  it.each(hostile)(
+    "never puts %s into the page, and says why",
+    (_name, svg) => {
+      const { container } = render(
+        <LearnerPreview
+          prompt="Pick"
+          type="single_choice"
+          figure={null}
+          choices={[{ text: "a", imageSvg: svg }, { text: "b" }]}
+        />,
+      )
 
-    expect(container.querySelector("svg, script, foreignObject, a, [onload], [onclick], [onmouseover]")).toBeNull()
-    expect(container.innerHTML).not.toMatch(/javascript:|alert\(1\)/u)
-    expect(screen.getByText(/The picture on this choice cannot be shown because it is not a safe SVG/)).toBeInTheDocument()
-  })
+      expect(
+        container.querySelector(
+          "svg, script, foreignObject, a, [onload], [onclick], [onmouseover]",
+        ),
+      ).toBeNull()
+      expect(container.innerHTML).not.toMatch(/javascript:|alert\(1\)/u)
+      expect(
+        screen.getByText(
+          /The picture on this choice cannot be shown because it is not a safe SVG/,
+        ),
+      ).toBeInTheDocument()
+    },
+  )
 })

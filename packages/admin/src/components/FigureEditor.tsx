@@ -1,6 +1,13 @@
 import { figureAlt, type Figure } from "@pp/common"
 import { useId } from "react"
-import { FIGURE_FIELDS, FIGURE_KINDS, defaultFigure, figureFromForm, type FigureForm, type FigureKind } from "../lib/question-form.js"
+import {
+  FIGURE_FIELDS,
+  FIGURE_KINDS,
+  defaultFigure,
+  figureFromForm,
+  type FigureForm,
+  type FigureKind,
+} from "../lib/question-form.js"
 import { FigureView } from "./FigureView.js"
 
 export interface FigureEditorProps {
@@ -26,7 +33,10 @@ export function FigureEditor({ figure, onChange, error }: FigureEditorProps) {
   return (
     <fieldset className="stack">
       <legend className="h2">Figure</legend>
-      <p className="hint">Drawn from the numbers, so the picture always matches the question. “Not drawn to scale” is added under it.</p>
+      <p className="hint">
+        Drawn from the numbers, so the picture always matches the question. “Not
+        drawn to scale” is added under it.
+      </p>
       <div className="field">
         <label htmlFor={`${id}-kind`}>Shape</label>
         <select
@@ -40,13 +50,15 @@ export function FigureEditor({ figure, onChange, error }: FigureEditorProps) {
           }}
         >
           {FIGURE_KINDS.map(([value, label]) => (
-            <option key={value} value={value}>{label}</option>
+            <option key={value} value={value}>
+              {label}
+            </option>
           ))}
         </select>
       </div>
       {figure ? (
         <>
-          <div className="grid two">
+          <div className="two grid">
             {FIGURE_FIELDS[figure.kind].map(([key, label]) => (
               <div className="field" key={key}>
                 <label htmlFor={`${id}-${key}`}>{label}</label>
@@ -57,7 +69,12 @@ export function FigureEditor({ figure, onChange, error }: FigureEditorProps) {
                   id={`${id}-${key}`}
                   inputMode="decimal"
                   value={(figure as unknown as Record<string, string>)[key]}
-                  onChange={(event) => onChange({ ...figure, [key]: event.target.value } as FigureForm)}
+                  onChange={(event) =>
+                    onChange({
+                      ...figure,
+                      [key]: event.target.value,
+                    } as FigureForm)
+                  }
                 />
               </div>
             ))}
@@ -66,15 +83,21 @@ export function FigureEditor({ figure, onChange, error }: FigureEditorProps) {
             {drawn ? (
               <>
                 <FigureView figure={drawn} />
-                <p className="hint">Learners who cannot see it hear: “{figureAlt(drawn)}”</p>
+                <p className="hint">
+                  Learners who cannot see it hear: “{figureAlt(drawn)}”
+                </p>
               </>
             ) : (
-              <p className="hint" id={hintId}>{SIZE_HINT}</p>
+              <p className="hint" id={hintId}>
+                {SIZE_HINT}
+              </p>
             )}
           </div>
         </>
       ) : null}
-      <p className="err" id={errorId} role="alert">{message}</p>
+      <p className="err" id={errorId} role="alert">
+        {message}
+      </p>
     </fieldset>
   )
 }

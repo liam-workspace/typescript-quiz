@@ -10,8 +10,12 @@ const NAME_PAGES = 5
 
 // The result rows carry a learner id and no name, so names come from the
 // learner list. An id that is not in it still gets a stable label.
-export function directoryOf(learners: readonly AdminLearnerSummary[]): LearnerDirectory {
-  const names = new Map(learners.map((learner) => [learner.id, learner.displayName]))
+export function directoryOf(
+  learners: readonly AdminLearnerSummary[],
+): LearnerDirectory {
+  const names = new Map(
+    learners.map((learner) => [learner.id, learner.displayName]),
+  )
 
   return { nameOf: (id) => names.get(id) ?? `Learner ${shortId(id)}` }
 }

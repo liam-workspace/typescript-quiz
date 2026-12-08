@@ -14,7 +14,10 @@ describe("useNodeForm", () => {
   })
 
   it("takes the saved values when nothing is unsaved, and keeps typing when something is", () => {
-    const { result, rerender } = renderHook(({ initial }) => useNodeForm(initial, vi.fn()), { initialProps: { initial: { title: "A" } } })
+    const { result, rerender } = renderHook(
+      ({ initial }) => useNodeForm(initial, vi.fn()),
+      { initialProps: { initial: { title: "A" } } },
+    )
 
     rerender({ initial: { title: "Saved elsewhere" } })
     expect(result.current.value.title).toBe("Saved elsewhere")
@@ -26,7 +29,10 @@ describe("useNodeForm", () => {
   })
 
   it("is clean again once the saved values catch up with what was typed", () => {
-    const { result, rerender } = renderHook(({ initial }) => useNodeForm(initial, vi.fn()), { initialProps: { initial: { title: "A" } } })
+    const { result, rerender } = renderHook(
+      ({ initial }) => useNodeForm(initial, vi.fn()),
+      { initialProps: { initial: { title: "A" } } },
+    )
 
     act(() => result.current.set({ title: "B" }))
     rerender({ initial: { title: "B" } })

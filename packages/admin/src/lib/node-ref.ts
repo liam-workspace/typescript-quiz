@@ -1,4 +1,6 @@
-export type NodeRef = { kind: "settings" } | { kind: "s" | "g" | "q" | "nq"; id: string }
+export type NodeRef =
+  | { kind: "settings" }
+  | { kind: "s" | "g" | "q" | "nq"; id: string }
 
 export function parseNode(text: string | undefined): NodeRef | null {
   if (text === "settings") {

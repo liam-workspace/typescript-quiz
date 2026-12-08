@@ -147,7 +147,11 @@ export function OutlineTree({
                 </div>
               ))}
               <div className="node que">
-                <button className="addrow" type="button" onClick={() => onAdd("q", group.id)}>
+                <button
+                  className="addrow"
+                  type="button"
+                  onClick={() => onAdd("q", group.id)}
+                >
                   <Icon name="plus" size="sm" />
                   Add question
                 </button>
@@ -155,14 +159,22 @@ export function OutlineTree({
             </div>
           ))}
           <div className="node grp">
-            <button className="addrow" type="button" onClick={() => onAdd("g", section.id)}>
+            <button
+              className="addrow"
+              type="button"
+              onClick={() => onAdd("g", section.id)}
+            >
               <Icon name="plus" size="sm" />
               Add question group
             </button>
           </div>
         </div>
       ))}
-      <button className="btn sec block" type="button" onClick={() => onAdd("s", "")}>
+      <button
+        className="btn sec block"
+        type="button"
+        onClick={() => onAdd("s", "")}
+      >
         <Icon name="plus" size="sm" />
         Add section
       </button>

@@ -13,7 +13,10 @@ export interface ProblemInfo {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
-const objectsWith = (value: unknown, key: string): Array<Record<string, unknown>> | null => {
+const objectsWith = (
+  value: unknown,
+  key: string,
+): Array<Record<string, unknown>> | null => {
   if (!Array.isArray(value)) {
     return null
   }
@@ -45,8 +48,12 @@ export function readProblem(value: unknown): ProblemInfo | null {
     title: value.title,
     status: value.status,
     ...(typeof value.revision === "number" ? { revision: value.revision } : {}),
-    ...(violations ? { violations: violations as unknown as DraftViolation[] } : {}),
-    ...(issues ? { issues: issues as unknown as Array<{ message: string }> } : {}),
+    ...(violations
+      ? { violations: violations as unknown as DraftViolation[] }
+      : {}),
+    ...(issues
+      ? { issues: issues as unknown as Array<{ message: string }> }
+      : {}),
   }
 }
 
@@ -54,7 +61,8 @@ export function problemOf(error: unknown): ProblemInfo | null {
   return error instanceof ApiError ? readProblem(error.problem) : null
 }
 
-export const isDraftChanged = (error: unknown): boolean => problemOf(error)?.type === "draft_changed"
+export const isDraftChanged = (error: unknown): boolean =>
+  problemOf(error)?.type === "draft_changed"
 
 /** What the server said, one line per violation or issue, or its title, or a generic line. */
 export function problemMessages(error: unknown): string[] {

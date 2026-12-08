@@ -31,7 +31,9 @@ function guardedResponse(response: Response, ended: () => boolean): Response {
           const body: unknown = await target.json()
 
           if (ended()) {
-            throw new Error("The session ended while the request was in flight.")
+            throw new Error(
+              "The session ended while the request was in flight.",
+            )
           }
 
           return body

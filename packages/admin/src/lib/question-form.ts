@@ -18,7 +18,12 @@ export type FigureForm =
 
 export type FigureKind = FigureForm["kind"]
 
-export interface ChoiceForm { id?: string; text: string; isCorrect: boolean; imageSvg: string | null }
+export interface ChoiceForm {
+  id?: string
+  text: string
+  isCorrect: boolean
+  imageSvg: string | null
+}
 
 export interface QuestionForm {
   prompt: string
@@ -29,16 +34,28 @@ export interface QuestionForm {
   figure: FigureForm | null
 }
 
-export interface FormProblem { field: string; message: string }
+export interface FormProblem {
+  field: string
+  message: string
+}
 
 /** The patch limits of `updateQuestionSchema`, the stricter of the two, so an added question can always be edited. The contract test pins them. */
-export const LIMITS = { prompt: 20_000, label: 2_000, choices: 20, points: 1_000, tags: 20, tag: 60 } as const
+export const LIMITS = {
+  prompt: 20_000,
+  label: 2_000,
+  choices: 20,
+  points: 1_000,
+  tags: 20,
+  tag: 60,
+} as const
 
 const FIGURE_SIZE_MESSAGES: Record<FigureKind, string> = {
   rect: "Check the figure sizes. Length and width must be more than 0.",
-  triangle: "Check the figure sizes. Angles in a triangle must add up to less than 180.",
+  triangle:
+    "Check the figure sizes. Angles in a triangle must add up to less than 180.",
   circle: "Check the figure sizes. The radius must be more than 0.",
-  angle: "Check the figure sizes. The angle must be more than 0 and less than 180, or ?.",
+  angle:
+    "Check the figure sizes. The angle must be more than 0 and less than 180, or ?.",
 }
 
 export const FIGURE_KINDS: ReadonlyArray<readonly [FigureKind | "", string]> = [
@@ -49,22 +66,35 @@ export const FIGURE_KINDS: ReadonlyArray<readonly [FigureKind | "", string]> = [
   ["angle", "One angle"],
 ]
 
-export const FIGURE_FIELDS: Record<FigureKind, ReadonlyArray<readonly [string, string]>> = {
-  rect: [["w", "Length (cm)"], ["h", "Width (cm)"]],
-  triangle: [["a", "First angle (°)"], ["b", "Second angle (°)"]],
+export const FIGURE_FIELDS: Record<
+  FigureKind,
+  ReadonlyArray<readonly [string, string]>
+> = {
+  rect: [
+    ["w", "Length (cm)"],
+    ["h", "Width (cm)"],
+  ],
+  triangle: [
+    ["a", "First angle (°)"],
+    ["b", "Second angle (°)"],
+  ],
   circle: [["r", "Radius (cm)"]],
   angle: [["deg", "Angle (°), or ? to ask for it"]],
 }
 
 export function defaultFigure(kind: FigureKind): FigureForm {
   switch (kind) {
-    case "rect": return { kind, w: "8", h: "5" }
+    case "rect":
+      return { kind, w: "8", h: "5" }
 
-    case "triangle": return { kind, a: "50", b: "60" }
+    case "triangle":
+      return { kind, a: "50", b: "60" }
 
-    case "circle": return { kind, r: "6" }
+    case "circle":
+      return { kind, r: "6" }
 
-    case "angle": return { kind, deg: "40" }
+    case "angle":
+      return { kind, deg: "40" }
   }
 }
 
@@ -74,27 +104,39 @@ export function figureToForm(figure: Figure | null): FigureForm | null {
   }
 
   switch (figure.kind) {
-    case "rect": return { kind: "rect", w: String(figure.w), h: String(figure.h) }
+    case "rect":
+      return { kind: "rect", w: String(figure.w), h: String(figure.h) }
 
-    case "triangle": return { kind: "triangle", a: String(figure.a), b: String(figure.b) }
+    case "triangle":
+      return { kind: "triangle", a: String(figure.a), b: String(figure.b) }
 
-    case "circle": return { kind: "circle", r: String(figure.r) }
+    case "circle":
+      return { kind: "circle", r: String(figure.r) }
 
-    case "angle": return { kind: "angle", deg: String(figure.deg) }
+    case "angle":
+      return { kind: "angle", deg: String(figure.deg) }
   }
 }
 
-const num = (value: string): number => (value.trim() === "" ? Number.NaN : Number(value.trim()))
+const num = (value: string): number =>
+  value.trim() === "" ? Number.NaN : Number(value.trim())
 
 function rawFigure(form: FigureForm): unknown {
   switch (form.kind) {
-    case "rect": return { kind: form.kind, w: num(form.w), h: num(form.h) }
+    case "rect":
+      return { kind: form.kind, w: num(form.w), h: num(form.h) }
 
-    case "triangle": return { kind: form.kind, a: num(form.a), b: num(form.b) }
+    case "triangle":
+      return { kind: form.kind, a: num(form.a), b: num(form.b) }
 
-    case "circle": return { kind: form.kind, r: num(form.r) }
+    case "circle":
+      return { kind: form.kind, r: num(form.r) }
 
-    case "angle": return { kind: form.kind, deg: form.deg.trim() === "?" ? "?" : num(form.deg) }
+    case "angle":
+      return {
+        kind: form.kind,
+        deg: form.deg.trim() === "?" ? "?" : num(form.deg),
+      }
   }
 }
 
@@ -115,7 +157,10 @@ export const emptyQuestionForm = (): QuestionForm => ({
   points: "1",
   tags: "",
   figure: null,
-  choices: [{ text: "", isCorrect: true, imageSvg: null }, { text: "", isCorrect: false, imageSvg: null }],
+  choices: [
+    { text: "", isCorrect: true, imageSvg: null },
+    { text: "", isCorrect: false, imageSvg: null },
+  ],
 })
 
 export function formFromQuestion(q: VersionQuestion): QuestionForm {
@@ -125,7 +170,12 @@ export function formFromQuestion(q: VersionQuestion): QuestionForm {
     points: String(q.points),
     tags: q.tags.join(", "),
     figure: figureToForm(q.figure),
-    choices: q.choices.map((c) => ({ id: c.id, text: formatInlineMath(c.labelBlocks, c.label), isCorrect: c.isCorrect, imageSvg: c.imageSvg })),
+    choices: q.choices.map((c) => ({
+      id: c.id,
+      text: formatInlineMath(c.labelBlocks, c.label),
+      isCorrect: c.isCorrect,
+      imageSvg: c.imageSvg,
+    })),
   }
 }
 
@@ -138,7 +188,8 @@ function plain(text: string): string {
 
 export function checkQuestionForm(f: QuestionForm): readonly FormProblem[] {
   const problems: FormProblem[] = []
-  const add = (field: string, message: string): void => void problems.push({ field, message })
+  const add = (field: string, message: string): void =>
+    void problems.push({ field, message })
 
   if (f.prompt.trim() === "") {
     add("prompt", "Enter the question.")
@@ -204,7 +255,14 @@ export function checkQuestionForm(f: QuestionForm): readonly FormProblem[] {
     if (!figure) {
       add("figure", FIGURE_SIZE_MESSAGES[f.figure.kind])
     } else {
-      const problem = figureProblem({ prompt: plain(f.prompt), choices: f.choices.map((c) => ({ label: plain(c.text), isCorrect: c.isCorrect })), figure })
+      const problem = figureProblem({
+        prompt: plain(f.prompt),
+        choices: f.choices.map((c) => ({
+          label: plain(c.text),
+          isCorrect: c.isCorrect,
+        })),
+        figure,
+      })
 
       if (problem) {
         add("figure", problem.detail)
@@ -215,12 +273,21 @@ export function checkQuestionForm(f: QuestionForm): readonly FormProblem[] {
   return problems
 }
 
-const tagsOf = (text: string): readonly string[] => text.split(",").map((t) => t.trim()).filter(Boolean)
+const tagsOf = (text: string): readonly string[] =>
+  text
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean)
 
-function textPayload(text: string): { text: string; blocks: ContentBlock[] | null } {
+function textPayload(text: string): {
+  text: string
+  blocks: ContentBlock[] | null
+} {
   const out = inlineToPayload(text)
 
-  return out.ok ? { text: out.text, blocks: out.blocks } : { text: text.trim(), blocks: null }
+  return out.ok
+    ? { text: out.text, blocks: out.blocks }
+    : { text: text.trim(), blocks: null }
 }
 
 function checkedFigure(form: FigureForm | null): Figure | null {
@@ -234,7 +301,11 @@ function checkedFigure(form: FigureForm | null): Figure | null {
 }
 
 /** Call only after `checkQuestionForm` found nothing. */
-export function toAddBody(f: QuestionForm, groupId: string, revision: number): AddQuestionInput & { revision: number; groupId: string } {
+export function toAddBody(
+  f: QuestionForm,
+  groupId: string,
+  revision: number,
+): AddQuestionInput & { revision: number; groupId: string } {
   const prompt = textPayload(f.prompt)
   const figure = checkedFigure(f.figure)
   const tags = tagsOf(f.tags)
@@ -262,7 +333,10 @@ export function toAddBody(f: QuestionForm, groupId: string, revision: number): A
 }
 
 /** The whole question as it should now be: the server replaces the choice list and clears empty blocks. */
-export function toPatchBody(f: QuestionForm, revision: number): DraftQuestionPatch {
+export function toPatchBody(
+  f: QuestionForm,
+  revision: number,
+): DraftQuestionPatch {
   const prompt = textPayload(f.prompt)
 
   return {

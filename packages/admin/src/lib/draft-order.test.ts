@@ -6,7 +6,13 @@ import { nodeText, parseNode } from "./node-ref.js"
 const two = () => {
   const d = versionDetail()
 
-  d.sections.push({ ...d.sections[0], id: "00000000-0000-4000-8000-0000000000b2", ordinal: 2, title: "Second", groups: [] })
+  d.sections.push({
+    ...d.sections[0],
+    id: "00000000-0000-4000-8000-0000000000b2",
+    ordinal: 2,
+    title: "Second",
+    groups: [],
+  })
 
   return d
 }
@@ -15,9 +21,31 @@ describe("moveInOrder", () => {
   it("moves a section, a group inside its section and a question inside its group", () => {
     const d = two()
 
-    expect(moveInOrder(d, "s", d.sections[1].id, -1)).toEqual({ sections: [d.sections[1].id, IDS.section] })
-    expect(moveInOrder(d, "q", IDS.q1, 1)).toEqual({ questions: { [IDS.group]: [IDS.q2, IDS.q1] } })
-    expect(moveInOrder({ ...d, sections: [{ ...d.sections[0], groups: [d.sections[0].groups[0], { ...d.sections[0].groups[0], id: "g2" }] }] }, "g", "g2", -1)).toEqual({ groups: { [IDS.section]: ["g2", IDS.group] } })
+    expect(moveInOrder(d, "s", d.sections[1].id, -1)).toEqual({
+      sections: [d.sections[1].id, IDS.section],
+    })
+    expect(moveInOrder(d, "q", IDS.q1, 1)).toEqual({
+      questions: { [IDS.group]: [IDS.q2, IDS.q1] },
+    })
+    expect(
+      moveInOrder(
+        {
+          ...d,
+          sections: [
+            {
+              ...d.sections[0],
+              groups: [
+                d.sections[0].groups[0],
+                { ...d.sections[0].groups[0], id: "g2" },
+              ],
+            },
+          ],
+        },
+        "g",
+        "g2",
+        -1,
+      ),
+    ).toEqual({ groups: { [IDS.section]: ["g2", IDS.group] } })
   })
 
   it("is null at either end and for an id it does not know", () => {
@@ -43,11 +71,20 @@ describe("node references", () => {
   it("finds a node in the detail", () => {
     const d = versionDetail()
 
-    expect(findNode(d, { kind: "q", id: IDS.q2 })).toMatchObject({ question: { id: IDS.q2 }, group: { id: IDS.group }, section: { id: IDS.section } })
-    expect(findNode(d, { kind: "s", id: IDS.section })).toMatchObject({ section: { id: IDS.section } })
+    expect(findNode(d, { kind: "q", id: IDS.q2 })).toMatchObject({
+      question: { id: IDS.q2 },
+      group: { id: IDS.group },
+      section: { id: IDS.section },
+    })
+    expect(findNode(d, { kind: "s", id: IDS.section })).toMatchObject({
+      section: { id: IDS.section },
+    })
     expect(findNode(d, { kind: "q", id: "gone" })).toBeNull()
     expect(findNode(d, { kind: "settings" })).toEqual({})
-    expect(findNode(d, { kind: "nq", id: IDS.group })).toMatchObject({ group: { id: IDS.group }, section: { id: IDS.section } })
+    expect(findNode(d, { kind: "nq", id: IDS.group })).toMatchObject({
+      group: { id: IDS.group },
+      section: { id: IDS.section },
+    })
     expect(findNode(d, { kind: "nq", id: IDS.group })?.question).toBeUndefined()
     expect(findNode(d, { kind: "nq", id: "gone" })).toBeNull()
     expect(findNode(d, { kind: "s", id: IDS.group })).toBeNull()
@@ -62,6 +99,8 @@ describe("node references", () => {
     d.sections[0].groups[0].questions[0].prompt = "  What   is\nthis?  "
 
     expect(outlineLabel(d).get(IDS.q1)).toBe("1. What is this?")
-    expect(outlineLabel(d).get(IDS.q2)).toBe("2. Which picture shows a triangle?")
+    expect(outlineLabel(d).get(IDS.q2)).toBe(
+      "2. Which picture shows a triangle?",
+    )
   })
 })

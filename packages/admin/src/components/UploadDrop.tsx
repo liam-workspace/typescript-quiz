@@ -27,19 +27,30 @@ export function UploadDrop({ busy, error, onFile }: UploadDropProps) {
         <strong>Drop a file here</strong>
         <label className="btn filebtn">
           Choose file
-          <input type="file" accept=".mp3,.wav,.png,.jpg,.jpeg,.webp" aria-label="Choose a file to upload" disabled={busy} onChange={(event) => {
-            const file = event.target.files?.[0]
+          <input
+            type="file"
+            accept=".mp3,.wav,.png,.jpg,.jpeg,.webp"
+            aria-label="Choose a file to upload"
+            disabled={busy}
+            onChange={(event) => {
+              const file = event.target.files?.[0]
 
-            if (file) {
-              onFile(file)
-            }
-          }} />
+              if (file) {
+                onFile(file)
+              }
+            }}
+          />
         </label>
         <span className="hint">MP3, WAV, PNG, JPEG or WebP, up to 20 MB</span>
       </div>
       <div role={error ? "alert" : "status"}>
         {busy ? <p className="meta">Uploading…</p> : null}
-        {error ? <p className="notice bad"><Icon name="alert" /><span>{error}</span></p> : null}
+        {error ? (
+          <p className="notice bad">
+            <Icon name="alert" />
+            <span>{error}</span>
+          </p>
+        ) : null}
       </div>
     </div>
   )

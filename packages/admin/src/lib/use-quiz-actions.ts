@@ -61,11 +61,20 @@ export function useQuizActions(quiz: ActionQuiz): QuizActions {
       const made = await reviseQuiz(quiz.id)
       const from = quiz.publishedVersion ?? made.version - 1
 
-      showToast(`Draft v${String(made.version)} created from v${String(from)}. Worked solutions were copied.`)
-      await navigate({ to: "/quizzes/$testId/edit", params: { testId: quiz.id }, search: {} })
+      showToast(
+        `Draft v${String(made.version)} created from v${String(from)}. Worked solutions were copied.`,
+      )
+      await navigate({
+        to: "/quizzes/$testId/edit",
+        params: { testId: quiz.id },
+        search: {},
+      })
     } else if (action === "archive" || action === "unarchive") {
       await setArchived(quiz.id, action === "archive")
-      showToast(action === "archive" ? "Archived." : "Back in the library.", action === "archive" ? "archive" : "check")
+      showToast(
+        action === "archive" ? "Archived." : "Back in the library.",
+        action === "archive" ? "archive" : "check",
+      )
       await router.invalidate()
     } else if (action === "deleteDraft") {
       await deleteDraft(quiz.id, quiz.draftRevision ?? 0)

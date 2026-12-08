@@ -6,7 +6,9 @@ const first = { items: ["a"], nextCursor: "c1" }
 
 describe("usePagedList", () => {
   it("appends the next page and stops when the cursor ends", async () => {
-    const readPage = vi.fn(() => Promise.resolve({ items: ["b"], nextCursor: null }))
+    const readPage = vi.fn(() =>
+      Promise.resolve({ items: ["b"], nextCursor: null }),
+    )
     const { result } = renderHook(() => usePagedList(first, readPage))
 
     expect(result.current.hasMore).toBe(true)
@@ -23,7 +25,9 @@ describe("usePagedList", () => {
   })
 
   it("reads once when asked twice in the same frame", async () => {
-    const readPage = vi.fn(() => Promise.resolve({ items: ["b"], nextCursor: null }))
+    const readPage = vi.fn(() =>
+      Promise.resolve({ items: ["b"], nextCursor: null }),
+    )
     const { result } = renderHook(() => usePagedList(first, readPage))
 
     await act(() => {
@@ -39,7 +43,11 @@ describe("usePagedList", () => {
 
   it("keeps the rows and allows a retry after a failure", async () => {
     const readPage = vi
-      .fn<(cursor: string) => Promise<{ items: string[]; nextCursor: string | null }>>()
+      .fn<
+        (
+          cursor: string,
+        ) => Promise<{ items: string[]; nextCursor: string | null }>
+      >()
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValueOnce({ items: ["b"], nextCursor: null })
     const { result } = renderHook(() => usePagedList(first, readPage))
@@ -67,7 +75,9 @@ describe("usePagedList", () => {
 
   it("does nothing without a next page", () => {
     const readPage = vi.fn()
-    const { result } = renderHook(() => usePagedList({ items: ["a"], nextCursor: null }, readPage))
+    const { result } = renderHook(() =>
+      usePagedList({ items: ["a"], nextCursor: null }, readPage),
+    )
 
     act(() => {
       result.current.loadMore()

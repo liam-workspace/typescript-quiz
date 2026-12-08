@@ -13,7 +13,10 @@ export interface FoundNode {
   question?: VersionQuestion
 }
 
-export function findNode(detail: VersionDetail, ref: NodeRef): FoundNode | null {
+export function findNode(
+  detail: VersionDetail,
+  ref: NodeRef,
+): FoundNode | null {
   if (ref.kind === "settings") {
     return {}
   }

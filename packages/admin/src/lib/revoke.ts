@@ -40,7 +40,9 @@ async function revocationEndpoint(
 
 // Best effort: the local sign-out has already happened, so every failure,
 // including a timeout, is swallowed. The token is never logged.
-export async function revokeRefreshToken(options: RevokeOptions): Promise<void> {
+export async function revokeRefreshToken(
+  options: RevokeOptions,
+): Promise<void> {
   const controller = new AbortController()
   const timer = globalThis.setTimeout(() => {
     controller.abort()

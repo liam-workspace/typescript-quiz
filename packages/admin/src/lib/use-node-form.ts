@@ -4,7 +4,10 @@ import { useEffect, useState } from "react"
  * Form state for one node. What the author has typed survives the draft changing underneath
  * (their own reorder, say); once nothing is unsaved the saved values are taken as they arrive.
  */
-export function useNodeForm<T>(initial: T, onDirty: (dirty: boolean) => void): { value: T; set: (next: T) => void; dirty: boolean } {
+export function useNodeForm<T>(
+  initial: T,
+  onDirty: (dirty: boolean) => void,
+): { value: T; set: (next: T) => void; dirty: boolean } {
   const saved = JSON.stringify(initial)
   const [value, setValue] = useState(initial)
   const [base, setBase] = useState(saved)

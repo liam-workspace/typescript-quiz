@@ -136,14 +136,23 @@ export function DraftEditorScreen({
   async function add(kind: "s" | "g" | "q", parentId: string): Promise<void> {
     if (kind === "s") {
       const made = await editor.apply((revision) =>
-        addSection(detail.versionId, { revision, title: "New section", type: "vocabulary", durationSeconds: 300, navigation: "free", allowAnswerChange: true }),
+        addSection(detail.versionId, {
+          revision,
+          title: "New section",
+          type: "vocabulary",
+          durationSeconds: 300,
+          navigation: "free",
+          allowAnswerChange: true,
+        }),
       )
 
       if (made) {
         onNode({ kind: "s", id: made.id })
       }
     } else if (kind === "g") {
-      const made = await editor.apply((revision) => addGroup(detail.versionId, { revision, sectionId: parentId }))
+      const made = await editor.apply((revision) =>
+        addGroup(detail.versionId, { revision, sectionId: parentId }),
+      )
 
       if (made) {
         onNode({ kind: "g", id: made.id })
@@ -201,7 +210,13 @@ export function DraftEditorScreen({
                 {editor.error}
               </p>
             ) : null}
-            <NodeEditor key={loads} editor={editor} node={node} onDirty={setDirty} onNode={afterAction} />
+            <NodeEditor
+              key={loads}
+              editor={editor}
+              node={node}
+              onDirty={setDirty}
+              onNode={afterAction}
+            />
           </div>
         </section>
       </div>

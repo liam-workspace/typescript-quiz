@@ -11,9 +11,12 @@ import { showToast } from "../lib/toast.js"
 export const Route = createFileRoute("/_shell/quizzes_/$testId/export")({
   // The key is always returned: the router merges the raw query under what is
   // returned here, so a bad value must be overwritten, not left out.
-  validateSearch: (search: Record<string, unknown>): { version?: number | undefined } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { version?: number | undefined } => ({
     version:
-      Number.isInteger(Number(search.version)) && Number(search.version) > 0 &&
+      Number.isInteger(Number(search.version)) &&
+      Number(search.version) > 0 &&
       Number(search.version) <= Number.MAX_SAFE_INTEGER
         ? Number(search.version)
         : undefined,
@@ -94,7 +97,11 @@ export function ExportScreen({
               type="button"
               disabled={doc === null}
               onClick={() => {
-                saveTextFile(`${fileStem(doc?.slug)}.json`, json, "application/json")
+                saveTextFile(
+                  `${fileStem(doc?.slug)}.json`,
+                  json,
+                  "application/json",
+                )
               }}
             >
               <Icon name="download" size="sm" />

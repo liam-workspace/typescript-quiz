@@ -66,7 +66,7 @@ function LearnerList({ api, search, first }: LearnerListProps): JSX.Element {
         />
       ) : (
         <div className="list">
-          <div className="item table listhead" aria-hidden="true">
+          <div className="item listhead table" aria-hidden="true">
             <span className="ticon" />
             <span>Learner</span>
             <span className="cols">

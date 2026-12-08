@@ -32,7 +32,10 @@ async function runWithRetry<T>(
       // oxlint-disable-next-line no-await-in-loop -- each retry must wait for the previous attempt to fail
       return await change(revision)
     } catch (caught) {
-      if (problemOf(caught)?.type !== "busy_try_again" || attempt >= BUSY_RETRIES) {
+      if (
+        problemOf(caught)?.type !== "busy_try_again" ||
+        attempt >= BUSY_RETRIES
+      ) {
         throw caught
       }
 

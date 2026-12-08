@@ -23,7 +23,8 @@ export function useMoveFocus(
         `[data-move="${key}:${String(wanted)}"]`,
       ) ?? null
     const same = find(direction)
-    const target = same && !same.disabled ? same : find(direction === -1 ? 1 : -1)
+    const target =
+      same && !same.disabled ? same : find(direction === -1 ? 1 : -1)
 
     moved.current = null
     target?.focus()

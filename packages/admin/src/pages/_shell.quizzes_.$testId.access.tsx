@@ -30,9 +30,7 @@ import { QuizTabs } from "./_shell.quizzes.$testId.js"
 const OFFLINE = "You're offline. Nothing was changed."
 
 function reasonOf(error: unknown): string {
-  return (
-    problemOf(error)?.title ?? "Something went wrong. Nothing was changed."
-  )
+  return problemOf(error)?.title ?? "Something went wrong. Nothing was changed."
 }
 
 const CHOICES: ReadonlyArray<readonly [AdminTestVisibility, string, string]> = [
@@ -70,11 +68,7 @@ export function QuizAccessScreen({
 
   if (state === "loading" || title.state === "loading") {
     return (
-      <div
-        className="wrap stack lg"
-        aria-busy="true"
-        aria-label="Loading quiz"
-      >
+      <div className="wrap stack lg" aria-busy="true" aria-label="Loading quiz">
         <div className="skel" />
         <div className="skel" />
       </div>
@@ -229,7 +223,10 @@ export function QuizAccessScreen({
             <AssignmentRow
               key={a.id}
               name={
-                <Link to="/learners/$learnerId" params={{ learnerId: a.learnerId }}>
+                <Link
+                  to="/learners/$learnerId"
+                  params={{ learnerId: a.learnerId }}
+                >
                   {a.learnerName}
                 </Link>
               }
@@ -346,14 +343,11 @@ function AssignLearners({
 }: AssignLearnersProps): JSX.Element {
   const [search, setSearch] = useState("")
   // A slow answer to an earlier search is dropped by useResource.
-  const first = useResource(
-    () => api.list({ search, cursor: null }),
-    search,
-  )
+  const first = useResource(() => api.list({ search, cursor: null }), search)
   // Kept across searches, so a pick made under one search still counts.
-  const [picked, setPicked] = useState<ReadonlyMap<string, AdminLearnerSummary>>(
-    new Map(),
-  )
+  const [picked, setPicked] = useState<
+    ReadonlyMap<string, AdminLearnerSummary>
+  >(new Map())
   const [due, setDue] = useState("")
   const [error, setError] = useState("")
 
@@ -376,7 +370,11 @@ function AssignLearners({
       />
       {first.state === "loading" ? <p aria-busy="true">Loading…</p> : null}
       {first.state === "error" || first.state === "missing" ? (
-        <ErrorState noun="the learners" offline={false} onRetry={first.reload} />
+        <ErrorState
+          noun="the learners"
+          offline={false}
+          onRetry={first.reload}
+        />
       ) : null}
       {first.state === "ready" && first.data ? (
         <Choices

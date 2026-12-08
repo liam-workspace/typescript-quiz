@@ -210,6 +210,7 @@ describe("geometry generation, review and import", () => {
       const [replacement] = await candidates(`${requests}/${result.requestId}/candidates`, 1)
 
       expect(result.requestId).toBe(forced.id)
+      expect(replacement).toMatchObject({ status: "in_review", validation: { valid: true } })
       expect(replacement.contentHash).not.toBe(row.contentHash)
       expect(replacement.id).not.toBe(row.id)
       const audit = await pool().query(

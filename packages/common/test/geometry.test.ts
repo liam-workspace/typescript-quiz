@@ -236,6 +236,20 @@ describe("geometry helpers", () => {
       geometryPromptErrors(
         "triangle_third_angle",
         tri,
+        "Two angles of this triangle are 40° and 60°. What is the third angle?",
+      ),
+    ).toHaveLength(1)
+    expect(
+      geometryPromptErrors(
+        "triangle_third_angle",
+        tri,
+        "Two angles of this triangle are 50° and 60°. What is the missing one?",
+      ),
+    ).toHaveLength(1)
+    expect(
+      geometryPromptErrors(
+        "triangle_third_angle",
+        tri,
         "What is the third angle?",
       ),
     ).toHaveLength(1)

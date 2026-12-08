@@ -94,7 +94,7 @@ describe("admin visibility and assignments", () => {
     expect(await access()).toEqual({
       testId,
       visibility: "everyone",
-      assignments: [assignment(kid.studentId, { dueDate: "2026-12-01", state: "overdue" })],
+      assignments: [assignment(kid.studentId, { dueDate: "2026-12-01", state: "not_started" })],
     })
     expect(await accessOf(otherTestId)).toEqual({ testId: otherTestId, visibility: "everyone", assignments: [] })
     expect((await send("put", assignPath(), { dueDate: "2026-12-20" }).expect(200)).body).toEqual({
@@ -205,5 +205,23 @@ describe("admin visibility and assignments", () => {
     }
 
     expect((await access()).assignments).toEqual([])
+  })
+
+  it.each(["Asia/Bangkok", "America/Bogota"])("never reports overdue, whatever the server time zone (%s)", async (zone) => {
+    const realTz = process.env.TZ
+    process.env.TZ = zone
+
+    try {
+      await send("put", assignPath(), { dueDate: "2000-01-01" }).expect(200)
+      expect((await access()).assignments).toEqual([assignment(kid.studentId, { dueDate: "2000-01-01", state: "not_started" })])
+    } finally {
+      await send("delete", assignPath())
+
+      if (realTz === undefined) {
+        delete process.env.TZ
+      } else {
+        process.env.TZ = realTz
+      }
+    }
   })
 })

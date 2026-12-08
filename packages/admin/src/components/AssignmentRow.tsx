@@ -11,6 +11,8 @@ export interface AssignmentRowProps {
   // Extra chips, e.g. "Paused".
   readonly chips?: ReactNode
   readonly dueDate: string | null
+  // The viewer's local day; the browser's unless a test says otherwise.
+  readonly today?: string
   readonly dueInputId: string
   // The earliest date the input offers, if any.
   readonly dueMin?: string
@@ -26,6 +28,7 @@ export function AssignmentRow({
   state,
   chips,
   dueDate,
+  today,
   dueInputId,
   dueMin,
   onDueChange,
@@ -33,7 +36,7 @@ export function AssignmentRow({
   onRemove,
   disabled = false,
 }: AssignmentRowProps): JSX.Element {
-  const chip = stateChip(state)
+  const chip = stateChip(state, dueDate, today)
 
   return (
     <div className="item noicon">

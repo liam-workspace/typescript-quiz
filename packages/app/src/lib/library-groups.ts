@@ -1,3 +1,4 @@
+import { dueStatus, localCalendarDay } from "@pp/common"
 import type { TestCard } from "./api-types.js"
 
 export interface LibraryGroups {
@@ -58,15 +59,12 @@ export function dueState(test: TestCard, today: string): DueState {
     return "none"
   }
 
-  return day < today ? "overdue" : "upcoming"
+  return dueStatus(day, today) === "overdue" ? "overdue" : "upcoming"
 }
 
 /** The phone's LOCAL calendar day: a learner at 23:30 is not "tomorrow" in UTC. */
-export function localToday(now: Date = new Date()): string {
-  const two = (value: number): string => String(value).padStart(2, "0")
-
-  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`
-}
+export const localToday = (now: Date = new Date()): string =>
+  localCalendarDay(now)
 
 /** "3 Dec": built from the day's parts so no time zone can shift it. */
 export function formatDueDay(day: string, locale: string): string {

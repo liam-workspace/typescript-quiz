@@ -28,6 +28,7 @@ describe("AssignmentRow", () => {
   const base = {
     name,
     state: "not_started" as const,
+    today: "2026-12-01",
     dueDate: "2026-12-03",
     dueInputId: "due-q1",
     removeLabel: "Unassign Practice Test 3",
@@ -65,7 +66,8 @@ describe("AssignmentRow", () => {
     renderWithRouter(
       <AssignmentRow
         {...base}
-        state="overdue"
+        state="not_started"
+        today="2026-12-04"
         chips={<span className="chip warn">Paused</span>}
         disabled
       />,

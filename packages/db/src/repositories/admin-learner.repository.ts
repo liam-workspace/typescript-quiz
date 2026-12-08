@@ -20,7 +20,7 @@ interface LearnerDbRow {
 
 export async function loadAdminLearner(
   db: PgQueryable,
-  input: { id: string; today: string },
+  input: { id: string },
 ): Promise<AdminLearnerRow | null> {
   const learner = await db.query<LearnerDbRow>(
     `SELECT s.id, s.subject_claim, s.display_name, s.email, s.level, s.disabled_at,
@@ -51,7 +51,6 @@ export async function loadAdminLearner(
               WHEN EXISTS (SELECT 1 FROM attempt a JOIN test_version v ON v.id = a.test_version_id
                             WHERE a.student_id = ta.student_id AND v.test_id = ta.test_id
                               AND a.status <> 'in_progress') THEN 'done'
-              WHEN ta.due_date IS NOT NULL AND ta.due_date < $2::date THEN 'overdue'
               ELSE 'not_started'
             END AS state
        FROM test_assignment ta
@@ -59,7 +58,7 @@ export async function loadAdminLearner(
                       ORDER BY version DESC LIMIT 1) latest ON true
       WHERE ta.student_id = $1
       ORDER BY ta.due_date NULLS LAST, latest.title, ta.id`,
-    [input.id, input.today],
+    [input.id],
   )
   const attempts = await db.query<{
     attempt_id: string

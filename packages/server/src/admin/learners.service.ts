@@ -1,21 +1,20 @@
 import type { PgPool } from "@liam-workspace/node-postgres"
 import { HttpStatus, Inject, Injectable } from "@nestjs/common"
-import { adminLearnerPatchSchema, type AdminLearnerDetail, type Clock } from "@pp/common"
+import { adminLearnerPatchSchema, type AdminLearnerDetail } from "@pp/common"
 import { loadAdminLearner, updateAdminLearner, type AuditActor } from "@pp/db/admin"
 import { ProblemException } from "../attempts/problem.exception.js"
-import { CLOCK, JOB_POOL, REQUEST_POOL } from "../database/tokens.js"
-import { calendarDay, isUuid, learnerNotFound } from "./params.js"
+import { JOB_POOL, REQUEST_POOL } from "../database/tokens.js"
+import { isUuid, learnerNotFound } from "./params.js"
 
 @Injectable()
 export class AdminLearnersService {
   constructor(
     @Inject(JOB_POOL) private readonly pool: PgPool,
     @Inject(REQUEST_POOL) private readonly readPool: PgPool,
-    @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
   async get(id: string, actor: AuditActor): Promise<AdminLearnerDetail> {
-    const row = isUuid(id) ? await loadAdminLearner(this.readPool, { id, today: calendarDay(this.clock) }) : null
+    const row = isUuid(id) ? await loadAdminLearner(this.readPool, { id }) : null
 
     if (!row) {
       throw learnerNotFound()

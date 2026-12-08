@@ -129,27 +129,6 @@ export function listAllAdminLearners(
   )
 }
 
-// There is no `GET /admin/learners/:id` yet (plan 4 adds it), so look for the
-// learner page by page and stop at the first hit.
-export async function findAdminLearner(
-  learnerId: string,
-  maxPages = 10,
-  cursor: string | null = null,
-): Promise<AdminLearnerSummary | null> {
-  const page = await listAdminLearners({ limit: LEARNER_PAGE_LIMIT, cursor })
-  const hit = page.items.find((item) => item.id === learnerId)
-
-  if (hit) {
-    return hit
-  }
-
-  if (page.nextCursor === null || maxPages <= 1) {
-    return null
-  }
-
-  return findAdminLearner(learnerId, maxPages - 1, page.nextCursor)
-}
-
 export function listAllAdminQuestions(
   testId: string,
   maxPages = 50,

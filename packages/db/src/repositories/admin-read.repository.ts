@@ -605,6 +605,7 @@ interface LearnerDbRow {
   display_name: string
   email: string
   level: AdminLearnerLevel | null
+  disabled_at: Date | null
   attempt_count: string
   last_attempt_at: Date | null
 }
@@ -617,7 +618,7 @@ export async function listAdminLearners(
   const { rows } = await db.query<LearnerDbRow>(
     `
     WITH page AS (
-      SELECT id, display_name, email, level::text AS level FROM student
+      SELECT id, display_name, email, level::text AS level, disabled_at FROM student
        WHERE ($1::text IS NULL OR display_name ILIKE '%' || $1 || '%' OR email ILIKE '%' || $1 || '%')
          AND ($2::text IS NULL OR (display_name, id) > ($2, $3::uuid))
        ORDER BY display_name, id LIMIT $4
@@ -645,8 +646,7 @@ export async function listAdminLearners(
       displayName: row.display_name,
       email: row.email,
       level: row.level,
-      // A7 replaces this: student.disabled_at arrives with migration 1019.
-      disabled: false,
+      disabled: row.disabled_at !== null,
       attemptCount: Number(row.attempt_count),
       lastAttemptAt: row.last_attempt_at?.toISOString() ?? null,
     })),

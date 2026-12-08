@@ -716,6 +716,7 @@ describe("admin read projections", () => {
         VALUES ($1, 'another', 'other@example.test', 'Tom', 'primary-step-2')`,
         [otherId],
       )
+      await pool.query(`UPDATE student SET disabled_at = now() WHERE id = $1`, [otherId])
       const first = await listAdminLearners(pool, {
         limit: 1,
         cursor: null,
@@ -744,7 +745,7 @@ describe("admin read projections", () => {
           displayName: "Tom",
           email: "other@example.test",
           level: "primary-step-2",
-          disabled: false,
+          disabled: true,
           attemptCount: 0,
           lastAttemptAt: null,
         },

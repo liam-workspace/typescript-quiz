@@ -28,6 +28,12 @@ import {
   type AssignOutcome,
 } from "./repositories/admin-access.repository.js"
 import {
+  loadAdminLearner,
+  updateAdminLearner,
+  type AdminLearnerRow,
+  type UpdateLearnerOutcome,
+} from "./repositories/admin-learner.repository.js"
+import {
   exportTestDocument,
   importTestDocument,
   importApprovedMathCandidates,
@@ -103,6 +109,8 @@ import {
 } from "./repositories/math-generation.repository.js"
 
 export type {
+  AdminLearnerRow,
+  UpdateLearnerOutcome,
   AssignOutcome,
   AuditActor,
   PublishViolation,
@@ -118,6 +126,8 @@ export type {
   GenerationRequest,
   GenerationRequestInput,
 }
+
+export { loadAdminLearner, updateAdminLearner }
 
 export {
   DraftChangedError,

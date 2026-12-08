@@ -8,7 +8,7 @@ import type {
   AdminTestSummary,
   AdminTestVisibility,
 } from "@pp/common"
-import { apiFetch } from "./api-client.js"
+import { ApiError, apiFetch } from "./api-client.js"
 
 export type {
   AdminAssignmentState,
@@ -47,9 +47,14 @@ export interface LearnersApi {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // An id from the address bar or a row never reaches a path unless it is a UUID.
+// Anything else is a 404, like the server's answer for an id nobody has.
 function id(value: string): string {
   if (!UUID.test(value)) {
-    throw new Error("Not an id")
+    throw new ApiError(
+      { type: "not_found", title: "Not found", status: 404 },
+      404,
+      "Not an id",
+    )
   }
 
   return value

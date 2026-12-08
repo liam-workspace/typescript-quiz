@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const apiFetch = vi.fn()
 
-vi.mock("./api-client.js", () => ({ apiFetch }))
+vi.mock("./api-client.js", async (original) => ({
+  ...(await original<typeof import("./api-client.js")>()),
+  apiFetch,
+}))
 
 const { learnersApi } = await import("./learners-api.js")
 const ID = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
@@ -61,6 +64,12 @@ describe("learnersApi", () => {
       "Not an id",
     )
     expect(apiFetch).not.toHaveBeenCalled()
+  })
+
+  it("answers a bad id with a 404, so a page says not found rather than offering a retry", async () => {
+    await expect(learnersApi.get("not-an-id")).rejects.toMatchObject({
+      status: 404,
+    })
   })
 
   it("lists published quizzes for the assign pickers", async () => {

@@ -154,6 +154,26 @@ describe("LearnerScreen: reading", () => {
     ).toBeInTheDocument()
   })
 
+  it("says that is not a learner for an id that is not an id, without a retry", async () => {
+    vi.stubGlobal("fetch", vi.fn())
+    renderWithRouter(<LearnerScreen learnerId="not-an-id" />)
+
+    expect(
+      await screen.findByText("That learner isn't here"),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it("says so for a learner with no attempts", async () => {
+    show(
+      fakeApi({
+        get: vi.fn().mockResolvedValue(mia({ attempts: [], attemptCount: 0 })),
+      }),
+    )
+    expect(await screen.findByText("No attempts yet")).toBeInTheDocument()
+  })
+
   it("is reachable from an attempt's page", async () => {
     answer({
       "/api/admin/results/attempts/a9": {
@@ -391,18 +411,16 @@ describe("LearnerScreen: profile and assignments", () => {
 
   it("keeps the sheet open and says why when an assignment fails", async () => {
     const api = fakeApi({
-      assign: vi
-        .fn()
-        .mockRejectedValue(
-          new ApiError(
-            {
-              type: "quiz_not_found",
-              title: "That quiz is gone.",
-              status: 409,
-            },
-            409,
-          ),
+      assign: vi.fn().mockRejectedValue(
+        new ApiError(
+          {
+            type: "quiz_not_found",
+            title: "That quiz is gone.",
+            status: 409,
+          },
+          409,
         ),
+      ),
     })
 
     show(api)

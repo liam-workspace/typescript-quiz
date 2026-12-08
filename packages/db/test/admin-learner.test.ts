@@ -116,8 +116,8 @@ describe("learner detail shape", () => {
       await pool.query(`UPDATE attempt SET points_earned = 3, points_possible = 5 WHERE id = $1`, [a1])
       const a2 = await finishAttempt(pool, other, quiz2.versionId, at)
       await pool.query(`UPDATE attempt SET points_earned = 1, points_possible = 9 WHERE id = $1`, [a2])
-      const student = (await pool.query<{ created_at: Date; a: Date }>(
-        `SELECT s.created_at, (SELECT max(created_at) FROM attempt WHERE student_id = s.id) AS a FROM student s WHERE s.id = $1`, [fx.studentId])).rows[0]
+      const [student] = (await pool.query<{ created_at: Date; a: Date }>(
+        `SELECT s.created_at, (SELECT max(created_at) FROM attempt WHERE student_id = s.id) AS a FROM student s WHERE s.id = $1`, [fx.studentId])).rows
       const created = (await pool.query<{ test_id: string; created_at: Date }>(`SELECT test_id, created_at FROM test_assignment WHERE student_id = $1`, [fx.studentId])).rows
       const assignedAt = (testId: string) => created.find((r) => r.test_id === testId)!.created_at.toISOString()
 

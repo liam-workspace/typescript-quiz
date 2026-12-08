@@ -83,6 +83,16 @@ describe("the quiz page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("This draft changed")
   })
 
+  it("the one tab strip links to Who sees it, and marks only the current tab", () => {
+    renderWithRouter(<QuizDetailScreen quiz={detail()} tab="content" />, "/quizzes")
+
+    expect(screen.getAllByRole("navigation", { name: "Quiz sections" })).toHaveLength(1)
+    expect(screen.getByRole("link", { name: "Who sees it" })).toHaveAttribute("href", "/quizzes/t1/access")
+    expect(screen.getByRole("link", { name: "Who sees it" })).not.toHaveAttribute("aria-current")
+    expect(screen.getByRole("link", { name: "Content" })).toHaveAttribute("aria-current", "page")
+    expect(screen.getByRole("link", { name: "Versions" })).toHaveAttribute("href", "/quizzes/t1?tab=versions")
+  })
+
   it("the versions tab lists them", () => {
     renderWithRouter(<QuizDetailScreen quiz={detail()} tab="versions" />, "/quizzes")
 

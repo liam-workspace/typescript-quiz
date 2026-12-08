@@ -26,6 +26,7 @@ const PATHS = [
   "/quizzes/$testId/edit",
   "/quizzes/$testId/check",
   "/quizzes/$testId/export",
+  "/quizzes/$testId/access",
   "/questions",
   "/questions/$versionId/$questionId",
   "/media",

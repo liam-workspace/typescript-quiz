@@ -35,6 +35,42 @@ const LEVELS: Record<string, string> = {
   "primary-step-2": "Step 2",
 }
 
+// The one tab strip of the quiz screens; "Who sees it" is its own page.
+export function QuizTabs({
+  testId,
+  current,
+}: {
+  readonly testId: string
+  readonly current: Tab | "access"
+}): JSX.Element {
+  return (
+    <nav className="seg" aria-label="Quiz sections">
+      <Link
+        to="/quizzes/$testId"
+        params={{ testId }}
+        aria-current={current === "content" ? "page" : undefined}
+      >
+        Content
+      </Link>
+      <Link
+        to="/quizzes/$testId"
+        params={{ testId }}
+        search={{ tab: "versions" }}
+        aria-current={current === "versions" ? "page" : undefined}
+      >
+        Versions
+      </Link>
+      <Link
+        to="/quizzes/$testId/access"
+        params={{ testId }}
+        aria-current={current === "access" ? "page" : undefined}
+      >
+        Who sees it
+      </Link>
+    </nav>
+  )
+}
+
 export function QuizDetailScreen({
   quiz,
   tab,
@@ -222,23 +258,7 @@ export function QuizDetailScreen({
         </p>
       ) : null}
 
-      <nav className="seg" aria-label="Quiz sections">
-        <Link
-          to="/quizzes/$testId"
-          params={{ testId: quiz.id }}
-          aria-current={tab === "content" ? "page" : undefined}
-        >
-          Content
-        </Link>
-        <Link
-          to="/quizzes/$testId"
-          params={{ testId: quiz.id }}
-          search={{ tab: "versions" }}
-          aria-current={tab === "versions" ? "page" : undefined}
-        >
-          Versions
-        </Link>
-      </nav>
+      <QuizTabs testId={quiz.id} current={tab} />
 
       {tab === "versions" ? (
         <VersionsList

@@ -29,12 +29,26 @@ describe("apiFetch", () => {
     resetApiClientForTests()
   })
 
-  it.each([["student_disabled", "student_disabled"], ["role_not_granted", "role_not_granted"], ["not_your_attempt", null]])("a 403 %s records hold %s, then still throws the ApiError", async (type, hold) => {
-    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ type, title: "x", status: 403 }, 403)))
+  it.each([
+    ["student_disabled", "student_disabled"],
+    ["role_not_granted", "role_not_granted"],
+    ["not_your_attempt", null],
+  ])(
+    "a 403 %s records hold %s, then still throws the ApiError",
+    async (type, hold) => {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn<typeof fetch>()
+          .mockResolvedValue(
+            jsonResponse({ type, title: "x", status: 403 }, 403),
+          ),
+      )
 
-    await expect(apiFetch("/me")).rejects.toBeInstanceOf(ApiError)
-    expect(accessHold.get()).toBe(hold)
-  })
+      await expect(apiFetch("/me")).rejects.toBeInstanceOf(ApiError)
+      expect(accessHold.get()).toBe(hold)
+    },
+  )
 
   it("attaches the dev bearer token when one is configured and there is no real session", async () => {
     vi.stubEnv("DEV", true)
@@ -78,21 +92,35 @@ describe("apiFetch", () => {
   })
 
   it.each([
-    ["an HTML page", () => new Response("<html>bad gateway</html>", { status: 502 })],
+    [
+      "an HTML page",
+      () => new Response("<html>bad gateway</html>", { status: 502 }),
+    ],
     ["an empty body", () => new Response(null, { status: 503 })],
     ["JSON that is not a problem", () => jsonResponse(["x"], 500)],
-  ])("turns %s on an error status into an ApiError carrying the status", async (_name, make) => {
-    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockImplementation(() => Promise.resolve(make())))
+  ])(
+    "turns %s on an error status into an ApiError carrying the status",
+    async (_name, make) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>().mockImplementation(() => Promise.resolve(make())),
+      )
 
-    const failure = await apiFetch("/me").catch((error: unknown) => error)
+      const failure = await apiFetch("/me").catch((error: unknown) => error)
 
-    expect(failure).toBeInstanceOf(ApiError)
-    expect(failure).toMatchObject({ status: make().status })
-    expect((failure as ApiError).problem.status).toBe(make().status)
-  })
+      expect(failure).toBeInstanceOf(ApiError)
+      expect(failure).toMatchObject({ status: make().status })
+      expect((failure as ApiError).problem.status).toBe(make().status)
+    },
+  )
 
   it("turns a success status with a body that is not JSON into an ApiError, not a SyntaxError", async () => {
-    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(new Response("ok", { status: 200 })))
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(new Response("ok", { status: 200 })),
+    )
 
     await expect(apiFetch("/me")).rejects.toBeInstanceOf(ApiError)
   })
@@ -100,20 +128,31 @@ describe("apiFetch", () => {
   it("does not trust the status a problem body claims", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn<typeof fetch>().mockResolvedValue(
-        jsonResponse({ type: "x", title: "y", status: 200 }, 503),
-      ),
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          jsonResponse({ type: "x", title: "y", status: 200 }, 503),
+        ),
     )
 
-    await expect(apiFetch("/me")).rejects.toMatchObject({ problem: { status: 503 } })
+    await expect(apiFetch("/me")).rejects.toMatchObject({
+      problem: { status: 503 },
+    })
   })
 
   it("a 401 with a non-JSON body still ends the session and surfaces as a 401 ApiError", async () => {
     vi.stubGlobal("location", { assign: vi.fn(), pathname: "/", search: "" })
-    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(new Response("nope", { status: 401 })))
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(new Response("nope", { status: 401 })),
+    )
 
     await expect(apiFetch("/me")).rejects.toMatchObject({ status: 401 })
-    expect((globalThis.location as unknown as { assign: () => void }).assign).toHaveBeenCalledWith("/sign-in")
+    expect(
+      (globalThis.location as unknown as { assign: () => void }).assign,
+    ).toHaveBeenCalledWith("/sign-in")
   })
 
   it("a 401 that arrives after the session was replaced does not end the new session", async () => {
@@ -143,7 +182,9 @@ describe("apiFetch", () => {
     await pending
 
     expect(tokenStore.get("sub")).toBe("sub-2")
-    expect((globalThis.location as unknown as { assign: () => void }).assign).not.toHaveBeenCalled()
+    expect(
+      (globalThis.location as unknown as { assign: () => void }).assign,
+    ).not.toHaveBeenCalled()
   })
 
   it("throws ApiError with the parsed problem+json body on a non-2xx response", async () => {

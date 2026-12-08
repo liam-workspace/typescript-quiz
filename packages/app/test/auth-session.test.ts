@@ -192,7 +192,9 @@ describe("session storage", () => {
         vi.fn(() => answer.promise),
       )
 
-      const refreshing = getAuthClient().refresh().catch(() => null)
+      const refreshing = getAuthClient()
+        .refresh()
+        .catch(() => null)
 
       tokenStore.clear()
       answer.resolve(tokenResponse("sub-1", "r2"))
@@ -228,7 +230,9 @@ describe("session storage", () => {
           vi.fn(() => Promise.resolve(response)),
         )
 
-        const refreshing = getAuthClient().refresh().catch(() => null)
+        const refreshing = getAuthClient()
+          .refresh()
+          .catch(() => null)
 
         await reading.promise
         endSession()
@@ -293,7 +297,9 @@ describe("session storage", () => {
         vi.fn(() => answer.promise),
       )
 
-      const refreshing = getAuthClient().refresh().catch(() => null)
+      const refreshing = getAuthClient()
+        .refresh()
+        .catch(() => null)
 
       seedSession("sub-2")
       answer.resolve(tokenResponse("sub-1", "r2"))
@@ -384,7 +390,10 @@ describe("session storage", () => {
       const reload = vi.fn()
       const stop = watchSessionAcrossTabs(reload)
 
-      vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("off"))))
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => Promise.reject(new TypeError("off"))),
+      )
       signOut()
       globalThis.dispatchEvent(storageEvent("pp.auth.sub"))
       expect(reload).not.toHaveBeenCalled()
@@ -413,7 +422,9 @@ describe("session storage", () => {
         ),
       )
 
-      const refreshing = getAuthClient().refresh().catch(() => null)
+      const refreshing = getAuthClient()
+        .refresh()
+        .catch(() => null)
 
       signOut()
       finish(tokenResponse("sub-1", "r2"))
@@ -519,7 +530,9 @@ describe("session storage", () => {
 
         return Promise.resolve(
           url === DISCOVERY
-            ? Response.json({ revocation_endpoint: `${ISSUER}/token/revocation` })
+            ? Response.json({
+                revocation_endpoint: `${ISSUER}/token/revocation`,
+              })
             : new Response(null, { status: 200 }),
         )
       })
@@ -555,7 +568,10 @@ describe("session storage", () => {
 
       const logs = [vi.spyOn(console, "error"), vi.spyOn(console, "warn")]
 
-      vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("offline"))))
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => Promise.reject(new TypeError("offline"))),
+      )
 
       expect(() => {
         signOut()
@@ -602,7 +618,10 @@ describe("session storage", () => {
       expect(currentSubject()).toBe("sub-2")
       expect(isOwnedBy(attemptOfOne, currentSubject())).toBe(false)
 
-      vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("off"))))
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => Promise.reject(new TypeError("off"))),
+      )
       signOut()
       expect(isOwnedBy(attemptOfOne, currentSubject())).toBe(false)
     })

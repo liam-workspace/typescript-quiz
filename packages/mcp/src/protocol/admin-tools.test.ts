@@ -34,9 +34,10 @@ describe("admin tool surface", () => {
 
   it("documents exactly the arguments the validator accepts", () => {
     for (const tool of adminTools) {
-      expect(Object.keys(tool.inputSchema.properties ?? {}).sort(), tool.name).toEqual(
-        [...tool.argumentNames].sort(),
-      )
+      expect(
+        Object.keys(tool.inputSchema.properties ?? {}).sort(),
+        tool.name,
+      ).toEqual([...tool.argumentNames].sort())
       expect(tool.inputSchema.additionalProperties, tool.name).toBe(false)
     }
   })
@@ -91,7 +92,9 @@ describe("list limits equal the API's limits", () => {
   })
 
   it("advertises that range on every tool that takes a limit", () => {
-    const withLimit = adminTools.filter((tool) => tool.argumentNames.includes("limit"))
+    const withLimit = adminTools.filter((tool) =>
+      tool.argumentNames.includes("limit"),
+    )
 
     expect(withLimit.map((tool) => tool.name)).toEqual([
       "list_quizzes",
@@ -106,7 +109,10 @@ describe("list limits equal the API's limits", () => {
         minimum: ADMIN_LIST_LIMIT.minimum,
         maximum: ADMIN_LIST_LIMIT.maximum,
       })
-      expect(() => tool.pathFor({ limit: ADMIN_LIST_LIMIT.maximum + 1 }), tool.name).toThrow(ZodError)
+      expect(
+        () => tool.pathFor({ limit: ADMIN_LIST_LIMIT.maximum + 1 }),
+        tool.name,
+      ).toThrow(ZodError)
       expect(() => tool.pathFor({ limit: 0 }), tool.name).toThrow(ZodError)
     }
   })
@@ -116,16 +122,44 @@ describe("tool to endpoint mapping", () => {
   it.each([
     ["get_admin_overview", {}, "/api/admin/overview"],
     ["list_quizzes", {}, "/api/admin/tests"],
-    ["list_quizzes", { limit: 25, cursor: "abc", search: "toefl step", status: "draft" }, "/api/admin/tests?limit=25&cursor=abc&search=toefl+step&status=draft"],
+    [
+      "list_quizzes",
+      { limit: 25, cursor: "abc", search: "toefl step", status: "draft" },
+      "/api/admin/tests?limit=25&cursor=abc&search=toefl+step&status=draft",
+    ],
     ["get_quiz", { testId: UUID }, `/api/admin/tests/${UUID}`],
     ["export_quiz", { testId: UUID }, `/api/admin/tests/${UUID}/export`],
-    ["export_quiz", { testId: UUID, version: 2 }, `/api/admin/tests/${UUID}/export?version=2`],
-    ["search_questions", { search: "ünïcode & more" }, "/api/admin/questions?search=%C3%BCn%C3%AFcode+%26+more"],
-    ["search_questions", { testId: UUID, limit: 5 }, `/api/admin/questions?testId=${UUID}&limit=5`],
-    ["list_learners", { search: "tom", limit: 10 }, "/api/admin/learners?search=tom&limit=10"],
-    ["list_attempts", { testId: UUID, learnerId: UUID, cursor: "c" }, `/api/admin/results?testId=${UUID}&learnerId=${UUID}&cursor=c`],
+    [
+      "export_quiz",
+      { testId: UUID, version: 2 },
+      `/api/admin/tests/${UUID}/export?version=2`,
+    ],
+    [
+      "search_questions",
+      { search: "ünïcode & more" },
+      "/api/admin/questions?search=%C3%BCn%C3%AFcode+%26+more",
+    ],
+    [
+      "search_questions",
+      { testId: UUID, limit: 5 },
+      `/api/admin/questions?testId=${UUID}&limit=5`,
+    ],
+    [
+      "list_learners",
+      { search: "tom", limit: 10 },
+      "/api/admin/learners?search=tom&limit=10",
+    ],
+    [
+      "list_attempts",
+      { testId: UUID, learnerId: UUID, cursor: "c" },
+      `/api/admin/results?testId=${UUID}&learnerId=${UUID}&cursor=c`,
+    ],
     ["get_attempt", { attemptId: UUID }, `/api/admin/results/attempts/${UUID}`],
-    ["get_result_rollups", { testId: UUID, limit: 3 }, `/api/admin/results/rollups?testId=${UUID}&limit=3`],
+    [
+      "get_result_rollups",
+      { testId: UUID, limit: 3 },
+      `/api/admin/results/rollups?testId=${UUID}&limit=3`,
+    ],
   ])("%s %j -> %s", (name, args, path) => {
     expect(byName(name).pathFor(args)).toBe(path)
   })

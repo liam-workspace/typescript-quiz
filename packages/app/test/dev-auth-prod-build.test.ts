@@ -60,8 +60,8 @@ describe("production build with VITE_DEV_AUTH misconfigured on", () => {
       .filter((name) => name.endsWith(".js"))
       .map((name) => readFileSync(join(assetsDir, name), "utf8"))
       .join("\n")
-  // A real `vite build` in a child process: ~1-2 s idle, measured at 82 s
-  // on a host with 12 spinning processes. Budget for starvation, not a hang.
+    // A real `vite build` in a child process: ~1-2 s idle, measured at 82 s
+    // on a host with 12 spinning processes. Budget for starvation, not a hang.
   }, 240_000)
 
   afterAll(() => {

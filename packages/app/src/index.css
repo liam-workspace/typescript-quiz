@@ -478,7 +478,9 @@
   .fig text {
     fill: currentColor;
     stroke: none;
-    font: 800 15px/1 system-ui, sans-serif;
+    font:
+      800 15px/1 system-ui,
+      sans-serif;
   }
   .fig figcaption {
     text-align: center;

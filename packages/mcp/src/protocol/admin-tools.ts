@@ -40,7 +40,10 @@ export const WRITE: Tool["annotations"] = {
 }
 
 /** Publish, delete, remove and archive: the client should ask the person before calling. */
-export const DESTRUCTIVE: Tool["annotations"] = { ...WRITE, destructiveHint: true }
+export const DESTRUCTIVE: Tool["annotations"] = {
+  ...WRITE,
+  destructiveHint: true,
+}
 
 export const limit = z
   .number()
@@ -218,7 +221,8 @@ export const adminTools: readonly AdminTool[] = [
   }),
   defineTool({
     name: "list_learners",
-    description: "List learners who have signed in, with their level and activity.",
+    description:
+      "List learners who have signed in, with their level and activity.",
     contractPath: "/admin/learners",
     schema: z.strictObject({ search, limit, cursor }),
     properties: {

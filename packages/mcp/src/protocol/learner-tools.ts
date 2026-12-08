@@ -36,7 +36,9 @@ const dueDate = z.iso
 
 /** Drops the fields the caller left out; `null` (clear the level) stays. */
 const defined = (fields: Record<string, unknown>): Record<string, unknown> =>
-  Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined))
+  Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined),
+  )
 
 const SAMPLE_L = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
 const SAMPLE_T = "9b2d1f4e-7a53-4c18-8e60-5d1b3a7c2f90"

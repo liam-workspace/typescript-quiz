@@ -29,7 +29,7 @@ async function connect(
 }
 
 function textOf(result: unknown): string {
-  const { content } = (result as { content: Array<{ text: string }> })
+  const { content } = result as { content: Array<{ text: string }> }
 
   return content[0].text
 }
@@ -42,9 +42,9 @@ describe("admin MCP server", () => {
     expect(toolDefinitions).toHaveLength(
       adminTools.length + adminWriteTools.length + learnerTools.length,
     )
-    expect(toolDefinitions.slice(-learnerTools.length).map((tool) => tool.name)).toEqual(
-      learnerTools.map((tool) => tool.name),
-    )
+    expect(
+      toolDefinitions.slice(-learnerTools.length).map((tool) => tool.name),
+    ).toEqual(learnerTools.map((tool) => tool.name))
     expect(allTools).toHaveLength(toolDefinitions.length)
     for (const student of [
       "list_published_tests",
@@ -249,7 +249,9 @@ describe("admin MCP server", () => {
   })
 
   it("a learner write goes through send with its body and never an actor", async () => {
-    const send = vi.fn().mockResolvedValue({ testId: UUID, visibility: "assigned" })
+    const send = vi
+      .fn()
+      .mockResolvedValue({ testId: UUID, visibility: "assigned" })
     const { client } = await connect(vi.fn(), vi.fn(), send)
     const ok = await client.callTool({
       name: "set_quiz_visibility",
@@ -273,23 +275,51 @@ describe("admin MCP server", () => {
   })
 
   it.each([
-    ["update_learner", { learnerId: UUID, disabled: true }, 409, "cannot_disable_self"],
-    ["assign_quiz", { testId: UUID, learnerId: UUID, dueDate: null }, 409, "assignment_conflict"],
-    ["assign_quiz", { testId: UUID, learnerId: UUID, dueDate: null }, 404, "learner_not_found"],
-    ["set_quiz_visibility", { testId: UUID, visibility: "assigned" }, 404, "test_not_found"],
-    ["unassign_quiz", { testId: UUID, learnerId: UUID }, 404, "assignment_not_found"],
-  ])("%s: a refusal reaches Claude as a problem (%#)", async (...[name, args, status, type]) => {
-    const problem = { type, title: "Refused." }
-    const { client } = await connect(
-      vi.fn(),
-      vi.fn(),
-      vi.fn().mockRejectedValue(new ApiError(status, problem)),
-    )
-    const res = await client.callTool({ name, arguments: args })
+    [
+      "update_learner",
+      { learnerId: UUID, disabled: true },
+      409,
+      "cannot_disable_self",
+    ],
+    [
+      "assign_quiz",
+      { testId: UUID, learnerId: UUID, dueDate: null },
+      409,
+      "assignment_conflict",
+    ],
+    [
+      "assign_quiz",
+      { testId: UUID, learnerId: UUID, dueDate: null },
+      404,
+      "learner_not_found",
+    ],
+    [
+      "set_quiz_visibility",
+      { testId: UUID, visibility: "assigned" },
+      404,
+      "test_not_found",
+    ],
+    [
+      "unassign_quiz",
+      { testId: UUID, learnerId: UUID },
+      404,
+      "assignment_not_found",
+    ],
+  ])(
+    "%s: a refusal reaches Claude as a problem (%#)",
+    async (...[name, args, status, type]) => {
+      const problem = { type, title: "Refused." }
+      const { client } = await connect(
+        vi.fn(),
+        vi.fn(),
+        vi.fn().mockRejectedValue(new ApiError(status, problem)),
+      )
+      const res = await client.callTool({ name, arguments: args })
 
-    expect((res as { isError?: boolean }).isError).toBe(true)
-    expect(JSON.parse(textOf(res))).toEqual({ error: { status, ...problem } })
-  })
+      expect((res as { isError?: boolean }).isError).toBe(true)
+      expect(JSON.parse(textOf(res))).toEqual({ error: { status, ...problem } })
+    },
+  )
 
   it("invalid learner arguments never reach the API", async () => {
     const send = vi.fn()

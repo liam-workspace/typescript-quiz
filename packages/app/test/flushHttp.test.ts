@@ -76,7 +76,9 @@ describe("apiFlushHttp", () => {
       "fetch",
       vi
         .fn<typeof fetch>()
-        .mockResolvedValue(new Response("<html>bad gateway</html>", { status: 502 })),
+        .mockResolvedValue(
+          new Response("<html>bad gateway</html>", { status: 502 }),
+        ),
     )
 
     const result = await apiFlushHttp.patch("/attempts/a1/responses", {

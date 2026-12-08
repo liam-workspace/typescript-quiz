@@ -29,7 +29,9 @@ describe("revokeRefreshToken", () => {
   })
 
   it("posts the token, its hint and the client id to the discovered endpoint", async () => {
-    const fetchFn = provider({ revocation_endpoint: `${ISSUER}/token/revocation` })
+    const fetchFn = provider({
+      revocation_endpoint: `${ISSUER}/token/revocation`,
+    })
 
     await revokeRefreshToken(options(fetchFn))
 
@@ -48,7 +50,9 @@ describe("revokeRefreshToken", () => {
   })
 
   it("never follows a redirect and keeps both requests alive past the page", async () => {
-    const fetchFn = provider({ revocation_endpoint: `${ISSUER}/token/revocation` })
+    const fetchFn = provider({
+      revocation_endpoint: `${ISSUER}/token/revocation`,
+    })
 
     await revokeRefreshToken(options(fetchFn))
 
@@ -62,8 +66,16 @@ describe("revokeRefreshToken", () => {
   it.each([
     ["no revocation endpoint", { issuer: ISSUER }, 200],
     ["a non-string endpoint", { revocation_endpoint: 5 }, 200],
-    ["an endpoint on another origin", { revocation_endpoint: "https://evil.test/revoke" }, 200],
-    ["a failed discovery", { revocation_endpoint: `${ISSUER}/token/revocation` }, 500],
+    [
+      "an endpoint on another origin",
+      { revocation_endpoint: "https://evil.test/revoke" },
+      200,
+    ],
+    [
+      "a failed discovery",
+      { revocation_endpoint: `${ISSUER}/token/revocation` },
+      500,
+    ],
   ])("never sends the token with %s", async (_name, discovery, status) => {
     const fetchFn = provider(discovery, status)
 
@@ -73,7 +85,11 @@ describe("revokeRefreshToken", () => {
   })
 
   it("resolves when the network fails, and logs nothing", async () => {
-    const logs = [vi.spyOn(console, "error"), vi.spyOn(console, "warn"), vi.spyOn(console, "log")]
+    const logs = [
+      vi.spyOn(console, "error"),
+      vi.spyOn(console, "warn"),
+      vi.spyOn(console, "log"),
+    ]
     const fetchFn = vi.fn(() => Promise.reject(new TypeError("offline")))
 
     await expect(revokeRefreshToken(options(fetchFn))).resolves.toBeUndefined()
@@ -95,7 +111,10 @@ describe("revokeRefreshToken", () => {
         }),
     )
     let done = false
-    const pending = revokeRefreshToken({ ...options(fetchFn), timeoutMs: 3000 }).then(() => {
+    const pending = revokeRefreshToken({
+      ...options(fetchFn),
+      timeoutMs: 3000,
+    }).then(() => {
       done = true
     })
 
@@ -112,7 +131,9 @@ describe("revokeRefreshToken", () => {
 
     const fetchFn = vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
       urlOf(input) === DISCOVERY
-        ? Promise.resolve(Response.json({ revocation_endpoint: `${ISSUER}/revoke` }))
+        ? Promise.resolve(
+            Response.json({ revocation_endpoint: `${ISSUER}/revoke` }),
+          )
         : new Promise<Response>((_resolve, reject) => {
             init?.signal?.addEventListener("abort", () => {
               reject(new DOMException("aborted", "AbortError"))

@@ -14,7 +14,9 @@ describe("FigureView", () => {
       }),
     ).toBeInTheDocument()
     expect(screen.getByText("Not drawn to scale")).toBeInTheDocument()
-    expect(screen.getByTestId("question-figure").querySelector("script")).toBeNull()
+    expect(
+      screen.getByTestId("question-figure").querySelector("script"),
+    ).toBeNull()
   })
 
   it.each([

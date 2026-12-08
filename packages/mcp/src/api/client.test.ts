@@ -213,17 +213,26 @@ describe("error summaries", () => {
 
 describe("write methods", () => {
   it("sends a JSON body with its content type, and the bearer, to an admin path", async () => {
-    const { fetchFn, api } = client(new Response(JSON.stringify({ revision: 2 })))
+    const { fetchFn, api } = client(
+      new Response(JSON.stringify({ revision: 2 })),
+    )
 
     await expect(
-      api.send({ method: "PATCH", path: "/api/admin/drafts/v1", body: { revision: 1, title: "T" } }),
+      api.send({
+        method: "PATCH",
+        path: "/api/admin/drafts/v1",
+        body: { revision: 1, title: "T" },
+      }),
     ).resolves.toEqual({ revision: 2 })
     expect(fetchFn).toHaveBeenCalledWith(
       "https://api.example.test/api/admin/drafts/v1",
       expect.objectContaining({
         method: "PATCH",
         body: '{"revision":1,"title":"T"}',
-        headers: { Authorization: `Bearer ${BEARER}`, "Content-Type": "application/json" },
+        headers: {
+          Authorization: `Bearer ${BEARER}`,
+          "Content-Type": "application/json",
+        },
       }),
     )
   })
@@ -248,42 +257,80 @@ describe("write methods", () => {
   ] as const)("refuses %s %s before any request", async (method, path) => {
     const { fetchFn, api } = client(new Response("{}"))
 
-    await expect(api.send({ method, path, body: {} })).rejects.toThrow("not allowlisted")
+    await expect(api.send({ method, path, body: {} })).rejects.toThrow(
+      "not allowlisted",
+    )
     expect(fetchFn).not.toHaveBeenCalled()
   })
 
   it("refuses an unknown method and an oversized body before any request", async () => {
     const { fetchFn, api } = client(new Response("{}"))
 
-    await expect(api.send({ method: "TRACE" as never, path: "/api/admin/x" })).rejects.toThrow("not allowlisted")
     await expect(
-      api.send({ method: "POST", path: "/api/admin/tests/import", body: { x: "y".repeat(262_200) } }),
+      api.send({ method: "TRACE" as never, path: "/api/admin/x" }),
+    ).rejects.toThrow("not allowlisted")
+    await expect(
+      api.send({
+        method: "POST",
+        path: "/api/admin/tests/import",
+        body: { x: "y".repeat(262_200) },
+      }),
     ).rejects.toThrow("too large")
     expect(fetchFn).not.toHaveBeenCalled()
   })
 
   it("keeps the current revision of a draft_changed problem, and only an integer one", async () => {
     const conflict = (revision: unknown) =>
-      client(new Response(JSON.stringify({ type: "draft_changed", title: "The draft changed since you read it.", status: 409, revision, token: BEARER }), { status: 409 }))
+      client(
+        new Response(
+          JSON.stringify({
+            type: "draft_changed",
+            title: "The draft changed since you read it.",
+            status: 409,
+            revision,
+            token: BEARER,
+          }),
+          { status: 409 },
+        ),
+      )
 
-    await expect(conflict(7).api.send({ method: "PATCH", path: "/api/admin/drafts/v", body: {} })).rejects.toMatchObject({
+    await expect(
+      conflict(7).api.send({
+        method: "PATCH",
+        path: "/api/admin/drafts/v",
+        body: {},
+      }),
+    ).rejects.toMatchObject({
       status: 409,
       problem: { type: "draft_changed", revision: 7 },
     })
-    expect(summarizeProblem({ type: "x", title: "y", revision: "7" })).toEqual({ type: "x", title: "y" })
-    expect(summarizeProblem({ type: "x", title: "y", revision: 1.5 })).toEqual({ type: "x", title: "y" })
-    expect(JSON.stringify(summarizeProblem({ type: "x", title: "y", revision: 3, token: BEARER }))).not.toContain(BEARER)
+    expect(summarizeProblem({ type: "x", title: "y", revision: "7" })).toEqual({
+      type: "x",
+      title: "y",
+    })
+    expect(summarizeProblem({ type: "x", title: "y", revision: 1.5 })).toEqual({
+      type: "x",
+      title: "y",
+    })
+    expect(
+      JSON.stringify(
+        summarizeProblem({ type: "x", title: "y", revision: 3, token: BEARER }),
+      ),
+    ).not.toContain(BEARER)
   })
 })
 
 describe("redirects", () => {
-  it.each(["GET", "POST", "DELETE"] as const)("asks fetch to refuse a redirect on %s", async (method) => {
-    const { fetchFn, api } = client(new Response("{}"))
+  it.each(["GET", "POST", "DELETE"] as const)(
+    "asks fetch to refuse a redirect on %s",
+    async (method) => {
+      const { fetchFn, api } = client(new Response("{}"))
 
-    await api.send({ method, path: "/api/admin/x" })
+      await api.send({ method, path: "/api/admin/x" })
 
-    expect(fetchFn.mock.calls[0][1]).toMatchObject({ redirect: "error" })
-  })
+      expect(fetchFn.mock.calls[0][1]).toMatchObject({ redirect: "error" })
+    },
+  )
 
   it("does not follow a 3xx to another origin, so the bearer never leaves", async () => {
     const seen: Array<string | undefined> = []
@@ -310,7 +357,9 @@ describe("redirects", () => {
 
     try {
       await expect(api.get("/api/admin/tests")).rejects.toThrow()
-      await expect(api.send({ method: "POST", path: "/api/admin/tests", body: {} })).rejects.toThrow()
+      await expect(
+        api.send({ method: "POST", path: "/api/admin/tests", body: {} }),
+      ).rejects.toThrow()
       expect(seen).toEqual([])
     } finally {
       origin.close()

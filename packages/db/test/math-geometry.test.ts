@@ -4,8 +4,13 @@ import { expect, it, vi } from "vitest"
 import {
   createGenerationRequest,
   insertGenerationCandidate,
+  listCandidatePage,
+  listCandidates,
+  listGenerationRequests,
+  reviewCandidate,
   type CandidatePresentation,
 } from "../src/admin.js"
+import { InvalidCursorError } from "../src/repositories/catalog.repository.js"
 import { withDatabase } from "./helpers/database.js"
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -123,5 +128,88 @@ it("still returns no hash for a family it does not know", async () => {
     )
 
     expect(triangle.rows[0].hash).toMatch(/^[0-9a-f]{64}$/u)
+  })
+})
+
+it("reports family and figure on every candidate summary", async () => {
+  await withDatabase(async (pool) => {
+    const job = await createGenerationRequest(pool, geoRequest)
+    await insertGenerationCandidate(pool, {
+      requestId: job.id,
+      canonicalSpec: rectSpec(8, 5),
+      presentation: rectPresentation(8, 5),
+    })
+    await insertGenerationCandidate(pool, {
+      requestId: job.id,
+      providerFailure: "Provider request failed",
+    })
+
+    expect(await listCandidates(pool, job.id)).toMatchObject([
+      { family: "rectangle_area", figure: { kind: "rect", w: 8, h: 5 } },
+      { family: null, figure: null },
+    ])
+  })
+})
+
+it("counts candidates on each listed request", async () => {
+  await withDatabase(async (pool) => {
+    const job = await createGenerationRequest(pool, geoRequest)
+    await insertGenerationCandidate(pool, {
+      requestId: job.id,
+      canonicalSpec: rectSpec(8, 5),
+      presentation: rectPresentation(8, 5),
+    })
+    await insertGenerationCandidate(pool, {
+      requestId: job.id,
+      providerFailure: "Provider request failed",
+    })
+    const empty = await createGenerationRequest(pool, { ...geoRequest, seed: "e" })
+
+    const page = await listGenerationRequests(pool)
+
+    expect(page.items.find((r) => r.id === job.id)).toMatchObject({
+      candidateCount: 2,
+      validCount: 1,
+      inReviewCount: 1,
+    })
+    expect(page.items.find((r) => r.id === empty.id)).toMatchObject({
+      candidateCount: 0,
+      validCount: 0,
+      inReviewCount: 0,
+    })
+  })
+})
+
+it("pages candidates across requests by status, oldest first for the review queue", async () => {
+  await withDatabase(async (pool) => {
+    const a = await createGenerationRequest(pool, geoRequest)
+    const b = await createGenerationRequest(pool, { ...geoRequest, seed: "b" })
+    const ids: string[] = []
+
+    for (const [job, w] of [[a, 8], [a, 9], [b, 10]] as const) {
+      const row = await insertGenerationCandidate(pool, {
+        requestId: job.id,
+        canonicalSpec: rectSpec(w, 4),
+        presentation: rectPresentation(w, 4),
+      })
+      ids.push(row.id)
+    }
+
+    await reviewCandidate(pool, { candidateId: ids[2], decision: "approved", reviewerSubject: "r" })
+
+    const first = await listCandidatePage(pool, { status: "in_review" }, { limit: 1, cursor: null })
+
+    expect(first.items.map((c) => c.id)).toEqual([ids[0]])
+    expect(first.nextCursor).toBe(ids[0])
+
+    const second = await listCandidatePage(pool, { status: "in_review" }, { limit: 1, cursor: first.nextCursor })
+
+    expect(second.items.map((c) => c.id)).toEqual([ids[1]])
+    expect(second.nextCursor).toBeNull()
+    expect((await listCandidatePage(pool, { requestId: b.id })).items.map((c) => c.id)).toEqual([ids[2]])
+    expect((await listCandidatePage(pool, { status: "approved", unimported: true })).items.map((c) => c.id)).toEqual([ids[2]])
+    await expect(
+      listCandidatePage(pool, {}, { limit: 5, cursor: "not-a-uuid" }),
+    ).rejects.toBeInstanceOf(InvalidCursorError)
   })
 })

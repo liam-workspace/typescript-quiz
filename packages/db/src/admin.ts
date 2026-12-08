@@ -94,18 +94,22 @@ import {
   completeGenerationRequest,
   createGenerationRequest,
   insertGenerationCandidate,
+  listCandidatePage,
   listCandidates,
   listGenerationRequests,
   loadCandidateDetail,
   renewGenerationClaim,
   reviewCandidate,
   type CandidateDetail,
+  type CandidateFilter,
   type CandidatePresentation,
+  type CandidateStatus,
   type GenerationClaim,
   type CandidateSummary,
   type GenerationCandidateInput,
   type GenerationRequest,
   type GenerationRequestInput,
+  type GenerationRequestListItem,
 } from "./repositories/math-generation.repository.js"
 
 export type {
@@ -119,12 +123,15 @@ export type {
   TicketState,
   UploadTicketRow,
   CandidateDetail,
+  CandidateFilter,
   CandidatePresentation,
+  CandidateStatus,
   GenerationClaim,
   CandidateSummary,
   GenerationCandidateInput,
   GenerationRequest,
   GenerationRequestInput,
+  GenerationRequestListItem,
 }
 
 export { loadAdminLearner, updateAdminLearner }
@@ -157,6 +164,7 @@ export {
   completeGenerationRequest,
   createGenerationRequest,
   insertGenerationCandidate,
+  listCandidatePage,
   listCandidates,
   listGenerationRequests,
   loadCandidateDetail,

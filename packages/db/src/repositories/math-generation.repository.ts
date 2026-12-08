@@ -7,6 +7,7 @@ import {
   verifyMathProblem,
   type AdminPagination,
   type ContentBlock,
+  type GeometryFigure,
   type MathProblemSpec,
   type MathValidationResult,
 } from "@pp/common"
@@ -81,6 +82,8 @@ export interface CandidateSummary {
   reviewedAt: Date | null
   testVersionId: string | null
   createdAt: Date
+  family: string | null
+  figure: GeometryFigure | null
 }
 
 export interface CandidateDetail extends CandidateSummary {
@@ -104,7 +107,8 @@ const candidateColumns = `id, request_id AS "requestId", status, content_hash AS
   prompt_blocks AS "promptBlocks", choices, solution_blocks AS "solutionBlocks",
   validator_reports->'validation' AS validation, validator_reports->>'reviewReason' AS "reviewReason",
   reviewer_subject AS "reviewerSubject", reviewed_at AS "reviewedAt",
-  test_version_id AS "testVersionId", created_at AS "createdAt"`
+  test_version_id AS "testVersionId", created_at AS "createdAt",
+  canonical_spec->>'family' AS family, canonical_spec->'figure' AS figure`
 
 export async function createGenerationRequest(
   db: PgQueryable,
@@ -128,21 +132,33 @@ export async function createGenerationRequest(
   return rows[0]
 }
 
+export interface GenerationRequestListItem extends GenerationRequest {
+  candidateCount: number
+  validCount: number
+  inReviewCount: number
+}
+
+const UUID_TEXT = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/iu
+
 export async function listGenerationRequests(
   db: PgQueryable,
   page: AdminPagination = { limit: 25, cursor: null },
 ) {
   const { limit, cursor } = adminPaginationSchema.parse(page)
 
-  if (
-    cursor !== null &&
-    !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/iu.test(cursor)
-  ) {
+  if (cursor !== null && !UUID_TEXT.test(cursor)) {
     throw new InvalidCursorError("bad_cursor")
   }
 
-  const { rows } = await db.query<GenerationRequest>(
-    `SELECT ${requestColumns}
+  const { rows } = await db.query<GenerationRequestListItem>(
+    `SELECT ${requestColumns},
+        (SELECT count(*)::int FROM ai_generation_candidate c
+          WHERE c.request_id = r.id) AS "candidateCount",
+        (SELECT count(*)::int FROM ai_generation_candidate c
+          WHERE c.request_id = r.id
+            AND c.validator_reports #> '{validation,valid}' = 'true'::jsonb) AS "validCount",
+        (SELECT count(*)::int FROM ai_generation_candidate c
+          WHERE c.request_id = r.id AND c.status = 'in_review') AS "inReviewCount"
        FROM ai_generation_request r
       WHERE $1::uuid IS NULL OR (r.created_at, r.id) <
           (SELECT created_at, id FROM ai_generation_request WHERE id = $1)
@@ -470,6 +486,54 @@ export async function listCandidates(db: PgQueryable, requestId: string) {
   )
 
   return rows
+}
+
+export type CandidateStatus = CandidateSummary["status"]
+
+export interface CandidateFilter {
+  status?: CandidateStatus
+  requestId?: string
+  unimported?: boolean
+}
+
+/**
+ * Candidates across requests, for the review queue and the "make a quiz"
+ * picker. The review queue works oldest first so "next" is stable; every other
+ * status lists newest first.
+ */
+export async function listCandidatePage(
+  db: PgQueryable,
+  filter: CandidateFilter,
+  page: AdminPagination = { limit: 25, cursor: null },
+) {
+  const { limit, cursor } = adminPaginationSchema.parse(page)
+
+  if (cursor !== null && !UUID_TEXT.test(cursor)) {
+    throw new InvalidCursorError("bad_cursor")
+  }
+
+  const oldestFirst = filter.status === "in_review"
+  const order = oldestFirst ? "ASC" : "DESC"
+  const after = oldestFirst ? ">" : "<"
+  const { rows } = await db.query<CandidateSummary>(
+    `SELECT ${candidateColumns} FROM ai_generation_candidate c
+      WHERE ($1::text IS NULL OR c.status = $1)
+        AND ($2::uuid IS NULL OR c.request_id = $2)
+        AND (NOT $3::boolean OR c.test_version_id IS NULL)
+        AND ($4::uuid IS NULL OR (c.created_at, c.id) ${after}
+              (SELECT created_at, id FROM ai_generation_candidate WHERE id = $4))
+      ORDER BY c.created_at ${order}, c.id ${order} LIMIT $5`,
+    [
+      filter.status ?? null,
+      filter.requestId ?? null,
+      filter.unimported ?? false,
+      cursor,
+      limit + 1,
+    ],
+  )
+  const items = rows.slice(0, limit)
+
+  return { items, nextCursor: rows.length > limit ? items[limit - 1].id : null }
 }
 
 export async function loadCandidateDetail(

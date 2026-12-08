@@ -607,3 +607,45 @@ it("shows blocks only when their text and formulas can be displayed", () => {
   expect(blocksCanBeShown([math("\\badmacro{1}")])).toBe(false)
   expect(blocksCanBeShown([text("   ")])).toBe(false)
 })
+
+it("refuses a wrong choice whose unit is wrong while the correct choice is fine", async () => {
+  await withDatabase(async (pool) => {
+    const job = await createGenerationRequest(pool, geoRequest)
+    const bad = await approvedRect(pool, job.id, {
+      size: [8, 5],
+      mutate: (p) => ({
+        ...p,
+        choices: p.choices.map((c, i) => {
+          const label = i === 1 ? c.label.replace(" cm²", " kg²") : c.label
+
+          return { ...c, label, labelBlocks: [text(label)] }
+        }),
+      }),
+    })
+
+    await expect(
+      importApprovedMathCandidates(pool, importInput([bad])),
+    ).rejects.toBeInstanceOf(InvalidMathCandidateImportError)
+    expect((await pool.query("SELECT 1 FROM test")).rowCount).toBe(0)
+  })
+})
+
+it("lets exactly one of two concurrent imports claim a new slug", async () => {
+  await withDatabase(async (pool) => {
+    const job = await createGenerationRequest(pool, geoRequest)
+    const a = await approvedRect(pool, job.id, { size: [8, 5] })
+    const b = await approvedRect(pool, job.id, { size: [9, 4] })
+
+    const settled = await Promise.allSettled([
+      importApprovedMathCandidates(pool, importInput([a], "race")),
+      importApprovedMathCandidates(pool, importInput([b], "race")),
+    ])
+
+    expect(settled.filter((r) => r.status === "fulfilled")).toHaveLength(1)
+    const rejected = settled.filter((r) => r.status === "rejected")
+
+    expect(rejected).toHaveLength(1)
+    expect(rejected[0].reason).toBeInstanceOf(MathImportQuizExistsError)
+    expect((await pool.query("SELECT 1 FROM test_version")).rowCount).toBe(1)
+  })
+})

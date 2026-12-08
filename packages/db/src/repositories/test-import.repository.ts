@@ -509,11 +509,15 @@ export function importApprovedMathCandidates(
       throw new InvalidMathCandidateImportError()
     }
 
-    const taken = await tx.query("SELECT 1 FROM test WHERE slug=$1", [
-      input.slug,
-    ])
+    // Claim the slug atomically: a concurrent import of the same slug blocks on
+    // this row's unique index, then gets no row back once we commit. The shared
+    // upsert in insertTestDocument then reuses the row we just claimed.
+    const claimed = await tx.query<{ id: string }>(
+      `INSERT INTO test (slug) VALUES ($1) ON CONFLICT (slug) DO NOTHING RETURNING id`,
+      [input.slug],
+    )
 
-    if (taken.rowCount) {
+    if (!claimed.rows.length) {
       throw new MathImportQuizExistsError()
     }
 

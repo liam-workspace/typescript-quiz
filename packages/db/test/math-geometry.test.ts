@@ -3,6 +3,7 @@ import type pg from "pg"
 import { expect, it, vi } from "vitest"
 import {
   createGenerationRequest,
+  importApprovedMathCandidates,
   insertGenerationCandidate,
   listCandidatePage,
   listCandidates,
@@ -211,5 +212,65 @@ it("pages candidates across requests by status, oldest first for the review queu
     await expect(
       listCandidatePage(pool, {}, { limit: 5, cursor: "not-a-uuid" }),
     ).rejects.toBeInstanceOf(InvalidCursorError)
+  })
+})
+
+it("leaves imported candidates out of the unimported filter", async () => {
+  await withDatabase(async (pool) => {
+    const job = await createGenerationRequest(pool, geoRequest)
+    const ratio = await insertGenerationCandidate(pool, {
+      requestId: job.id,
+      canonicalSpec: {
+        family: "ratio",
+        expression: {
+          kind: "divide",
+          left: int(6),
+          right: int(8),
+        },
+        answer: { kind: "rational", numerator: 3, denominator: 4 },
+        seed: "ratio",
+        constraints: { min: 0, max: 10, nonNegative: true },
+        variables: {},
+      },
+      presentation: {
+        promptBlocks: [math("\\frac{6}{8}")],
+        choices: [
+          { label: "3:4", labelBlocks: [math("\\frac{3}{4}")], isCorrect: true },
+          { label: "4:3", labelBlocks: [text("4:3")], isCorrect: false },
+        ],
+        solutionBlocks: [text("Divide both terms by two.")],
+      },
+    })
+    const rect = await insertGenerationCandidate(pool, {
+      requestId: job.id,
+      canonicalSpec: rectSpec(8, 4),
+      presentation: rectPresentation(8, 4),
+    })
+
+    for (const id of [ratio.id, rect.id]) {
+      await reviewCandidate(pool, {
+        candidateId: id,
+        decision: "approved",
+        reviewerSubject: "r",
+      })
+    }
+
+    await importApprovedMathCandidates(pool, {
+      candidateIds: [ratio.id],
+      actor: { subject: "admin", clientId: "quiz-admin-web" },
+      title: "Ratios",
+      slug: "ratios",
+      durationSeconds: 60,
+    })
+
+    const page = await listCandidatePage(pool, {
+      status: "approved",
+      unimported: true,
+    })
+
+    expect(page.items.map((c) => c.id)).toEqual([rect.id])
+    expect(
+      (await listCandidatePage(pool, { status: "approved" })).items,
+    ).toHaveLength(2)
   })
 })

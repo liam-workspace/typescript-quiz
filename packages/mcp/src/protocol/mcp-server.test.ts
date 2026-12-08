@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from "vitest"
 import { ApiError, type ApiClient } from "../api/client.js"
 import { adminTools } from "./admin-tools.js"
 import { adminWriteTools } from "./admin-write-tools.js"
+import { learnerTools } from "./learner-tools.js"
 import {
+  allTools,
   buildMcpServer,
   NOT_ADMIN_MESSAGE,
   toolDefinitions,
@@ -38,8 +40,12 @@ describe("admin MCP server", () => {
       toolDefinitions.slice(0, adminTools.length).map((tool) => tool.name),
     ).toEqual(adminTools.map((tool) => tool.name))
     expect(toolDefinitions).toHaveLength(
-      adminTools.length + adminWriteTools.length,
+      adminTools.length + adminWriteTools.length + learnerTools.length,
     )
+    expect(toolDefinitions.slice(-learnerTools.length).map((tool) => tool.name)).toEqual(
+      learnerTools.map((tool) => tool.name),
+    )
+    expect(allTools).toHaveLength(toolDefinitions.length)
     for (const student of [
       "list_published_tests",
       "get_test_details",
@@ -240,5 +246,63 @@ describe("admin MCP server", () => {
     expect(JSON.parse(textOf(result))).toEqual({
       error: { status: 409, ...problem },
     })
+  })
+
+  it("a learner write goes through send with its body and never an actor", async () => {
+    const send = vi.fn().mockResolvedValue({ testId: UUID, visibility: "assigned" })
+    const { client } = await connect(vi.fn(), vi.fn(), send)
+    const ok = await client.callTool({
+      name: "set_quiz_visibility",
+      arguments: { testId: UUID, visibility: "assigned" },
+    })
+
+    expect(send).toHaveBeenCalledWith({
+      method: "PUT",
+      path: `/api/admin/tests/${UUID}/visibility`,
+      body: { visibility: "assigned" },
+    })
+    expect(textOf(ok)).toBe(`{"testId":"${UUID}","visibility":"assigned"}`)
+
+    const withActor = await client.callTool({
+      name: "update_learner",
+      arguments: { learnerId: UUID, disabled: true, actor: "someone" },
+    })
+
+    expect((withActor as { isError?: boolean }).isError).toBe(true)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ["update_learner", { learnerId: UUID, disabled: true }, 409, "cannot_disable_self"],
+    ["assign_quiz", { testId: UUID, learnerId: UUID }, 409, "assignment_conflict"],
+    ["assign_quiz", { testId: UUID, learnerId: UUID }, 404, "learner_not_found"],
+    ["set_quiz_visibility", { testId: UUID, visibility: "assigned" }, 404, "test_not_found"],
+    ["unassign_quiz", { testId: UUID, learnerId: UUID }, 404, "assignment_not_found"],
+  ])("%s: a %i %s refusal reaches Claude as a problem", async (...[name, args, status, type]) => {
+    const problem = { type, title: "Refused." }
+    const { client } = await connect(
+      vi.fn(),
+      vi.fn(),
+      vi.fn().mockRejectedValue(new ApiError(status, problem)),
+    )
+    const res = await client.callTool({ name, arguments: args })
+
+    expect((res as { isError?: boolean }).isError).toBe(true)
+    expect(JSON.parse(textOf(res))).toEqual({ error: { status, ...problem } })
+  })
+
+  it("invalid learner arguments never reach the API", async () => {
+    const send = vi.fn()
+    const get = vi.fn()
+    const { client } = await connect(get, vi.fn(), send)
+    const res = await client.callTool({
+      name: "assign_quiz",
+      arguments: { testId: UUID, learnerId: UUID, dueDate: "2026-02-30" },
+    })
+
+    expect((res as { isError?: boolean }).isError).toBe(true)
+    expect(textOf(res)).toBe("Invalid tool arguments: dueDate.")
+    expect(send).not.toHaveBeenCalled()
+    expect(get).not.toHaveBeenCalled()
   })
 })

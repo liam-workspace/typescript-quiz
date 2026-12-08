@@ -188,6 +188,17 @@ steps because a model cannot reliably type a file: `create_media_upload` returns
 `curl` command (Claude Code) and a browser link (claude.ai), and `get_media_upload` returns the
 filename to cite.
 
+Phase 3 adds six learner and assignment tools. `get_learner` shows a profile, status, assigned
+quizzes and latest attempts (`isSelf` marks the signed-in admin; the sign-in identity is never
+shown). `update_learner` changes a name or level and, with `disabled: true`, pauses access (the
+learner is refused from their next request; nothing is deleted; your own profile cannot be
+paused, 409 `cannot_disable_self`), so it carries `destructiveHint`. `set_quiz_visibility`
+shows a quiz to `everyone` or only `assigned` learners. `list_assignments` lists who a quiz is
+assigned to. `assign_quiz` assigns a quiz or replaces its due date (`YYYY-MM-DD`, shown and
+never enforced; 409 `assignment_conflict` means retry). `unassign_quiz` removes an assignment
+(destructive; past results stay). The server takes the acting admin from the verified token,
+so no tool sends an actor.
+
 Add it to Claude Code (client `quiz-admin-mcp` is registered at the sign-in service):
 
 ```bash

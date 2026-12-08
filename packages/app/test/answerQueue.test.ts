@@ -241,3 +241,105 @@ describe("AnswerQueue", () => {
     await queue.close()
   })
 })
+
+describe("pendingSections", () => {
+  const kid = { currentSub: () => "sub-a" }
+  const base = { selectedChoiceIds: ["c1"], timeSpentMs: null }
+  const now = new Date("2026-12-02T09:00:00.000Z")
+
+  it("groups queued answers by attempt and section and leaves out terminal rejections", async () => {
+    const queue = await AnswerQueue.open("pp-pending-sections", kid)
+
+    await queue.recordAnswer(
+      { attemptId: "a1", sectionId: "s1", questionId: "q1", ...base },
+      now,
+    )
+    await queue.recordAnswer(
+      { attemptId: "a1", sectionId: "s1", questionId: "q2", ...base },
+      now,
+    )
+    await queue.recordAnswer(
+      { attemptId: "a1", sectionId: "s2", questionId: "q3", ...base },
+      now,
+    )
+    await queue.recordAnswer(
+      { attemptId: "a2", sectionId: "s9", questionId: "q9", ...base },
+      now,
+    )
+    await queue.markTerminalRejection("a2", "q9")
+
+    expect(await queue.pendingSections()).toEqual([
+      { attemptId: "a1", sectionId: "s1", count: 2 },
+      { attemptId: "a1", sectionId: "s2", count: 1 },
+    ])
+  })
+
+  it("lists only the signed-in learner's answers; another account's stay queued for it", async () => {
+    let sub: string | null = "sub-a"
+    const queue = await AnswerQueue.open("pp-pending-by-sub", {
+      currentSub: () => sub,
+    })
+
+    await queue.recordAnswer(
+      { attemptId: "a1", sectionId: "s1", questionId: "q1", ...base },
+      now,
+    )
+    sub = "sub-b"
+    await queue.recordAnswer(
+      { attemptId: "b1", sectionId: "s1", questionId: "q2", ...base },
+      now,
+    )
+
+    expect(await queue.pendingSections()).toEqual([
+      { attemptId: "b1", sectionId: "s1", count: 1 },
+    ])
+    sub = "sub-a"
+    expect(await queue.pendingSections()).toEqual([
+      { attemptId: "a1", sectionId: "s1", count: 1 },
+    ])
+    expect(await queue.snapshotForAttempt("a1")).toHaveLength(1)
+  })
+
+  it("fails closed: nobody signed in, or a record naming no owner, lists nothing", async () => {
+    let sub: string | null = null
+    const queue = await AnswerQueue.open("pp-pending-closed", {
+      currentSub: () => sub,
+    })
+
+    await queue.recordAnswer(
+      { attemptId: "a1", sectionId: "s1", questionId: "q1", ...base },
+      now,
+    )
+    expect(await queue.pendingSections()).toEqual([])
+    sub = "sub-a"
+    expect(await queue.pendingSections()).toEqual([])
+  })
+})
+
+describe("orphanSections", () => {
+  it("lists answers that name no owner, never the owned ones, and pendingSections ignores them", async () => {
+    let sub: string | null = null
+    const queue = await AnswerQueue.open("pp-orphans", {
+      currentSub: () => sub,
+    })
+    const base = { selectedChoiceIds: ["c1"], timeSpentMs: null }
+    const now = new Date("2026-12-02T09:00:00.000Z")
+
+    await queue.recordAnswer(
+      { attemptId: "a1", sectionId: "s1", questionId: "q1", ...base },
+      now,
+    )
+    sub = "sub-a"
+    await queue.recordAnswer(
+      { attemptId: "a2", sectionId: "s1", questionId: "q2", ...base },
+      now,
+    )
+
+    expect(await queue.orphanSections()).toEqual([
+      { attemptId: "a1", sectionId: "s1", count: 1 },
+    ])
+    expect(await queue.pendingSections()).toEqual([
+      { attemptId: "a2", sectionId: "s1", count: 1 },
+    ])
+  })
+})

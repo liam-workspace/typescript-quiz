@@ -19,10 +19,10 @@ import type { FlushHttp, ItemAckResult } from "./flushController.js"
  *    and there is nothing else it could be per the spec, so `200` is
  *    hardcoded here rather than threaded through as a guess.
  *  - `ApiError` -> "http-error", carrying the parsed problem body
- *    (`error.problem` -- `apiFetch` casts the parsed JSON straight into it)
- *    so `classifyForRetry` sees the real status, and a rejection's
- *    `capturedAs` / `reason` are not thrown away even though this layer
- *    itself never reads them.
+ *    (`error.problem` -- `apiFetch` validates the parsed JSON, never casts it)
+ *    so `classifyForRetry` sees the real status. Only the validated fields
+ *    (type, title, status, detail, attempt) are kept; nothing here reads
+ *    any other.
  *  - anything else (the fetch itself rejected -- offline, DNS, a body that
  *    failed to parse as JSON) -> "network-error". There is no HTTP status to
  *    report in any of these cases, and `classifyForRetry` always retries a
@@ -40,7 +40,9 @@ export const apiFlushHttp: FlushHttp = {
 
       return { kind: "ok", status: 200, body: responseBody }
     } catch (error) {
-      if (error instanceof ApiError) {
+      // A success status whose body could not be read is an ambiguous outcome,
+      // not an HTTP verdict: retried like a dropped connection.
+      if (error instanceof ApiError && error.problem.status >= 400) {
         return {
           kind: "http-error",
           status: error.problem.status,

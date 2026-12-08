@@ -1,28 +1,33 @@
 import { createAuthedFetch } from "@liam-workspace/auth-client"
+import { accessHold, holdReasonOf } from "./access-hold.js"
 import {
   clearSessionAndRedirectToSignIn,
   getAuthClient,
   hasSession,
+  isCurrentSession,
+  sessionEpoch,
 } from "./auth.js"
 import { getDevBearerToken } from "./dev-auth.js"
 import { networkStore } from "./network.js"
-import type { FinalizedAttempt } from "./api-types.js"
+import { parseProblem, unreadableProblem, type Problem } from "./problem.js"
 
 export class ApiError extends Error {
-  public readonly problem: {
-    type: string
-    title: string
-    status: number
-    detail?: string
-    // Present only on `410 attempt_expired` (openapi.yaml `AttemptExpiredProblem`) --
-    // the request finalized the attempt itself, so the caller can render the
-    // time-up screen without a follow-up read.
-    attempt?: FinalizedAttempt
-  }
+  public readonly problem: Problem
+  /**
+   * Whether `problem` is a document our API sent. False for an error that
+   * only carries a status (an intermediary's HTML page, an empty body): such
+   * a response is no verdict on the request and must not be treated as one.
+   */
+  public readonly readable: boolean
 
-  public constructor(problem: ApiError["problem"]) {
+  public constructor(problem: Problem, readable = true) {
     super(problem.type)
     this.problem = problem
+    this.readable = readable
+  }
+
+  public get status(): number {
+    return this.problem.status
   }
 }
 
@@ -110,13 +115,16 @@ export async function apiFetch<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
+  const epoch = sessionEpoch()
   const response = await sendReportingConnectivity(`/api${path}`, init)
 
-  if (response.status === 401) {
+  if (response.status === 401 && isCurrentSession(epoch)) {
     // Either there was no session to refresh, or a real one's refresh
     // token was itself rejected -- either way, a stale local session
     // cannot be trusted, so clear it and send the child back to sign-in
     // rather than leaving them on a dead screen with a running clock.
+    // Only the session that sent the request is ended: a 401 that comes back
+    // after a sign-out or a different account's sign-in belongs to nobody.
     // Deliberately does NOT touch AnswerQueue/IndexedDB: queued answers
     // must still be there after they sign back in.
     clearSessionAndRedirectToSignIn()
@@ -126,10 +134,25 @@ export async function apiFetch<T>(
     return undefined as T
   }
 
-  const body: unknown = await response.json()
+  // An error body that is not JSON (a proxy's HTML page, an empty 502) still
+  // becomes an ApiError with the response's status, never a SyntaxError.
+  const body: unknown = await response.json().catch(() => null)
 
-  if (!response.ok) {
-    throw new ApiError(body as ApiError["problem"])
+  if (!response.ok || body === null) {
+    // A paused or role-less account: remember it so the root shows the
+    // paused screen and unsent work is held, then fail the request as usual.
+    const reason = holdReasonOf(response.status, body)
+
+    if (reason !== null) {
+      accessHold.hold(reason)
+    }
+
+    const problem = parseProblem(body, response.status)
+
+    throw new ApiError(
+      problem ?? unreadableProblem(response.status),
+      problem !== null,
+    )
   }
 
   return body as T

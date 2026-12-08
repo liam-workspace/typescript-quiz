@@ -864,8 +864,7 @@ export function RunScreen({
   // Free sections always show Previous (disabled on their first question,
   // acceptance row 15), so the action bar never shifts under the thumb.
   const hasPrevious =
-    (section.type === "reading" || section.type === "math") &&
-    section.navigation === "free"
+    section.type !== "listening" && section.navigation === "free"
   const previousEntry =
     hasPrevious && currentIndex > 0 ? entries.at(currentIndex - 1) : undefined
   const sectionIndex = envelope.sections.findIndex(
@@ -1120,7 +1119,9 @@ export function RunScreen({
         expired={expired}
       />
     )
-  } else if (section.type === "reading" || section.type === "math") {
+  } else {
+    // Reading, math, geometry, vocabulary and grammar are all text
+    // multiple-choice sections and share the reading runner.
     runner = (
       <ReadingRunner
         question={question}
@@ -1144,10 +1145,6 @@ export function RunScreen({
         expired={expired}
       />
     )
-  } else {
-    // No runner is built yet for the remaining section types (vocabulary,
-    // grammar) -- out of scope for this plan.
-    return null
   }
 
   // A section that ran out (`section_expired`) ends the run view: the server

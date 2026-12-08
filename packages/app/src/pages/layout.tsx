@@ -138,8 +138,7 @@ export function AppLayout() {
 
   usePageTitleFocus(resolvedPathname)
 
-  const admin = pathname.startsWith("/admin")
-  const tab = admin ? null : tabForPath(pathname)
+  const tab = tabForPath(pathname)
   const inTest = isInTestPath(pathname)
 
   // The update banner is not a live region of its own (spec §7: one
@@ -189,14 +188,14 @@ export function AppLayout() {
   return (
     <>
       <Splash visible={splashVisible} />
-      <AppShell column={!admin} withTabBar={tab !== null}>
-        {!admin && !network.online && !isRunPath(pathname) ? (
+      <AppShell column withTabBar={tab !== null}>
+        {!network.online && !isRunPath(pathname) ? (
           <OfflineBanner
             variant={inTest ? "in-test" : "browsing"}
             pendingCount={pending}
           />
         ) : null}
-        {!admin && pwa.updateReady ? (
+        {pwa.updateReady ? (
           <UpdateBanner
             deferred={inTest}
             onRefresh={() => {

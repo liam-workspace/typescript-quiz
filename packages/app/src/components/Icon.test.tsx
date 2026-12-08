@@ -22,12 +22,15 @@ const NAMES: IconName[] = [
   "trash",
   "book",
   "calc",
+  "shapes",
   "refresh",
   "logout",
   "more",
   "lock",
   "cloud",
   "alert",
+  "pause",
+  "cal",
 ]
 
 describe("Icon", () => {

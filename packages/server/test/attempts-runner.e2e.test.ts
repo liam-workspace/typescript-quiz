@@ -228,6 +228,7 @@ describe("GET /attempts/:id", () => {
     const { testId } = imported.body as { testId: string }
     await request(a.http.getHttpServer() as App)
       .post(`/api/admin/tests/${testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${adminToken}`)
       .expect(200)
 
@@ -354,7 +355,7 @@ describe("GET /attempts/:id", () => {
       const [draftQuestion] = (draft.body as AdminQuestionPage).items
       const prompt =
         edit === "prompt edit" ? "Double this quantity" : draftQuestion.prompt
-      const editedChoices = draftQuestion.choices.map((c, index) => ({
+      const attemptedChoices = draftQuestion.choices.map((c, index) => ({
         ...c,
         label: edit === "choice edit" && index === 0 ? "Two more" : c.label,
         isCorrect: edit === "answer edit" ? !c.isCorrect : c.isCorrect,
@@ -362,8 +363,14 @@ describe("GET /attempts/:id", () => {
       await request(server)
         .patch(`/api/admin/drafts/${versionId}/questions/${draftQuestion.id}`)
         .set("Authorization", admin)
-        .send({ prompt, choices: editedChoices })
-        .expect(200)
+        .send({ revision: 1, prompt, choices: attemptedChoices })
+        .expect(409)
+        .expect((res) => {
+          expect(res.body).toMatchObject({ type: "math_question_locked" })
+        })
+      // A question with a verified solution cannot be edited: what is
+      // published is exactly what was imported.
+      const editedChoices = draftQuestion.choices
       const { token } = await provision(a, slug)
       const learner = `Bearer ${token}`
       await request(server)
@@ -385,6 +392,7 @@ describe("GET /attempts/:id", () => {
       )
       await request(server)
         .post(`/api/admin/tests/${testId}/publish`)
+        .send({ revision: 1 })
         .set("Authorization", admin)
         .expect(200)
       const id = await startAttempt(a, token, slug)
@@ -393,10 +401,7 @@ describe("GET /attempts/:id", () => {
         .get(path)
         .set("Authorization", learner)
         .expect(200)
-      const expectedPrompt =
-        edit === "prompt edit"
-          ? [{ kind: "text", value: prompt }, promptBlocks[1]]
-          : promptBlocks
+      const expectedPrompt = promptBlocks
       const safeChoices = editedChoices.map((c, index) => ({
         label: c.label,
         labelBlocks:
@@ -464,7 +469,7 @@ describe("GET /attempts/:id", () => {
         ],
       })
 
-      if (policy === "after_test" && edit === "unchanged") {
+      if (policy === "after_test") {
         expect(review.body).toMatchObject({ items: [{ solutionBlocks }] })
       } else {
         expect(review.text).not.toContain('"solutionBlocks"')
@@ -502,6 +507,7 @@ describe("GET /attempts/:id", () => {
     const { testId } = imported.body as { testId: string }
     await request(a.http.getHttpServer() as App)
       .post(`/api/admin/tests/${testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${adminToken}`)
       .expect(200)
 
@@ -602,6 +608,7 @@ describe("GET /attempts/:id", () => {
     const { testId } = imported.body as { testId: string }
     await request(a.http.getHttpServer() as App)
       .post(`/api/admin/tests/${testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${adminToken}`)
       .expect(200)
 

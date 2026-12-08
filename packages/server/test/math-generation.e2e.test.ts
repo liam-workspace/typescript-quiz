@@ -23,6 +23,7 @@ import { createTestApp, type TestApp } from "./helpers/app.js"
 const base = "/api/admin/math"
 const requests = `${base}/generation-requests`
 const subject = "math-reviewer"
+const clientId = "quiz-admin-web"
 const payload = {
   templateCode: "fraction-addition-v1",
   count: 1,
@@ -52,7 +53,7 @@ describe("math generation and review", () => {
         return Promise.resolve()
       },
     })
-    admin = `Bearer ${await app.mint({ sub: subject, email: "admin@example.org", isAdmin: true })}`
+    admin = `Bearer ${await app.mint({ sub: subject, email: "admin@example.org", isAdmin: true, clientId })}`
     learner = `Bearer ${await app.mint({ sub: "learner", email: "learner@example.org" })}`
   })
   beforeEach(async () => {
@@ -90,6 +91,20 @@ describe("math generation and review", () => {
       candidatesUrl: `${requests}/${receipt.requestId}/candidates`,
       status: "queued",
     })
+
+    const logged = await pool().query<{
+      admin_subject: string
+      metadata: unknown
+    }>(
+      "SELECT admin_subject, metadata FROM admin_audit_log WHERE action='math_generation_requested' AND resource_id=$1",
+      [receipt.requestId],
+    )
+    expect(logged.rows).toEqual([
+      {
+        admin_subject: subject,
+        metadata: { templateCode: body.templateCode, count: body.count, clientId },
+      },
+    ])
 
     return receipt
   }
@@ -447,7 +462,11 @@ describe("math generation and review", () => {
       {
         action: "math_candidate_reviewed",
         admin_subject: subject,
-        metadata: { decision: "approved", reason: "Verified arithmetic" },
+        metadata: {
+          decision: "approved",
+          reason: "Verified arithmetic",
+          clientId,
+        },
       },
     ])
     expect(await audits(b.id)).toHaveLength(1)
@@ -535,7 +554,7 @@ describe("math generation and review", () => {
       {
         action: "math_candidate_raw_viewed",
         admin_subject: subject,
-        metadata: {},
+        metadata: { clientId },
       },
     ])
   })

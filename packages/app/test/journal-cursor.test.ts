@@ -95,6 +95,7 @@ async function setup() {
       clockNow: () => T0,
       isOnline: () => true,
       currentSub: () => "sub-1",
+      isHeld: () => false,
       onSynced: () => undefined,
       status: createSyncStatusStore(),
     })

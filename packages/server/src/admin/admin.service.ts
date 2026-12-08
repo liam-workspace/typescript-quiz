@@ -1,12 +1,12 @@
-import { createHash } from "node:crypto"
-import { mkdir, writeFile } from "node:fs/promises"
-import { resolve, sep } from "node:path"
+import { resolve } from "node:path"
 import { withTransaction, type PgPool } from "@liam-workspace/node-postgres"
 import { HttpStatus, Inject, Injectable } from "@nestjs/common"
 import {
   adminPaginationSchema,
   adminTestFilterSchema,
   draftQuestionPatchSchema,
+  publishSchema,
+  slugSchema,
   testDocumentSchema,
   type AdminAttemptDetail,
   type AdminLearnerPage,
@@ -23,15 +23,14 @@ import {
 import { InvalidCursorError } from "@pp/db"
 import { z } from "zod"
 import {
-  AmbiguousDraftTextError,
   DraftNotFoundError,
-  DraftQuestionNotFoundError,
-  InvalidDraftChoicesError,
-  PublishedVersionMutationError,
   exportTestDocument,
   importTestDocument,
+  type AuditActor,
+  insertAdminAudit,
   importApprovedMathCandidates,
   InvalidMathCandidateImportError,
+  MathImportQuizExistsError,
   listAdminLearners,
   listAdminQuestions,
   listAdminResults,
@@ -50,6 +49,15 @@ import {
 import { ProblemException } from "../attempts/problem.exception.js"
 import { CLOCK, JOB_POOL, REQUEST_POOL } from "../database/tokens.js"
 import { loadServerConfig } from "../config.js"
+import { mapErrors, parseBody, toProblem, UUID_PATTERN } from "./draft-problems.js"
+import {
+  EXTENSION_BY_MIME,
+  bytesMatchMime,
+  checksumOf,
+  cleanOriginalName,
+  storedNameFor,
+  writeMediaFile,
+} from "../media/media-files.js"
 
 const mathImportText = z
   .string()
@@ -61,13 +69,14 @@ const mathImportSchema = z.strictObject({
   candidateIds: z
     .array(z.uuid())
     .min(1)
+    .max(100)
     .refine(
       (ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length,
       "Select each candidate only once",
     ),
-  title: mathImportText,
-  slug: mathImportText,
-  durationSeconds: testDocumentSchema.shape.durationSeconds.max(2147483647),
+  title: mathImportText.max(200),
+  slug: slugSchema,
+  durationSeconds: testDocumentSchema.shape.durationSeconds.max(86_400),
   level: testDocumentSchema.shape.level,
 })
 
@@ -75,6 +84,7 @@ export interface ImportResult {
   testId: string
   versionId: string
   version: number
+  revision: number
 }
 
 export interface PublishResult {
@@ -91,6 +101,7 @@ export interface UploadMediaResult {
   mimeType: string
   byteSize: number
   checksum: string
+  originalName: string | null
 }
 
 /**
@@ -104,43 +115,6 @@ export interface MulterFile {
   originalname: string
   mimetype: string
   buffer: Buffer
-}
-
-/**
- * One rule set per accepted `media_kind` value, in one object literal so
- * the enum's members are stated exactly once here rather than restated
- * across a kind check, a MIME-prefix check and an extension table: the
- * keys double as the "is this a legal kind" set, and each entry supplies
- * both the accepted MIME prefix and the on-disk extension.
- *
- * The extension is the kind name itself, not sniffed from the upload's
- * MIME subtype -- a `.audio`/`.image` file on disk never claims a format
- * more specific than what this route actually validated. Nothing
- * downstream needs a real extension either: `/media` (plan 3) pins its
- * served Content-Type from `kind`, never from the filename or the
- * upload's declared MIME type.
- */
-/**
- * The inverse of `media.controller.ts`'s MIME_TYPES, and it has to stay that
- * way: the serving route picks a Content-Type from the stored file's
- * EXTENSION, so an extension it does not know is served as
- * application/octet-stream and an `<audio>` element silently refuses to play
- * it. Storing a placeholder extension (`.audio`, `.image`) produced exactly
- * that -- a file that uploaded fine, served 200, and would not play.
- *
- * Whitelisting here also sharpens the 415: a `mimePrefix` check alone accepts
- * `audio/flac`, which then stores as something unplayable rather than being
- * refused up front.
- */
-const EXTENSION_BY_MIME: Record<
-  string,
-  { kind: MediaKind; extension: string } | undefined
-> = {
-  "audio/mpeg": { kind: "audio", extension: "mp3" },
-  "audio/wav": { kind: "audio", extension: "wav" },
-  "image/png": { kind: "image", extension: "png" },
-  "image/jpeg": { kind: "image", extension: "jpg" },
-  "image/webp": { kind: "image", extension: "webp" },
 }
 
 const MEDIA_KINDS: readonly MediaKind[] = ["audio", "image"]
@@ -183,31 +157,8 @@ function toUploadResult(row: MediaAssetRow): UploadMediaResult {
     mimeType: row.mimeType,
     byteSize: row.byteSize,
     checksum: row.checksum,
+    originalName: row.originalName,
   }
-}
-
-/**
- * The stored path is derived only from the server-generated `id` plus a
- * whitelisted extension -- never from the client-supplied `filename` --
- * so a traversing name (`../../etc/passwd`, an absolute path, a name with
- * a NUL byte) never reaches the filesystem; `filename` is stored as
- * metadata only (media.repository.ts). Resolving and prefix-checking the
- * final path is insurance against a future change to that derivation, not
- * the primary defense.
- */
-async function writeMediaFile(
-  mediaRootResolved: string,
-  storedName: string,
-  buffer: Buffer,
-): Promise<void> {
-  const target = resolve(mediaRootResolved, storedName)
-
-  if (!target.startsWith(mediaRootResolved + sep)) {
-    throw new Error(`resolved media path escaped mediaRoot: ${target}`)
-  }
-
-  await mkdir(mediaRootResolved, { recursive: true })
-  await writeFile(target, buffer)
 }
 
 /**
@@ -230,10 +181,7 @@ function parseVersion(raw: string | undefined): number | undefined {
   return Number.isInteger(value) && value > 0 ? value : UNRESOLVABLE_VERSION
 }
 
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-const pageQueryShape = {
+export const pageQueryShape = {
   limit: z
     .string()
     .regex(/^\d+$/)
@@ -242,6 +190,7 @@ const pageQueryShape = {
     .default(20),
   cursor: adminPaginationSchema.shape.cursor.default(null),
 }
+
 const testQuerySchema = adminTestFilterSchema.extend(pageQueryShape)
 const questionQuerySchema = adminTestFilterSchema
   .pick({ search: true })
@@ -260,7 +209,7 @@ const learnerQuerySchema = adminTestFilterSchema
   .pick({ search: true })
   .extend(pageQueryShape)
 
-function parseAdminQuery<T>(schema: z.ZodType<T>, query: unknown): T {
+export function parseAdminQuery<T>(schema: z.ZodType<T>, query: unknown): T {
   const parsed = schema.safeParse(query)
 
   if (!parsed.success) {
@@ -275,7 +224,7 @@ function parseAdminQuery<T>(schema: z.ZodType<T>, query: unknown): T {
   return parsed.data
 }
 
-async function readAdminPage<T>(read: () => Promise<T>): Promise<T> {
+export async function readAdminPage<T>(read: () => Promise<T>): Promise<T> {
   try {
     return await read()
   } catch (error) {
@@ -337,12 +286,12 @@ export class AdminService {
     return readAdminPage(() => listAdminQuestions(this.readPool, parsed))
   }
 
-  async patchDraftQuestion(
+  patchDraftQuestion(
     versionId: string,
     questionId: string,
     body: unknown,
-    adminSubject: string,
-  ): Promise<AdminQuestion> {
+    actor: AuditActor,
+  ): Promise<AdminQuestion & { revision: number }> {
     if (!UUID_PATTERN.test(versionId) || !UUID_PATTERN.test(questionId)) {
       throw new ProblemException({
         type: "draft_question_not_found",
@@ -351,68 +300,14 @@ export class AdminService {
       })
     }
 
-    const parsed = draftQuestionPatchSchema.safeParse(body)
-
-    if (!parsed.success) {
-      throw new ProblemException({
-        type: "invalid_draft_question_patch",
-        title: "The draft question patch failed validation.",
-        status: HttpStatus.BAD_REQUEST,
-        issues: parsed.error.issues,
-      })
-    }
-
-    const question = await patchDraftQuestion(this.readPool, {
-      versionId,
-      questionId,
-      patch: parsed.data,
-    }).catch((error: unknown) => {
-      if (error instanceof DraftQuestionNotFoundError) {
-        throw new ProblemException({
-          type: "draft_question_not_found",
-          title: "No such draft question exists in this version.",
-          status: HttpStatus.NOT_FOUND,
-        })
-      }
-
-      if (error instanceof PublishedVersionMutationError) {
-        throw new ProblemException({
-          type: "published_version_immutable",
-          title: "Published versions cannot be edited.",
-          status: HttpStatus.CONFLICT,
-        })
-      }
-
-      if (error instanceof AmbiguousDraftTextError) {
-        throw new ProblemException({
-          type: "ambiguous_draft_text",
-          title:
-            "Flat editing cannot safely modify rich content with multiple text blocks.",
-          status: HttpStatus.CONFLICT,
-        })
-      }
-
-      if (error instanceof InvalidDraftChoicesError) {
-        throw new ProblemException({
-          type: "invalid_draft_choices",
-          title: "Choices must retain the question's existing choice IDs.",
-          status: HttpStatus.BAD_REQUEST,
-        })
-      }
-
-      throw error
-    })
-
-    // The repository transaction has committed. Await the append before
-    // returning success; an audit failure returns 500 but cannot undo the edit.
-    await this.readPool.query(
-      `INSERT INTO admin_audit_log
-         (admin_subject, action, resource_type, resource_id, metadata)
-       VALUES ($1, 'draft_question_updated', 'question', $2, $3::jsonb)`,
-      [adminSubject, questionId, JSON.stringify({ versionId })],
+    const patch = parseBody(
+      draftQuestionPatchSchema,
+      body,
+      "invalid_draft_question_patch",
+      "The draft question patch failed validation.",
     )
 
-    return question
+    return mapErrors(() => patchDraftQuestion(this.readPool, { versionId, questionId, patch, actor }))
   }
 
   listResults(query: Record<string, unknown>): Promise<AdminResultPage> {
@@ -430,7 +325,7 @@ export class AdminService {
 
   async attemptDetail(
     attemptId: string,
-    adminSubject: string,
+    actor: AuditActor,
   ): Promise<AdminAttemptDetail> {
     const detail = UUID_PATTERN.test(attemptId)
       ? await loadAdminAttemptDetail(this.readPool, attemptId)
@@ -446,12 +341,11 @@ export class AdminService {
 
     // Await the immutable audit append before disclosing the retrieved answers.
     // A failed append fails the request; denied/missing reads never reach it.
-    await this.readPool.query(
-      `INSERT INTO admin_audit_log
-         (admin_subject, action, resource_type, resource_id)
-       VALUES ($1, 'attempt_detail_viewed', 'attempt', $2)`,
-      [adminSubject, attemptId],
-    )
+    await insertAdminAudit(this.readPool, actor, {
+      action: "attempt_detail_viewed",
+      resourceType: "attempt",
+      resourceId: attemptId,
+    })
 
     return detail
   }
@@ -467,7 +361,7 @@ export class AdminService {
    * statement the request path's 5s statement timeout would cancel
    * part-way through.
    */
-  import(body: unknown): Promise<ImportResult> {
+  import(body: unknown, actor: AuditActor): Promise<ImportResult> {
     const parsed = testDocumentSchema.safeParse(body)
 
     if (!parsed.success) {
@@ -479,12 +373,15 @@ export class AdminService {
       })
     }
 
-    return importTestDocument(this.pool, parsed.data)
+    return mapErrors(async () => ({
+      ...(await importTestDocument(this.pool, parsed.data, actor)),
+      revision: 1,
+    }))
   }
 
   async importApprovedMathCandidates(
     body: unknown,
-    adminSubject: string,
+    actor: AuditActor,
   ): Promise<ImportResult> {
     const parsed = mathImportSchema.safeParse(body)
 
@@ -498,11 +395,21 @@ export class AdminService {
     }
 
     try {
-      return await importApprovedMathCandidates(this.pool, {
+      const result = await importApprovedMathCandidates(this.pool, {
         ...parsed.data,
-        adminSubject,
+        actor,
       })
+
+      return { ...result, revision: 1 }
     } catch (error) {
+      if (error instanceof MathImportQuizExistsError) {
+        throw new ProblemException({
+          type: "quiz_exists",
+          title: error.message,
+          status: HttpStatus.CONFLICT,
+        })
+      }
+
       if (error instanceof InvalidMathCandidateImportError) {
         throw new ProblemException({
           type: "invalid_candidate_selection",
@@ -511,12 +418,22 @@ export class AdminService {
         })
       }
 
-      throw error
+      throw toProblem(error) ?? error
     }
   }
 
-  async publish(testId: string): Promise<PublishResult> {
-    const result = await this.runPublish(testId)
+  async publish(
+    testId: string,
+    body: unknown,
+    actor: AuditActor,
+  ): Promise<PublishResult> {
+    const { revision } = parseBody(
+      publishSchema,
+      body,
+      "invalid_publish",
+      "Publishing needs the draft revision you read.",
+    )
+    const result = await this.runPublish(testId, revision, actor)
 
     if (!result.ok) {
       throw new ProblemException({
@@ -530,6 +447,7 @@ export class AdminService {
           rule: v.code,
           ...(v.questionId ? { questionId: v.questionId } : {}),
           ...(v.sectionId ? { sectionId: v.sectionId } : {}),
+          ...(v.groupId ? { groupId: v.groupId } : {}),
           detail: v.detail,
         })),
       })
@@ -581,6 +499,7 @@ export class AdminService {
   async uploadMedia(
     kindInput: unknown,
     file: MulterFile | undefined,
+    actor: AuditActor,
   ): Promise<UploadMediaResult> {
     if (!isMediaKind(kindInput) || !file) {
       throw new ProblemException({
@@ -593,7 +512,7 @@ export class AdminService {
     const kind = kindInput
     const rules = EXTENSION_BY_MIME[file.mimetype.toLowerCase()]
 
-    if (!rules || rules.kind !== kind) {
+    if (!rules || rules.kind !== kind || !bytesMatchMime(file.buffer, file.mimetype)) {
       throw new ProblemException({
         type: "mime_kind_mismatch",
         title: "Unsupported media type.",
@@ -603,32 +522,37 @@ export class AdminService {
 
     // Computed server-side. A client-supplied checksum is trusted by
     // nobody -- it is the one thing this route exists to make trustworthy.
-    const checksum = createHash("sha256").update(file.buffer).digest("hex")
+    const checksum = checksumOf(file.buffer)
     const mediaRootResolved = resolve(loadServerConfig().mediaRoot)
-    const storedName = `${checksum}.${rules.extension}`
+    const storedName = storedNameFor(checksum, rules.extension)
 
     try {
       const row = await withTransaction(this.pool, async (tx) => {
-        const inserted = await recordMediaAsset(tx, {
-          kind,
-          // Content-addressed, and the SAME name the file gets on disk.
-          // `media_asset.filename` is the locator: the runner emits
-          // `/media/<filename>`, claimPlay looks a stimulus up by it, and
-          // `/media/:filename` resolves it under mediaRoot. Storing the
-          // client's `originalname` here while writing the bytes somewhere
-          // else broke that invariant -- every signed URL pointed at a file
-          // that was never written under that name.
-          //
-          // The checksum rather than the row id because the id is not known
-          // until this INSERT returns, and because it makes the UNIQUE
-          // constraint mean something real: identical bytes collide, so the
-          // 409 now reports a duplicate UPLOAD rather than a coincidence of
-          // author-chosen names.
-          filename: storedName,
-          mimeType: file.mimetype,
-          byteSize: file.buffer.length,
-          checksum,
-        })
+        const inserted = await recordMediaAsset(
+          tx,
+          {
+            kind,
+            // Content-addressed, and the SAME name the file gets on disk.
+            // `media_asset.filename` is the locator: the runner emits
+            // `/media/<filename>`, claimPlay looks a stimulus up by it, and
+            // `/media/:filename` resolves it under mediaRoot. Storing the
+            // client's `originalname` here while writing the bytes somewhere
+            // else broke that invariant -- every signed URL pointed at a file
+            // that was never written under that name.
+            //
+            // The checksum rather than the row id because the id is not known
+            // until this INSERT returns, and because it makes the UNIQUE
+            // constraint mean something real: identical bytes collide, so the
+            // 409 now reports a duplicate UPLOAD rather than a coincidence of
+            // author-chosen names.
+            filename: storedName,
+            mimeType: file.mimetype,
+            byteSize: file.buffer.length,
+            checksum,
+            originalName: cleanOriginalName(file.originalname),
+          },
+          actor,
+        )
 
         await writeMediaFile(mediaRootResolved, storedName, file.buffer)
 
@@ -651,11 +575,15 @@ export class AdminService {
 
   private async runPublish(
     testId: string,
+    revision: number,
+    actor: AuditActor,
   ): Promise<Awaited<ReturnType<typeof publishDraftVersion>>> {
     try {
       return await publishDraftVersion(this.pool, {
         testId,
         now: this.clock.now(),
+        actor,
+        revision,
       })
     } catch (error) {
       if (error instanceof DraftNotFoundError) {
@@ -666,7 +594,7 @@ export class AdminService {
         })
       }
 
-      throw error
+      throw toProblem(error) ?? error
     }
   }
 }

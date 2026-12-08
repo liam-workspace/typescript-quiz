@@ -7,6 +7,7 @@ import {
   type StudentRow,
 } from "@pp/db"
 import { ProblemException } from "../attempts/problem.exception.js"
+import { rolesFor } from "../auth/token-policy.js"
 import { loadServerConfig } from "../config.js"
 import { REQUEST_POOL } from "../database/tokens.js"
 
@@ -72,13 +73,8 @@ export class SessionService {
    */
   private authorizedEmail(claims: JwtClaims): string {
     const { email } = claims
-    // Typed non-optional upstream, but a token may omit it at runtime and that
-    // must fail closed (403), not throw.
-    const rolesByApp = claims.rolesByApp as
-      | Partial<Record<string, string[]>>
-      | undefined
     const { accessAppId, accessRole } = loadServerConfig()
-    const grantedRoles = rolesByApp?.[accessAppId] ?? []
+    const grantedRoles = rolesFor(claims, accessAppId)
 
     if (!email || !grantedRoles.includes(accessRole)) {
       throw new ProblemException({

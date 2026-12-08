@@ -23,6 +23,7 @@ interface TestCardBody {
 
 interface CatalogBody {
   tests: TestCardBody[]
+  nextCursor: string | null
 }
 
 interface TestBriefSectionBody {
@@ -122,19 +123,40 @@ describe("seed-test", () => {
       .set("Authorization", `Bearer ${token}`)
       .expect(201)
 
-    const listRes = await request(a.http.getHttpServer() as App)
-      .get("/api/tests?limit=50")
-      .set("Authorization", `Bearer ${token}`)
-      .expect(200)
+    // Other e2e files share this database and publish quizzes that sort
+    // ahead of the seeded one, so follow the cursor instead of assuming page 1.
+    const maxPages = 50
+    let card: TestCardBody | undefined
+    let cursor: string | null = null
 
-    const card = catalogBody(listRes).tests.find(
-      (t) => t.slug === "practice-test-01",
-    )
+    for (let page = 0; page < maxPages && !card; page += 1) {
+      const query: string =
+        cursor === null
+          ? "limit=50"
+          : `limit=50&cursor=${encodeURIComponent(cursor)}`
+      const listRes = await request(a.http.getHttpServer() as App)
+        .get(`/api/tests?${query}`)
+        .set("Authorization", `Bearer ${token}`)
+        .expect(200)
+      const body = catalogBody(listRes)
 
-    expect(card).toBeDefined()
-    expect(card?.id).toBe(first.testId)
+      card = body.tests.find((t) => t.slug === "practice-test-01")
+      cursor = body.nextCursor
 
-    const cardSections = card?.sections ?? []
+      if (cursor === null) {
+        break
+      }
+    }
+
+    if (!card) {
+      throw new Error(
+        `practice-test-01 not found in the catalogue within ${maxPages} pages`,
+      )
+    }
+
+    expect(card.id).toBe(first.testId)
+
+    const cardSections = card.sections
     const listeningCard = cardSections.find((s) => s.type === "listening")
     const readingCard = cardSections.find((s) => s.type === "reading")
 

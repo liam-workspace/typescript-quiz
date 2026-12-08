@@ -5,6 +5,7 @@ const BASE = {
   DATABASE_URL: "postgresql://pp:pw@localhost:5432/pp",
   JWKS_URL: "https://auth.test/jwks",
   MEDIA_SIGNING_SECRET: "secret",
+  AUTH_ISSUER: "https://auth.test",
 }
 
 describe("loadServerConfig — Web Push", () => {

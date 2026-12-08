@@ -7,8 +7,9 @@ import {
   verifyMathProblem,
   type AdminPagination,
   type ContentBlock,
+  type GeometryFigure,
   type MathProblemSpec,
-  type ValidationResult,
+  type MathValidationResult,
 } from "@pp/common"
 import type pg from "pg"
 import { InvalidCursorError } from "./catalog.repository.js"
@@ -57,7 +58,7 @@ export type GenerationCandidateInput =
     }
   | { providerFailure: string; rawResponse?: unknown }
 
-interface CandidateValidation extends ValidationResult {
+interface CandidateValidation extends MathValidationResult {
   source: "provider" | "math" | "presentation" | "duplicate"
   duplicateContentHash?: string
 }
@@ -81,6 +82,8 @@ export interface CandidateSummary {
   reviewedAt: Date | null
   testVersionId: string | null
   createdAt: Date
+  family: string | null
+  figure: GeometryFigure | null
 }
 
 export interface CandidateDetail extends CandidateSummary {
@@ -104,7 +107,8 @@ const candidateColumns = `id, request_id AS "requestId", status, content_hash AS
   prompt_blocks AS "promptBlocks", choices, solution_blocks AS "solutionBlocks",
   validator_reports->'validation' AS validation, validator_reports->>'reviewReason' AS "reviewReason",
   reviewer_subject AS "reviewerSubject", reviewed_at AS "reviewedAt",
-  test_version_id AS "testVersionId", created_at AS "createdAt"`
+  test_version_id AS "testVersionId", created_at AS "createdAt",
+  canonical_spec->>'family' AS family, canonical_spec->'figure' AS figure`
 
 export async function createGenerationRequest(
   db: PgQueryable,
@@ -128,21 +132,33 @@ export async function createGenerationRequest(
   return rows[0]
 }
 
+export interface GenerationRequestListItem extends GenerationRequest {
+  candidateCount: number
+  validCount: number
+  inReviewCount: number
+}
+
+const UUID_TEXT = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/iu
+
 export async function listGenerationRequests(
   db: PgQueryable,
   page: AdminPagination = { limit: 25, cursor: null },
 ) {
   const { limit, cursor } = adminPaginationSchema.parse(page)
 
-  if (
-    cursor !== null &&
-    !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/iu.test(cursor)
-  ) {
+  if (cursor !== null && !UUID_TEXT.test(cursor)) {
     throw new InvalidCursorError("bad_cursor")
   }
 
-  const { rows } = await db.query<GenerationRequest>(
-    `SELECT ${requestColumns}
+  const { rows } = await db.query<GenerationRequestListItem>(
+    `SELECT ${requestColumns},
+        (SELECT count(*)::int FROM ai_generation_candidate c
+          WHERE c.request_id = r.id) AS "candidateCount",
+        (SELECT count(*)::int FROM ai_generation_candidate c
+          WHERE c.request_id = r.id
+            AND c.validator_reports #> '{validation,valid}' = 'true'::jsonb) AS "validCount",
+        (SELECT count(*)::int FROM ai_generation_candidate c
+          WHERE c.request_id = r.id AND c.status = 'in_review') AS "inReviewCount"
        FROM ai_generation_request r
       WHERE $1::uuid IS NULL OR (r.created_at, r.id) <
           (SELECT created_at, id FROM ai_generation_request WHERE id = $1)
@@ -472,6 +488,54 @@ export async function listCandidates(db: PgQueryable, requestId: string) {
   return rows
 }
 
+export type CandidateStatus = CandidateSummary["status"]
+
+export interface CandidateFilter {
+  status?: CandidateStatus
+  requestId?: string
+  unimported?: boolean
+}
+
+/**
+ * Candidates across requests, for the review queue and the "make a quiz"
+ * picker. The review queue works oldest first so "next" is stable; every other
+ * status lists newest first.
+ */
+export async function listCandidatePage(
+  db: PgQueryable,
+  filter: CandidateFilter,
+  page: AdminPagination = { limit: 25, cursor: null },
+) {
+  const { limit, cursor } = adminPaginationSchema.parse(page)
+
+  if (cursor !== null && !UUID_TEXT.test(cursor)) {
+    throw new InvalidCursorError("bad_cursor")
+  }
+
+  const oldestFirst = filter.status === "in_review"
+  const order = oldestFirst ? "ASC" : "DESC"
+  const after = oldestFirst ? ">" : "<"
+  const { rows } = await db.query<CandidateSummary>(
+    `SELECT ${candidateColumns} FROM ai_generation_candidate c
+      WHERE ($1::text IS NULL OR c.status = $1)
+        AND ($2::uuid IS NULL OR c.request_id = $2)
+        AND (NOT $3::boolean OR c.test_version_id IS NULL)
+        AND ($4::uuid IS NULL OR (c.created_at, c.id) ${after}
+              (SELECT created_at, id FROM ai_generation_candidate WHERE id = $4))
+      ORDER BY c.created_at ${order}, c.id ${order} LIMIT $5`,
+    [
+      filter.status ?? null,
+      filter.requestId ?? null,
+      filter.unimported ?? false,
+      cursor,
+      limit + 1,
+    ],
+  )
+  const items = rows.slice(0, limit)
+
+  return { items, nextCursor: rows.length > limit ? items[limit - 1].id : null }
+}
+
 export async function loadCandidateDetail(
   db: PgQueryable,
   candidateId: string,
@@ -551,4 +615,46 @@ export function reviewCandidate(
 
     return updated.rows[0]
   })
+}
+
+/**
+ * "Ask again": a new queued request for one replacement question. The seed is
+ * random so the replacement is a different draw; the service skips problems
+ * the queue already holds, so it is never the one the admin turned down.
+ */
+export async function createReplacementGenerationRequest(
+  db: PgQueryable,
+  candidateId: string,
+): Promise<GenerationRequest | null> {
+  if (!UUID_TEXT.test(candidateId)) {
+    return null
+  }
+
+  const { rows } = await db.query<GenerationRequest>(
+    `INSERT INTO ai_generation_request
+       (template_id, parameters, provider, model, prompt_template_version, seed)
+     SELECT r.template_id,
+            r.parameters || jsonb_build_object('count', 1, 'replacesCandidateId', c.id::text),
+            r.provider, r.model, r.prompt_template_version, gen_random_uuid()::text
+       FROM ai_generation_candidate c JOIN ai_generation_request r ON r.id = c.request_id
+      WHERE c.id = $1
+     RETURNING ${requestColumns}`,
+    [candidateId],
+  )
+
+  return rows.at(0) ?? null
+}
+
+/** True when some candidate already owns this problem's canonical hash. */
+export async function isMathProblemTaken(
+  db: PgQueryable,
+  spec: MathProblemSpec,
+): Promise<boolean> {
+  const { rows } = await db.query<{ taken: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM ai_generation_candidate
+                     WHERE content_hash = math_candidate_content_hash($1::jsonb)) AS taken`,
+    [JSON.stringify(spec)],
+  )
+
+  return rows[0].taken
 }

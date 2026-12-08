@@ -1,5 +1,6 @@
 import type { PgQueryable } from "@liam-workspace/node-postgres"
 import type { SectionType } from "@pp/common"
+import { visibleToStudentSql } from "./access.repository.js"
 
 export interface TestCardRow {
   id: string
@@ -21,6 +22,9 @@ export interface TestCardRow {
     pointsPossible: number
     percentage: number
   } | null
+  /** Assigned to this learner; the due date is shown, never enforced. */
+  assigned: boolean
+  dueDate: string | null
 }
 
 export interface StudentSummary {
@@ -98,6 +102,8 @@ interface CatalogPageDbRow {
   best_points_earned: number | null
   best_points_possible: number | null
   best_percentage: string | null
+  assigned: boolean
+  due_date: string | null
 }
 
 interface SummaryDbRow {
@@ -142,6 +148,8 @@ function toTestCard(row: CatalogPageDbRow): TestCardRow {
     inProgressAttemptId: row.in_progress_attempt_id,
     attemptCount: Number(row.attempt_count),
     bestAttempt: toBestAttempt(row),
+    assigned: row.assigned,
+    dueDate: row.due_date,
   }
 }
 
@@ -156,14 +164,24 @@ function toTestCard(row: CatalogPageDbRow): TestCardRow {
  */
 const PAGE_QUERY = `
   WITH page AS (
-    SELECT t.id, t.slug, tv.id AS version_id, tv.title, tv.level, tv.duration_seconds
+    SELECT t.id, t.slug, tv.id AS version_id, tv.title, tv.level, tv.duration_seconds,
+           ta.id IS NOT NULL AS assigned, ta.due_date::text AS due_date
       FROM test t
       JOIN test_version tv ON tv.id = t.current_version_id AND tv.published_at IS NOT NULL
-     WHERE $2::text IS NULL OR (tv.title, t.id) > ($2::text, $3::uuid)
+      LEFT JOIN test_assignment ta ON ta.test_id = t.id AND ta.student_id = $4
+     WHERE t.archived_at IS NULL
+       AND (${visibleToStudentSql("t", "$4")}
+            -- A child inside an attempt keeps the quiz so they can carry on.
+            OR EXISTS (SELECT 1 FROM attempt live
+                         JOIN test_version live_tv ON live_tv.id = live.test_version_id
+                        WHERE live.student_id = $4 AND live_tv.test_id = t.id
+                          AND live.status = 'in_progress'))
+       AND ($2::text IS NULL OR (tv.title, t.id) > ($2::text, $3::uuid))
      ORDER BY tv.title, t.id
      LIMIT $1
   )
   SELECT page.id, page.slug, page.version_id, page.title, page.level, page.duration_seconds,
+         page.assigned, page.due_date,
          COALESCE(sec.sections, '[]'::jsonb) AS sections,
          ip.attempt_id AS in_progress_attempt_id,
          COALESCE(ac.attempt_count, 0) AS attempt_count,
@@ -441,7 +459,8 @@ const TEST_BRIEF_QUERY = `
            WHERE ts.test_version_id = tv.id
         ) s
     ) sec ON true
-   WHERE t.slug = $1
+   WHERE t.slug = $1 AND (t.archived_at IS NULL OR ip.attempt_id IS NOT NULL)
+     AND (${visibleToStudentSql("t", "$2")} OR ip.attempt_id IS NOT NULL)
 `
 
 export async function loadTestBrief(

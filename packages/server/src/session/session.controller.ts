@@ -3,13 +3,18 @@ import {
   Controller,
   Get,
   HttpStatus,
+  Inject,
   Post,
   Res,
   UseFilters,
   UseGuards,
 } from "@nestjs/common"
+import type { AuthPolicy } from "../auth/auth-policy.js"
 import { CurrentStudent } from "../auth/current-student.decorator.js"
 import { JwksGuard } from "../auth/jwks.guard.js"
+import { StudentGuard } from "../auth/student.guard.js"
+import { isQuizAdmin } from "../auth/token-policy.js"
+import { AUTH_POLICY } from "../auth/tokens.js"
 import { ProblemException } from "../attempts/problem.exception.js"
 import { ProblemExceptionFilter } from "../attempts/problem.filter.js"
 import {
@@ -27,10 +32,13 @@ interface StatusSettable {
 }
 
 @Controller()
-@UseGuards(JwksGuard)
+@UseGuards(JwksGuard, StudentGuard)
 @UseFilters(ProblemExceptionFilter)
 export class SessionController {
-  constructor(private readonly sessions: SessionService) {}
+  constructor(
+    private readonly sessions: SessionService,
+    @Inject(AUTH_POLICY) private readonly policy: AuthPolicy,
+  ) {}
 
   /**
    * 201 when this call provisioned the row, 200 when it already existed --
@@ -49,7 +57,7 @@ export class SessionController {
 
     res.status(created ? 201 : 200)
 
-    return { ...toStudentView(student, claims.isAdmin), created }
+    return { ...toStudentView(student, isQuizAdmin(claims, this.policy)), created }
   }
 
   @Get("me")
@@ -64,7 +72,7 @@ export class SessionController {
       })
     }
 
-    return toStudentView(student, claims.isAdmin)
+    return toStudentView(student, isQuizAdmin(claims, this.policy))
   }
 }
 

@@ -1,58 +1,4 @@
-import type {
-  AdminAttemptDetail,
-  AdminLearnerPage,
-  AdminLearnerSummary,
-  AdminOverview,
-  ContentBlock,
-  SectionType,
-  AdminPagination,
-  AdminQuestion,
-  AdminQuestionPage,
-  AdminResultPage,
-  AdminResultRollups,
-  AdminResultSummary,
-  AdminTestDetail,
-  AdminTestFilter,
-  AdminTestPage,
-  AdminTestSummary,
-  DraftQuestionPatch,
-} from "@pp/common"
-
-// Use the server's shared admin contracts, including authoritative answer data.
-export type {
-  AdminAttemptDetail,
-  AdminLearnerPage,
-  AdminLearnerSummary,
-  AdminOverview,
-  AdminQuestion,
-  AdminQuestionPage,
-  AdminResultPage,
-  AdminResultRollups,
-  AdminResultSummary,
-  AdminTestDetail,
-  AdminTestPage,
-  AdminTestSummary,
-  DraftQuestionPatch,
-}
-
-export type AdminPageQuery = Partial<AdminPagination>
-
-export type AdminTestQuery = AdminPageQuery & AdminTestFilter
-
-export type AdminQuestionQuery = AdminPageQuery &
-  Pick<AdminTestFilter, "search"> & { testId?: string }
-
-export type AdminResultQuery = AdminPageQuery & {
-  testId?: string
-  learnerId?: string
-}
-
-export interface AdminResultRollupQuery {
-  testId?: string
-  limit?: number
-}
-
-export type AdminLearnerQuery = AdminPageQuery & Pick<AdminTestFilter, "search">
+import type { ContentBlock, Figure, SectionType } from "@pp/common"
 
 export type { SectionType }
 
@@ -81,6 +27,13 @@ export interface TestCard {
   bestAttempt: AttemptRef | null
   testVersionId: string
   mediaBytes: number
+  /**
+   * Optional on purpose: a list cached by the service worker before this
+   * existed has neither field, and must still render (as plain practice).
+   */
+  assigned?: boolean
+  /** `YYYY-MM-DD`. Shown, never enforced. */
+  dueDate?: string | null
 }
 
 export interface StudentSummary {
@@ -191,6 +144,7 @@ export interface RunnerQuestion {
   type: QuestionType
   prompt: string
   promptBlocks?: ContentBlock[]
+  figure?: Figure
   choices: RunnerChoice[]
 }
 
@@ -474,6 +428,7 @@ export interface ReviewItem {
   sectionType: SectionType
   prompt: string
   promptBlocks?: ContentBlock[]
+  figure?: Figure
   solutionBlocks?: ContentBlock[]
   outcome: "correct" | "incorrect" | "unanswered"
   stimulus?: ReviewStimulus

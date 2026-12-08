@@ -4,6 +4,7 @@ import {
   type PgQueryable,
 } from "@liam-workspace/node-postgres"
 import { isPastDeadline } from "@pp/common"
+import { visibleToStudentSql } from "./access.repository.js"
 import { finalizeExpiredAttempt } from "./attempt.repository.js"
 
 /** The highest journal eventSeq already applied; 0 when nothing has been. */
@@ -55,6 +56,8 @@ export type CreateOfflineAttemptOutcome =
  * replay one student's journal onto another student's attempt.
  *
  * The row is created at the CLAIMED time (`now`), never the request time.
+ * A NEW attempt needs a non-archived quiz that is visible to the student now
+ * or whose offline bundle was issued to them; otherwise `version_unavailable`.
  * `ON CONFLICT DO NOTHING` without a target absorbs both the primary key and
  * the `attempt_one_active` partial unique index, so a lost race is a plain
  * zero-row result rather than a statement error that would poison the
@@ -124,7 +127,19 @@ export async function createOfflineAttemptInTransaction(
     if (!isPastDeadline(live.expires_at, input.now)) {
       return { kind: "conflict" }
     }
+  }
 
+  // Past here a NEW attempt will be created. An archived quiz takes no new
+  // attempts, and a quiz the learner cannot see only if this learner was
+  // issued its bundle (offline_bundle_issue) while it was visible; a guessed
+  // version id has neither. Refused like an unknown version (the server keeps
+  // the journal). The test row is read FOR SHARE so a concurrent archive or
+  // visibility change is waited for.
+  if (!(await mayCreateAttempt(tx, input))) {
+    return { kind: "version_unavailable" }
+  }
+
+  if (live) {
     await finalizeExpiredAttempt(tx, { attemptId: live.id, now: input.now })
   }
 
@@ -148,6 +163,25 @@ export async function createOfflineAttemptInTransaction(
   // a client would treat as terminal. No row under this id means the
   // insert lost to `attempt_one_active` instead: a genuine conflict.
   return (await classifyExistingId(tx, input)) ?? { kind: "conflict" }
+}
+
+async function mayCreateAttempt(
+  tx: PgQueryable,
+  input: { studentId: string; slug: string; testVersionId: string },
+): Promise<boolean> {
+  const { rows } = await tx.query<{ allowed: boolean }>(
+    `SELECT t.archived_at IS NULL
+            AND (${visibleToStudentSql("t", "$2")}
+                 OR EXISTS (SELECT 1 FROM offline_bundle_issue obi
+                             WHERE obi.student_id = $2::uuid
+                               AND obi.test_version_id = $3::uuid)) AS allowed
+       FROM test t
+      WHERE t.slug = $1
+        FOR SHARE OF t`,
+    [input.slug, input.studentId, input.testVersionId],
+  )
+
+  return rows.find((_row, index) => index === 0)?.allowed ?? false
 }
 
 /**

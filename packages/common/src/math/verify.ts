@@ -1,5 +1,13 @@
 // Runtime guards also protect callers passing untyped JSON.
 /* oxlint-disable typescript/no-unnecessary-condition */
+import {
+  geometryAnswer,
+  geometryFigure,
+  isGeometryFamily,
+  type GeometryFamily,
+  type GeometryFigure,
+} from "./geometry.js"
+
 /** The supported mathematical syntax; no LaTeX is evaluated. */
 export type MathAst =
   | { kind: "integer"; value: number }
@@ -23,15 +31,19 @@ export interface MathProblemSpec {
     | "percentage_of_quantity"
     | "ratio"
     | "linear_equation"
+    | "rectangle_area"
+    | "triangle_third_angle"
   seed: string
   variables: Record<string, number>
   expression: MathAst
   answer: MathAnswer
   constraints: { min: number; max: number; nonNegative: boolean }
   choices?: Array<{ answer: MathAnswer; isCorrect: boolean }>
+  /** Only the geometry families carry one; the verifier recomputes from it. */
+  figure?: GeometryFigure
 }
 
-export interface ValidationResult {
+export interface MathValidationResult {
   valid: boolean
   errors: string[]
 }
@@ -297,6 +309,28 @@ function collectVariables(
     collectVariables(ast.right, context, depth + 1)
   }
 }
+function expectGeometryExpression(
+  family: GeometryFamily,
+  ast: MathAst,
+  figure: unknown,
+): void {
+  const f = geometryFigure(family, figure)
+  const same = (node: MathAst, value: number) =>
+    node.kind === "integer" && node.value === value
+  const matches =
+    f.kind === "rect"
+      ? ast.kind === "multiply" && same(ast.left, f.w) && same(ast.right, f.h)
+      : ast.kind === "subtract" &&
+        ast.left.kind === "subtract" &&
+        same(ast.left.left, 180) &&
+        same(ast.left.right, f.a) &&
+        same(ast.right, f.b)
+
+  if (!matches) {
+    throw new Error("expression does not match the figure")
+  }
+}
+
 function solve(spec: MathProblemSpec): Rational {
   const ast = spec.expression
 
@@ -388,18 +422,33 @@ function solve(spec: MathProblemSpec): Rational {
     ) {
       throw new Error("expected ratio")
     }
+  } else if (isGeometryFamily(spec.family)) {
+    expectGeometryExpression(spec.family, ast, spec.figure)
   } else {
     throw new Error("unsupported family")
   }
 
-  return evaluate(ast, {
+  const value = evaluate(ast, {
     variable: null,
     constraints: spec.constraints,
     budget: { nodes: 0 },
   }).constant
+
+  if (isGeometryFamily(spec.family)) {
+    const fromFigure = rational(
+      numberInteger(geometryAnswer(spec.family, spec.figure)),
+      1n,
+    )
+
+    if (!equal(value, fromFigure)) {
+      throw new Error("expression does not match the figure")
+    }
+  }
+
+  return value
 }
 
-export function verifyMathProblem(spec: MathProblemSpec): ValidationResult {
+export function verifyMathProblem(spec: MathProblemSpec): MathValidationResult {
   try {
     if (
       !spec ||
@@ -433,13 +482,22 @@ export function verifyMathProblem(spec: MathProblemSpec): ValidationResult {
         throw new Error("variable outside constraints")
       }
     }
+
+    if (spec.figure !== undefined && !isGeometryFamily(spec.family)) {
+      throw new Error("unexpected figure")
+    }
+
     const actual = solve(spec)
     const expected = answerValue(spec.answer)
     checkConstraint(actual, spec.constraints)
     checkConstraint(expected, spec.constraints)
 
     if (!equal(actual, expected)) {
-      throw new Error("answer does not match expression")
+      throw new Error(
+        isGeometryFamily(spec.family)
+          ? "answer does not match the figure"
+          : "answer does not match expression",
+      )
     }
 
     if (spec.choices !== undefined) {

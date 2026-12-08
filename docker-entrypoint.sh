@@ -35,15 +35,17 @@ fi
 # exits 0. A redirect URI carrying a query string (`?a=1&b=2`) is the
 # realistic case, and the emptiness guard in substitute() cannot see it.
 replace_placeholder() {
-  name="$1"
-  value="$2"
+  dir="$1"
+  name="$2"
+  value="$3"
   esc=$(printf '%s' "$value" | sed 's/[\\&|]/\\&/g')
-  find "$SPA_DIR" -type f \( -name '*.js' -o -name '*.html' \) \
+  find "$dir" -type f \( -name '*.js' -o -name '*.html' \) \
     -exec sed -i "s|__${name}__|${esc}|g" {} +
 }
 
 substitute() {
-  var_name="$1"
+  dir="$1"
+  var_name="$2"
   eval "value=\${$var_name:-}"
   # Fail closed. cms.sh skips an empty value silently; here that would ship a
   # bundle asking a browser to reach `https://__VITE_AUTH_ISSUER__`, which
@@ -52,19 +54,32 @@ substitute() {
     echo "FATAL: $var_name is not set; the SPA would ship the literal __${var_name}__" >&2
     exit 1
   fi
-  replace_placeholder "$var_name" "$value"
+  replace_placeholder "$dir" "$var_name" "$value"
 }
 
-substitute VITE_AUTH_ISSUER
-substitute VITE_AUTH_CLIENT_ID
-substitute VITE_AUTH_REDIRECT_URI
+substitute "$SPA_DIR" VITE_AUTH_ISSUER
+substitute "$SPA_DIR" VITE_AUTH_CLIENT_ID
+substitute "$SPA_DIR" VITE_AUTH_REDIRECT_URI
 
 # The Web Push public key for practice reminders. Optional: unlike the auth
 # trio an unset value is NOT fatal -- it ships "" and the client then reads
 # reminders as unavailable. It falls back to the server's own
 # VAPID_PUBLIC_KEY, so one variable configures both halves. It is replaced
 # with "" rather than left in place so the end-state check below still holds.
-replace_placeholder VITE_VAPID_PUBLIC_KEY "${VITE_VAPID_PUBLIC_KEY:-${VAPID_PUBLIC_KEY:-}}"
+replace_placeholder "$SPA_DIR" VITE_VAPID_PUBLIC_KEY "${VITE_VAPID_PUBLIC_KEY:-${VAPID_PUBLIC_KEY:-}}"
+
+# The admin bundle, served on ADMIN_HOST. It only needs the issuer. The image
+# always sets ADMIN_SPA_ROOT, and a configured directory with no build in it
+# is fatal: skipping it would leave the admin host serving nothing.
+ADMIN_DIR=""
+if [ -n "${ADMIN_SPA_ROOT:-}" ]; then
+  ADMIN_DIR="$ADMIN_SPA_ROOT"
+  if [ ! -f "$ADMIN_DIR/index.html" ]; then
+    echo "FATAL: $ADMIN_DIR/index.html not found; ADMIN_SPA_ROOT does not point at a built admin app" >&2
+    exit 1
+  fi
+  substitute "$ADMIN_DIR" VITE_AUTH_ISSUER
+fi
 
 # Assert the END STATE, not that substitution work happened: no bare
 # `__VITE_AUTH...` / `__VITE_VAPID...` placeholder literal may remain in any
@@ -90,10 +105,15 @@ replace_placeholder VITE_VAPID_PUBLIC_KEY "${VITE_VAPID_PUBLIC_KEY:-${VAPID_PUBL
 # carries the placeholder text forever, since substitute() never touches
 # `.map` files — a scan of "everything" would then refuse to start on every
 # boot, sourcemaps or not.
-if find "$SPA_DIR" -type f \( -name '*.js' -o -name '*.html' \) \
-     -exec grep -lE '__VITE_(AUTH|VAPID)' {} + 2>/dev/null | grep -q .; then
-  echo "FATAL: __VITE_AUTH*/__VITE_VAPID* placeholder still present under $SPA_DIR after substitution" >&2
-  exit 1
-fi
+assert_substituted() {
+  if find "$1" -type f \( -name '*.js' -o -name '*.html' \) \
+       -exec grep -lE '__VITE_(AUTH|VAPID)' {} + 2>/dev/null | grep -q .; then
+    echo "FATAL: __VITE_AUTH*/__VITE_VAPID* placeholder still present under $1 after substitution" >&2
+    exit 1
+  fi
+}
+
+assert_substituted "$SPA_DIR"
+[ -z "$ADMIN_DIR" ] || assert_substituted "$ADMIN_DIR"
 
 exec "$@"

@@ -576,6 +576,44 @@ describe("attempt review page", () => {
     expect(screen.getByText("Look and listen.")).toBeInTheDocument()
   })
 
+  it("shows the figure under the prompt and names the section Geometry", async () => {
+    const user = userEvent.setup()
+
+    render(
+      <ReviewScreen
+        review={{
+          attemptId: "attempt-1",
+          items: [
+            {
+              ...reviewPayload.items[1],
+              sectionId: "section-geometry",
+              sectionType: "geometry",
+              figure: { kind: "circle", r: 6 },
+            },
+          ],
+        }}
+      />,
+    )
+
+    expect(
+      screen.getByRole("img", { name: /Circle with a radius of 6 cm/ }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Jump to a question" }))
+
+    expect(
+      within(
+        screen.getByRole("dialog", { name: "Jump to a question" }),
+      ).getByRole("heading", { level: 3, name: "Geometry" }),
+    ).toBeInTheDocument()
+  })
+
+  it("shows no figure for an item without one", () => {
+    render(<ReviewScreen review={reviewPayload} />)
+
+    expect(screen.queryByTestId("question-figure")).toBeNull()
+  })
+
   it("renders a picture choice's imageSvg inline in review", () => {
     render(
       <ReviewScreen
@@ -590,8 +628,7 @@ describe("attempt review page", () => {
                   label: "A",
                   isCorrect: true,
                   selected: true,
-                  imageSvg:
-                    '<svg data-testid="picture-a"><circle r="4" /></svg>',
+                  imageSvg: '<svg role="picture-a"><circle r="4" /></svg>',
                 },
                 {
                   id: "choice-7-b",
@@ -606,9 +643,76 @@ describe("attempt review page", () => {
       />,
     )
 
-    expect(screen.getByTestId("picture-a")).toBeInTheDocument()
+    expect(document.querySelector('svg[role="picture-a"]')).toBeInTheDocument()
     expect(document.querySelectorAll(".choice-image")).toHaveLength(1)
   })
+
+  it.each([
+    '<svg><text x="</text><svg onload=alert(1)>"</text></svg>',
+    '<svg onload="alert(1)"><circle r="4" /></svg>',
+    "<svg><script>alert(1)</script></svg>",
+  ])(
+    "never puts a stored hostile choice imageSvg into the DOM in review: %s",
+    (imageSvg) => {
+      render(
+        <ReviewScreen
+          review={{
+            attemptId: "attempt-1",
+            items: [
+              {
+                ...reviewPayload.items[0],
+                choices: [
+                  {
+                    id: "choice-7-a",
+                    label: "A",
+                    isCorrect: true,
+                    selected: true,
+                    imageSvg,
+                  },
+                ],
+              },
+            ],
+          }}
+        />,
+      )
+
+      expect(document.querySelector("svg:not(.i), script")).toBeNull()
+      expect(document.body.innerHTML).not.toMatch(/onload|alert\(/u)
+      expect(document.querySelector("[data-svg-refused]")).not.toBeNull()
+    },
+  )
+
+  it.each([
+    '<svg><text x="</text><svg onload=alert(1)>"</text></svg>',
+    '<svg onload="alert(1)"><circle r="4" /></svg>',
+    "<svg><script>alert(1)</script></svg>",
+  ])(
+    "never puts a stored hostile stimulus imageSvg into the DOM in review: %s",
+    (imageSvg) => {
+      render(
+        <ReviewScreen
+          review={{
+            attemptId: "attempt-1",
+            items: [
+              {
+                ...reviewPayload.items[0],
+                stimulus: {
+                  id: "stimulus-word-picture",
+                  type: "image",
+                  imageSvg,
+                  replayable: true,
+                },
+              },
+            ],
+          }}
+        />,
+      )
+
+      expect(document.querySelector("svg:not(.i), script")).toBeNull()
+      expect(document.body.innerHTML).not.toMatch(/onload|alert\(/u)
+      expect(document.querySelector("[data-svg-refused]")).not.toBeNull()
+    },
+  )
 
   it("renders an image stimulus's imageSvg inline, and no <img> alongside it", () => {
     render(
@@ -621,8 +725,7 @@ describe("attempt review page", () => {
               stimulus: {
                 id: "stimulus-word-picture",
                 type: "image",
-                imageSvg:
-                  '<svg data-testid="stimulus-picture"><circle r="4" /></svg>',
+                imageSvg: '<svg role="stimulus-picture"><circle r="4" /></svg>',
                 replayable: true,
               },
             },
@@ -631,7 +734,9 @@ describe("attempt review page", () => {
       />,
     )
 
-    expect(screen.getByTestId("stimulus-picture")).toBeInTheDocument()
+    expect(
+      document.querySelector('svg[role="stimulus-picture"]'),
+    ).toBeInTheDocument()
     expect(screen.queryByRole("img")).not.toBeInTheDocument()
   })
 

@@ -181,7 +181,7 @@ describe("ChoiceList -- single_choice", () => {
           {
             id: "c-1",
             label: "A dog",
-            imageSvg: '<svg data-testid="dog-pictogram"><circle r="4" /></svg>',
+            imageSvg: '<svg role="dog-pictogram"><circle r="4" /></svg>',
           },
           { id: "c-2", label: "A cat" },
         ]}
@@ -192,8 +192,34 @@ describe("ChoiceList -- single_choice", () => {
       />,
     )
 
-    expect(screen.getByTestId("dog-pictogram")).toBeInTheDocument()
+    expect(
+      document.querySelector('svg[role="dog-pictogram"]'),
+    ).toBeInTheDocument()
     expect(document.querySelectorAll(".choice-image")).toHaveLength(1)
+  })
+
+  it.each([
+    '<svg><text x="</text><svg onload=alert(1)>"</text></svg>',
+    '<svg onload="alert(1)"><circle r="4" /></svg>',
+    "<svg><script>alert(1)</script></svg>",
+  ])("never puts a stored hostile imageSvg into the DOM: %s", (imageSvg) => {
+    render(
+      <ChoiceList
+        choices={[
+          { id: "c-1", label: "A dog", imageSvg },
+          { id: "c-2", label: "A cat" },
+        ]}
+        questionType="single_choice"
+        selectedIds={[]}
+        onSelect={vi.fn()}
+        locked={false}
+      />,
+    )
+
+    expect(document.querySelector("svg, script")).toBeNull()
+    expect(document.body.innerHTML).not.toMatch(/onload|alert\(/u)
+    expect(document.querySelector("[data-svg-refused]")).not.toBeNull()
+    expect(screen.getByText("A dog")).toBeInTheDocument()
   })
 })
 

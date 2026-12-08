@@ -1,0 +1,42 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "@fontsource-variable/nunito/index.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "@fontsource/ibm-plex-mono/600.css";
+@import "./prototype.css" layer(components);
+@import "./legacy.css" layer(components);
+
+/* Tailwind's colour names point at the prototype tokens, so the moved screens
+   and the new ones can never disagree about a colour. */
+@theme inline {
+  --font-mono: var(--mono);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-faint: var(--faint);
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-teal: var(--teal);
+  --color-teal-d: var(--teal-d);
+  --color-teal-bg: var(--teal-bg);
+  --color-clay: var(--clay);
+  --color-clay-bg: var(--clay-bg);
+  --color-good: var(--good);
+  --color-good-bg: var(--good-bg);
+  --color-bad: var(--bad);
+  --color-bad-bg: var(--bad-bg);
+  --color-amber: var(--amber);
+  --color-amber-bg: var(--amber-bg);
+}
+
+/* Not in a layer, so they beat the utilities layer. Tailwind generates `.block`
+   and `.table` (display: block / table) and the prototype also has classes of
+   those names; without these two the button loses its centring and the list
+   row loses its grid. */
+.btn.block {
+  display: flex;
+}
+.item.table {
+  display: grid;
+}

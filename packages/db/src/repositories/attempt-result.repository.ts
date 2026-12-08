@@ -4,7 +4,9 @@ import {
   asSectionId,
   asStimulusId,
   contentBlockSchema,
+  figureSchema,
   type ContentBlock,
+  type Figure,
   type SectionType,
   gradeAttempt,
   isQuestionCorrect,
@@ -284,6 +286,7 @@ export interface ReviewItem {
   sectionId: string
   sectionType: SectionType
   promptBlocks?: ContentBlock[]
+  figure?: Figure
   solutionBlocks?: ContentBlock[]
   prompt: string
   outcome: "correct" | "incorrect" | "unanswered"
@@ -305,6 +308,7 @@ interface ReviewAttemptDbRow {
 
 interface ReviewDbRow {
   q_prompt_blocks: unknown
+  q_figure: unknown
   c_label_blocks: unknown
   solution_blocks: unknown
   q_id: string
@@ -538,7 +542,7 @@ export async function loadReview(
   const { rows } = await pool.query<ReviewDbRow>(
     `SELECT q.id q_id, q.ordinal q_ordinal, q.prompt q_prompt,
             q.type::text q_type, q.points q_points,
-            q.prompt_blocks q_prompt_blocks, c.label_blocks c_label_blocks, qm.solution_blocks,
+            q.prompt_blocks q_prompt_blocks, q.figure q_figure, c.label_blocks c_label_blocks, qm.solution_blocks,
             ts.id section_id, ts.type::text section_type,
             c.id c_id, c.label c_label, c.is_correct c_is_correct,
             (rc.choice_id IS NOT NULL) c_selected, c.image_svg c_image_svg,
@@ -626,6 +630,7 @@ function findOrCreateReview(
             promptBlocks: displayBlocks.parse(row.q_prompt_blocks),
           }
         : {}),
+      ...(row.q_figure ? { figure: figureSchema.parse(row.q_figure) } : {}),
       ...(row.solution_blocks
         ? {
             solutionBlocks: contentBlockSchema

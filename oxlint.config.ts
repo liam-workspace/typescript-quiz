@@ -14,7 +14,7 @@ export default defineConfig({
   // it, making the gate nondeterministic. Ignoring both holds the whole-repo
   // run at 0.09GB. tsc checks the same program in 1s using 0.19GB, so this
   // is a linter pathology, not a defect in the code being linted.
-  ignorePatterns: ["**/dist/**", "**/node_modules/**"],
+  ignorePatterns: ["**/dist/**", "**/node_modules/**", "docs/prototype/**"],
   jsPlugins: ["@stylistic/eslint-plugin"],
   options: {
     typeAware: true,
@@ -23,7 +23,19 @@ export default defineConfig({
   plugins: ["typescript"],
   overrides: [
     {
-      files: ["packages/app/**/*.{ts,tsx}"],
+      // Test code asserts on fixtures it has just built, so a non-null
+      // assertion is a statement of the test's premise, sequential awaits
+      // keep steps in order, and describe/it/helper nesting is structural.
+      files: ["**/*.test.ts", "**/*.test.tsx", "**/test/**/*.ts"],
+      rules: {
+        "eslint/init-declarations": "off",
+        "eslint/max-nested-callbacks": "off",
+        "eslint/no-await-in-loop": "off",
+        "typescript/no-non-null-assertion": "off",
+      },
+    },
+    {
+      files: ["packages/app/**/*.{ts,tsx}", "packages/admin/**/*.{ts,tsx}"],
       plugins: ["react"],
     },
     {

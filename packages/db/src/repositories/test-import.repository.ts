@@ -1,9 +1,14 @@
+/* eslint-disable max-classes-per-file -- import errors live beside the import that throws them */
 import {
   withTransaction,
   type PgQueryable,
 } from "@liam-workspace/node-postgres"
 import {
   contentBlockSchema,
+  figureSchema,
+  GEOMETRY_ANSWER_SUFFIX,
+  GEOMETRY_TAG,
+  isGeometryFamily,
   testChoiceSchema,
   testDocumentSchema,
   verifyMathProblem,
@@ -12,8 +17,10 @@ import {
   type MathAnswer,
   type TestDocument,
 } from "@pp/common"
-import katex from "katex"
+import { renderFormula } from "../formula.js"
 import type pg from "pg"
+import { insertAdminAudit, type AuditActor } from "./admin-audit.repository.js"
+import { DraftExistsError } from "./draft-errors.js"
 
 type Section = TestDocument["sections"][number]
 type Playback = Section["playback"]
@@ -29,8 +36,33 @@ type Question = Group["questions"][number]
 export function importTestDocument(
   pool: pg.Pool,
   doc: TestDocument,
+  actor?: AuditActor,
 ): Promise<{ testId: string; versionId: string; version: number }> {
-  return withTransaction(pool, (tx) => insertTestDocument(tx, doc))
+  return withTransaction(pool, async (tx) => {
+    const result = await insertTestDocument(tx, doc)
+
+    if (actor) {
+      await insertAdminAudit(tx, actor, {
+        action: "test_imported",
+        resourceType: "test_version",
+        resourceId: result.versionId,
+        metadata: {
+          testId: result.testId,
+          slug: doc.slug,
+          version: result.version,
+        },
+      })
+    }
+
+    return result
+  })
+}
+
+/** A concurrent writer committed a draft between our check and our insert. */
+export function isOneDraftViolation(error: unknown): boolean {
+  const { code, constraint } = error as { code?: string; constraint?: string }
+
+  return code === "23505" && constraint === "test_version_one_draft"
 }
 
 async function insertTestDocument(tx: PgQueryable, doc: TestDocument) {
@@ -47,17 +79,30 @@ async function insertTestDocument(tx: PgQueryable, doc: TestDocument) {
   )
   const testId = test.rows[0].id
 
+  const open = await tx.query(
+    `SELECT 1 FROM test_version WHERE test_id = $1 AND published_at IS NULL`,
+    [testId],
+  )
+
+  if (open.rows.length > 0) {
+    throw new DraftExistsError(testId)
+  }
+
   const next = await tx.query<{ n: number }>(
     `SELECT COALESCE(MAX(version), 0) + 1 AS n FROM test_version WHERE test_id = $1`,
     [testId],
   )
   const version = next.rows[0].n
 
-  const tv = await tx.query<{ id: string }>(
-    `INSERT INTO test_version (test_id, version, title, level, duration_seconds)
-     VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-    [testId, version, doc.title, doc.level ?? null, doc.durationSeconds],
-  )
+  const tv = await tx
+    .query<{ id: string }>(
+      `INSERT INTO test_version (test_id, version, title, level, duration_seconds)
+       VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+      [testId, version, doc.title, doc.level ?? null, doc.durationSeconds],
+    )
+    .catch((error: unknown) => {
+      throw isOneDraftViolation(error) ? new DraftExistsError(testId) : error
+    })
   const versionId = tv.rows[0].id
 
   // The question ordinal is "position within the whole test" (see
@@ -143,8 +188,8 @@ async function insertTestDocument(tx: PgQueryable, doc: TestDocument) {
         questionOrdinal += 1
         const qi = await tx.query<{ id: string }>(
           `INSERT INTO question (test_version_id, question_group_id, question_key,
-                                 ordinal, prompt, type, points, prompt_blocks)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb) RETURNING id`,
+                                 ordinal, prompt, type, points, prompt_blocks, figure)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb) RETURNING id`,
           [
             versionId,
             groupId,
@@ -154,6 +199,7 @@ async function insertTestDocument(tx: PgQueryable, doc: TestDocument) {
             q.type,
             q.points,
             JSON.stringify(q.promptBlocks),
+            q.figure === undefined ? null : JSON.stringify(q.figure),
           ],
         )
         const questionId = qi.rows[0].id
@@ -189,7 +235,7 @@ async function insertTestDocument(tx: PgQueryable, doc: TestDocument) {
 
 type MathImportInput = Omit<TestDocument, "sections"> & {
   candidateIds: string[]
-  adminSubject: string
+  actor: AuditActor
 }
 
 interface ApprovedCandidate {
@@ -200,6 +246,12 @@ interface ApprovedCandidate {
   solutionBlocks: ContentBlock[]
 }
 
+export class MathImportQuizExistsError extends Error {
+  constructor() {
+    super("A quiz with this title already exists.")
+  }
+}
+
 export class InvalidMathCandidateImportError extends Error {
   constructor() {
     super(
@@ -208,9 +260,6 @@ export class InvalidMathCandidateImportError extends Error {
   }
 }
 
-// Match MathContent's KaTeX policy when checking persisted presentations.
-const unsafeCommand =
-  /\\(?:href|url|includegraphics|htmlClass|htmlId|htmlStyle|htmlData|def|gdef|edef|xdef|let|futurelet|newcommand|renewcommand|providecommand|global)(?![a-z])/u
 const meaningfulText = /[\p{L}\p{N}\p{S}]/u
 // Braille Pattern Blank is a symbol and is not Unicode whitespace or ignorable.
 const blankCharacters =
@@ -300,26 +349,13 @@ function hasReviewedContent(blocks: ContentBlock[]): boolean {
       continue
     }
 
-    const { tex, display } = block
+    const markup = renderFormula(block.tex, block.display)
 
-    if (tex.length > 4096 || !tex.trim() || unsafeCommand.test(tex)) {
+    if (markup === null) {
       return false
     }
 
-    try {
-      const markup = katex.renderToString(tex, {
-        displayMode: display,
-        trust: false,
-        throwOnError: true,
-        strict: "error",
-        maxExpand: 100,
-        maxSize: 10,
-        output: "htmlAndMathml",
-      })
-      meaningful ||= hasVisibleMathGlyph(markup)
-    } catch {
-      return false
-    }
+    meaningful ||= hasVisibleMathGlyph(markup)
   }
 
   return meaningful
@@ -344,10 +380,16 @@ function blockText(blocks: ContentBlock[]): string {
 
 // Candidate templates display integers, plain fractions/ratios, or TeX fractions.
 // Parse just those literals, without evaluating expressions from the presentation.
-function displayedAnswer(text: string): MathAnswer {
-  const literal = text
-    .trim()
-    .replace(/^\\frac\{(-?\d+)\}\{(-?\d+)\}$/u, "$1/$2")
+function displayedAnswer(text: string, suffix = ""): MathAnswer {
+  const trimmed = text.trim()
+
+  if (suffix !== "" && !trimmed.endsWith(suffix)) {
+    throw new InvalidMathCandidateImportError()
+  }
+
+  const literal = (
+    suffix === "" ? trimmed : trimmed.slice(0, -suffix.length)
+  ).replace(/^\\frac\{(-?\d+)\}\{(-?\d+)\}$/u, "$1/$2")
   const parts = /^(-?\d+)(?:[/:](-?\d+))?$/u.exec(literal)
   const numerator = Number(parts?.[1])
   const denominator = Number(parts?.[2] ?? 1)
@@ -365,6 +407,11 @@ function displayedAnswer(text: string): MathAnswer {
     numerator,
     denominator,
   }
+}
+
+/** The KaTeX/safety policy the import enforces on reviewed content. */
+export function blocksCanBeShown(blocks: ContentBlock[]): boolean {
+  return hasReviewedContent(blocks)
 }
 
 function equivalentAnswer(left: MathAnswer, right: MathAnswer): boolean {
@@ -390,6 +437,9 @@ function candidateQuestion(
     throw new InvalidMathCandidateImportError()
   }
 
+  const { family } = candidate.canonicalSpec
+  const geometry = isGeometryFamily(family) ? family : null
+  const suffix = geometry ? GEOMETRY_ANSWER_SUFFIX[geometry] : ""
   const canonical = candidate.canonicalSpec.choices
 
   if (canonical && canonical.length !== presentation.data.length) {
@@ -397,12 +447,12 @@ function candidateQuestion(
   }
 
   const choices = presentation.data.map((choice, index) => {
-    const answer = displayedAnswer(choice.label)
+    const answer = displayedAnswer(choice.label, suffix)
 
     if (
       !equivalentAnswer(
         answer,
-        displayedAnswer(blockText(choice.labelBlocks)),
+        displayedAnswer(blockText(choice.labelBlocks), suffix),
       ) ||
       (canonical &&
         (choice.isCorrect !== canonical[index].isCorrect ||
@@ -427,6 +477,12 @@ function candidateQuestion(
     choices: presentation.data,
     type: "single_choice",
     points: 1,
+    ...(geometry
+      ? {
+          figure: candidate.canonicalSpec.figure,
+          tags: [GEOMETRY_TAG[geometry]],
+        }
+      : {}),
   }
 }
 
@@ -453,6 +509,21 @@ export function importApprovedMathCandidates(
       throw new InvalidMathCandidateImportError()
     }
 
+    // Claim the slug atomically: a concurrent import of the same slug blocks on
+    // this row's unique index, then gets no row back once we commit. The shared
+    // upsert in insertTestDocument then reuses the row we just claimed.
+    const claimed = await tx.query<{ id: string }>(
+      `INSERT INTO test (slug) VALUES ($1) ON CONFLICT (slug) DO NOTHING RETURNING id`,
+      [input.slug],
+    )
+
+    if (!claimed.rows.length) {
+      throw new MathImportQuizExistsError()
+    }
+
+    const allGeometry = rows.every((row) =>
+      isGeometryFamily(row.canonicalSpec.family),
+    )
     const byId = new Map(rows.map((row) => [row.id, row]))
     const questions = input.candidateIds.map((id, index) => {
       const candidate = byId.get(id.toLowerCase())
@@ -468,7 +539,7 @@ export function importApprovedMathCandidates(
       sections: [
         {
           title: input.title,
-          type: "math",
+          type: allGeometry ? "geometry" : "math",
           durationSeconds: input.durationSeconds,
           navigation: "free",
           allowAnswerChange: true,
@@ -500,15 +571,12 @@ export function importApprovedMathCandidates(
       `UPDATE ai_generation_candidate SET test_version_id=$1, updated_at=now() WHERE id=ANY($2::uuid[])`,
       [result.versionId, input.candidateIds],
     )
-    await tx.query(
-      `INSERT INTO admin_audit_log (admin_subject,action,resource_type,resource_id,metadata)
-       VALUES ($1,'math_candidates_imported','test_version',$2,$3::jsonb)`,
-      [
-        input.adminSubject,
-        result.versionId,
-        JSON.stringify({ candidateIds: input.candidateIds }),
-      ],
-    )
+    await insertAdminAudit(tx, input.actor, {
+      action: "math_candidates_imported",
+      resourceType: "test_version",
+      resourceId: result.versionId,
+      metadata: { candidateIds: input.candidateIds },
+    })
 
     return result
   })
@@ -539,6 +607,7 @@ interface ExportRow {
   q_prompt: string
   q_type: string
   q_points: number
+  q_figure: unknown
   c_ordinal: number
   c_label_blocks: ContentBlock[] | null
   c_label: string
@@ -601,6 +670,7 @@ function toQuestion(row: ExportRow, tags: string[]): Question {
     ...(row.q_prompt_blocks ? { promptBlocks: row.q_prompt_blocks } : {}),
     type: row.q_type as Question["type"],
     points: row.q_points,
+    ...(row.q_figure ? { figure: figureSchema.parse(row.q_figure) } : {}),
     ...(tags.length ? { tags } : {}),
     choices: [],
   }
@@ -638,7 +708,7 @@ export async function exportTestDocument(
             ma.filename st_filename, st.image_svg st_image_svg, st.max_plays st_max_plays,
             st.allow_pause st_allow_pause, st.allow_seek st_allow_seek,
             q.ordinal q_ordinal, q.question_key q_key, q.prompt q_prompt, q.prompt_blocks q_prompt_blocks,
-            q.type::text q_type, q.points q_points,
+            q.type::text q_type, q.points q_points, q.figure q_figure,
             c.ordinal c_ordinal, c.label c_label, c.label_blocks c_label_blocks, c.is_correct c_correct,
             c.image_svg c_image_svg
        FROM test_section ts

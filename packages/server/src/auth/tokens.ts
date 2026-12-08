@@ -1,1 +1,3 @@
 export const JWKS_VERIFIER = "JWKS_VERIFIER"
+
+export const AUTH_POLICY = "AUTH_POLICY"

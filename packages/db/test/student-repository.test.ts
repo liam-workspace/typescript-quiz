@@ -44,9 +44,12 @@ describe("student repository", () => {
     })
   }, 120_000)
 
-  it("updates email and displayName when the identity provider changes them", async () => {
+  it("keeps the stored displayName when the identity provider's changes, but follows email", async () => {
     await withDatabase(async (pool) => {
       const first = await upsertStudentBySubject(pool, IDENTITY)
+      await pool.query(`UPDATE student SET display_name = 'Tommy' WHERE id = $1`, [
+        first.student.id,
+      ])
       const second = await upsertStudentBySubject(pool, {
         ...IDENTITY,
         email: "thomas@example.com",
@@ -57,7 +60,8 @@ describe("student repository", () => {
       expect(second.created).toBe(false)
       expect(second.student.id).toBe(first.student.id)
       expect(second.student.email).toBe("thomas@example.com")
-      expect(second.student.displayName).toBe("Thomas")
+      // A rename made after first sign-in (by the learner or an admin) survives.
+      expect(second.student.displayName).toBe("Tommy")
       expect(second.student.pictureUrl).toBe("https://example.com/t.png")
     })
   }, 120_000)

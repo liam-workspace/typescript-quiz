@@ -152,6 +152,7 @@ describe("POST /attempts/:id/stimuli/:stimulusId/play", () => {
     const { testId } = imported.body as { testId: string }
     await request(a.http.getHttpServer() as App)
       .post(`/api/admin/tests/${testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${adminToken}`)
       .expect(200)
 

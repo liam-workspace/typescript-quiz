@@ -1,11 +1,13 @@
 import "fake-indexeddb/auto"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { accessHold, createAccessHoldStore } from "../src/lib/access-hold.js"
 import { AnswerQueue } from "../src/lib/answerQueue.js"
 import { ApiError } from "../src/lib/api-client.js"
 import { JournalStore } from "../src/lib/attempt/journal-store.js"
 import {
   createJournalSync,
   MAX_REQUEST_BYTES,
+  postOfflineSync,
   purgeSyncedAttempts,
   type OfflineSyncBody,
   type OfflineSyncResponse,
@@ -72,6 +74,7 @@ async function setup(
     clockNow: opts.clockNow ?? (() => AT),
     isOnline: () => online.v,
     currentSub: () => sub.v,
+    isHeld: () => false,
     onSynced,
     status,
   })
@@ -590,5 +593,215 @@ describe("purgeSyncedAttempts (sign-out, spec D8)", () => {
     expect(
       (await journal.listAttempts()).map((a) => a.attemptId).sort(),
     ).toEqual(["never-sent", "refused", "unsynced"])
+  })
+})
+
+describe("an error that is not our API's problem document (real apiFetch)", () => {
+  it.each([403, 404, 408])(
+    "keeps the journal retryable on an intermediary's HTML %i",
+    async (status) => {
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockImplementation(() =>
+          Promise.resolve(new Response("<html>blocked</html>", { status })),
+        )
+
+      vi.stubGlobal("fetch", fetchMock)
+
+      const { sync, journal } = await setup(postOfflineSync)
+
+      expect((await sync.syncNow("att-1")).kind).toBe("offline")
+      expect((await journal.getAttempt("att-1"))?.syncError).toBeNull()
+
+      const sent = fetchMock.mock.calls.length
+
+      await sync.syncNow("att-1")
+
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(sent)
+      expect(await journal.pendingCount("att-1")).toBe(3)
+      vi.unstubAllGlobals()
+    },
+  )
+
+  it("still treats a real problem document from the API as a verdict", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockImplementation(() =>
+          Promise.resolve(
+            Response.json(
+              { type: "forbidden", title: "No", status: 403 },
+              { status: 403 },
+            ),
+          ),
+        ),
+    )
+
+    const { sync, journal } = await setup(postOfflineSync)
+
+    expect((await sync.syncNow("att-1")).kind).toBe("terminal")
+    expect((await journal.getAttempt("att-1"))?.syncError).toBe("forbidden")
+    vi.unstubAllGlobals()
+  })
+})
+
+describe("a refusal that holds the work (student_disabled, role_not_granted)", () => {
+  const refused = (type: string) =>
+    new ApiError({ type, title: "x", status: 403 })
+
+  afterEach(() => {
+    accessHold.release()
+  })
+
+  it.each(["student_disabled", "role_not_granted"])(
+    "a %s is held: no syncError, nothing deleted, the whole journal goes out after the next sign-in",
+    async (type) => {
+      const post = vi
+        .fn<Post>()
+        .mockRejectedValueOnce(refused(type))
+        .mockImplementation(echo)
+      const { sync, journal, queue, status } = await setup(post)
+
+      expect(await sync.syncNow("att-1")).toEqual({ kind: "held", type })
+      expect(post).toHaveBeenCalledTimes(1)
+      expect(await journal.pendingCount("att-1")).toBe(3)
+      expect(await journal.getAttempt("att-1")).toMatchObject({
+        syncError: null,
+        serverKnown: false,
+      })
+      expect(await queue.snapshotForAttempt("att-1")).toHaveLength(1)
+      expect(status.getSnapshot().failedAttemptIds).toEqual([])
+
+      // A later sync (the sign-in released the hold) sends the very same events.
+      expect(await sync.syncNow("att-1")).toMatchObject({ kind: "synced" })
+      expect(sentBodies(post).map((b) => b.events.length)).toEqual([3, 3])
+      expect(await journal.pendingCount("att-1")).toBe(0)
+    },
+  )
+
+  it("does not poison the 'was this ever sent' mark: the retry is still checked as a first send", async () => {
+    const post = vi
+      .fn<Post>()
+      .mockRejectedValueOnce(refused("student_disabled"))
+      .mockResolvedValueOnce(ok({ ackedThrough: 3, applied: 0 }))
+    const { sync, journal } = await setup(post)
+
+    await sync.syncNow("att-1")
+    expect((await journal.getAttempt("att-1"))?.sentThrough ?? 0).toBe(0)
+    expect(await sync.syncNow("att-1")).toEqual({
+      kind: "terminal",
+      type: "offline_sync_ack_mismatch",
+    })
+  })
+
+  it("another 403 (not_your_attempt) is still a final verdict", async () => {
+    const post = vi.fn<Post>().mockRejectedValue(refused("not_your_attempt"))
+    const { sync, journal } = await setup(post)
+
+    expect(await sync.syncNow("att-1")).toEqual({
+      kind: "terminal",
+      type: "not_your_attempt",
+    })
+    expect((await journal.getAttempt("att-1"))?.syncError).toBe(
+      "not_your_attempt",
+    )
+  })
+
+  it("while the hold is on nothing is sent at all, and sign-out cleanup keeps the work", async () => {
+    const post = vi.fn<Post>(echo)
+    const held = { v: true }
+    const { journal } = await setup(post)
+    const sync = createJournalSync({
+      journal,
+      post,
+      openQueue: () => AnswerQueue.open(),
+      scheduler: () => Promise.resolve(),
+      clockNow: () => AT,
+      isOnline: () => true,
+      currentSub: () => "sub-1",
+      onSynced: vi.fn(),
+      status: createSyncStatusStore(),
+      isHeld: () => held.v,
+    })
+
+    expect(await sync.syncNow("att-1")).toEqual({ kind: "held", type: "held" })
+    await sync.syncAll()
+    await purgeSyncedAttempts(journal)
+    expect(post).not.toHaveBeenCalled()
+    expect(await journal.pendingCount("att-1")).toBe(3)
+    held.v = false
+    expect(await sync.syncNow("att-1")).toMatchObject({ kind: "synced" })
+  })
+
+  it("A's hold does not stop B's journal, B never sends A's, and A stays quiet until release", async () => {
+    const post = vi.fn<Post>(echo)
+    const { journal, sub } = await setup(post)
+    const store = createAccessHoldStore(null, () => sub.v)
+    const sync = createJournalSync({
+      journal,
+      post,
+      openQueue: () => AnswerQueue.open(),
+      scheduler: () => Promise.resolve(),
+      clockNow: () => AT,
+      isOnline: () => true,
+      currentSub: () => sub.v,
+      onSynced: vi.fn(),
+      status: createSyncStatusStore(),
+      isHeld: () => store.get() !== null,
+    })
+
+    await journal.putAttempt(
+      makeLocalState({ attemptId: "att-b", ownerSub: "sub-2" }),
+    )
+    await journal.append("att-b", {
+      type: "start",
+      clientAt: at,
+      payload: { slug: "p3" },
+    })
+
+    // A (sub-1) is refused and held.
+    store.hold("student_disabled")
+    expect(await sync.syncNow("att-1")).toEqual({ kind: "held", type: "held" })
+
+    // B signs in on the same phone: B's journal goes out, A's does not.
+    sub.v = "sub-2"
+    await sync.syncAll()
+    expect(sentBodies(post).map((b) => b.attemptId)).toEqual(["att-b"])
+    expect(await journal.pendingCount("att-b")).toBe(0)
+    expect(await journal.pendingCount("att-1")).toBe(3)
+
+    // A returns, still held: any number of syncs make no request.
+    sub.v = "sub-1"
+    await sync.syncAll()
+    await sync.syncNow("att-1")
+    expect(post).toHaveBeenCalledTimes(1)
+
+    store.release()
+    expect(await sync.syncNow("att-1")).toMatchObject({ kind: "synced" })
+    expect(sentBodies(post).map((b) => b.attemptId)).toEqual(["att-b", "att-1"])
+  })
+
+  it("the real post raises the access hold from the 403 and the journal stays pending", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockImplementation(() =>
+          Promise.resolve(
+            Response.json(
+              { type: "student_disabled", title: "Paused", status: 403 },
+              { status: 403 },
+            ),
+          ),
+        ),
+    )
+
+    const { sync, journal } = await setup(postOfflineSync)
+
+    expect((await sync.syncNow("att-1")).kind).toBe("held")
+    expect(accessHold.get()).toBe("student_disabled")
+    expect(await journal.pendingCount("att-1")).toBe(3)
+    vi.unstubAllGlobals()
   })
 })

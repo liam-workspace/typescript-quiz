@@ -7,6 +7,7 @@ export interface StudentRow {
   displayName: string
   pictureUrl: string | null
   level: "primary-step-1" | "primary-step-2" | null
+  disabledAt: Date | null
 }
 
 interface StudentDbRow {
@@ -16,6 +17,7 @@ interface StudentDbRow {
   display_name: string
   picture_url: string | null
   level: "primary-step-1" | "primary-step-2" | null
+  disabled_at: Date | null
 }
 
 function toStudent(row: StudentDbRow): StudentRow {
@@ -26,16 +28,19 @@ function toStudent(row: StudentDbRow): StudentRow {
     displayName: row.display_name,
     pictureUrl: row.picture_url,
     level: row.level,
+    disabledAt: row.disabled_at,
   }
 }
 
-const COLUMNS = `id, subject_claim, email, display_name, picture_url, level`
+const COLUMNS = `id, subject_claim, email, display_name, picture_url, level, disabled_at`
 
 /**
  * `subject_claim` is the stable identity and is UNIQUE, but a person can
- * change their display name or primary email at the identity provider. The
- * DO UPDATE branch keeps the profile current instead of pinning it to
- * whatever it was at first sign-in.
+ * change their primary email or picture at the identity provider. The DO
+ * UPDATE branch keeps `email` and `picture_url` current, but never touches
+ * `display_name`: it is seeded once from the e-mail local part
+ * (`session.service.ts`), after which a learner or an admin may rename the
+ * profile, and a later sign-in must not undo that.
  *
  * `(xmax = 0)` is how PostgreSQL distinguishes an INSERT from an UPDATE
  * inside ON CONFLICT DO UPDATE: on a fresh insert the row has no updating
@@ -48,7 +53,6 @@ const UPSERT = `
   VALUES ($1, $2, $3, $4)
   ON CONFLICT (subject_claim) DO UPDATE
      SET email        = EXCLUDED.email,
-         display_name = EXCLUDED.display_name,
          picture_url  = EXCLUDED.picture_url,
          updated_at   = now()
   RETURNING ${COLUMNS}, (xmax = 0) AS created
@@ -93,4 +97,22 @@ export async function findStudentBySubject(
   const [row] = rows
 
   return toStudent(row)
+}
+
+/**
+ * One small read, made on every learner request by `StudentGuard`. A subject
+ * with no row (first sign-in, `POST /session` not yet called) is not paused.
+ * The UPSERT never mentions `disabled_at`, which is what keeps a pause across
+ * sign-ins.
+ */
+export async function isStudentDisabled(
+  db: PgQueryable,
+  subjectClaim: string,
+): Promise<boolean> {
+  const { rows } = await db.query<{ disabled: boolean }>(
+    `SELECT disabled_at IS NOT NULL AS disabled FROM student WHERE subject_claim = $1`,
+    [subjectClaim],
+  )
+
+  return rows.length > 0 && rows[0].disabled
 }

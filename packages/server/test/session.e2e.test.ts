@@ -126,7 +126,12 @@ describe("POST /session and GET /me", () => {
     // identity provider takes effect immediately rather than after a sync.
     const sub = `${SUB}-admin`
     const plain = await a.mint({ sub, email: EMAIL })
-    const admin = await a.mint({ sub, email: EMAIL, isAdmin: true })
+    const admin = await a.mint({
+      sub,
+      email: EMAIL,
+      isAdmin: true,
+      clientId: "quiz-web",
+    })
 
     const first = await request(a.http.getHttpServer() as App)
       .post("/api/session")
@@ -148,5 +153,21 @@ describe("POST /session and GET /me", () => {
     await request(a.http.getHttpServer() as App)
       .get("/api/me")
       .expect(401)
+  })
+
+  it("reports isAdmin for the quiz-web admin role as well as the global admin", async () => {
+    const a = ready()
+    const token = await a.mint({
+      sub: `${SUB}-role-admin`,
+      email: EMAIL,
+      rolesByApp: { "quiz-web": ["student", "admin"] },
+    })
+
+    const res = await request(a.http.getHttpServer() as App)
+      .post("/api/session")
+      .set("Authorization", `Bearer ${token}`)
+      .expect(201)
+
+    expect(body(res).isAdmin).toBe(true)
   })
 })

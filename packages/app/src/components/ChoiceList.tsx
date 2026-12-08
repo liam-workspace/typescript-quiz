@@ -1,4 +1,5 @@
 import { MathContent } from "./MathContent.js"
+import { SafeInlineSvg } from "./SafeInlineSvg.js"
 import { Checkbox, RadioGroup } from "radix-ui"
 import { useTranslation } from "react-i18next"
 import type { QuestionType, RunnerChoice } from "../lib/api-types.js"
@@ -51,19 +52,11 @@ const CHOICE_ROW_CLASS = "choice"
 
 // The source pictograms are authored with `stroke="currentColor"` so they
 // pick up `.choice`'s ink/selected colour -- only true of markup rendered
-// straight into the DOM, not an `<img src>`. `imageSvg` is trusted content:
-// it only ever reaches here from `@pp/db`'s import pipeline (admin-gated,
-// `choice_image_svg_shape` + the zod script/handler check at import time),
-// never from a student.
+// straight into the DOM, not an `<img src>`. `imageSvg` is rendered
+// through SafeInlineSvg, which re-checks it against `@pp/common`'s
+// `isSafeInlineSvg` at render time (stored rows are not re-validated).
 function ChoiceImage({ svg }: { readonly svg: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      className="choice-image"
-      // eslint-disable-next-line react/no-danger
-      dangerouslySetInnerHTML={{ __html: svg }}
-    />
-  )
+  return <SafeInlineSvg className="choice-image" svg={svg} />
 }
 
 function MultiChoiceList({

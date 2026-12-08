@@ -4,7 +4,10 @@ import type { GatewayConfig } from "../config.js"
 import { ApiError, createApiClient } from "../api/client.js"
 import { createOriginGuard, extractBearer, sendChallenge } from "./edge.js"
 import { METADATA_PATHS, protectedResourceMetadata } from "./metadata.js"
-import { buildMcpServer } from "./mcp-server.js"
+import { buildMcpServer, NOT_ADMIN_MESSAGE } from "./mcp-server.js"
+
+const UNAVAILABLE_MESSAGE =
+  "The quiz API is unavailable, so the session was not opened. Try again shortly."
 
 function toWebRequest(req: Request, config: GatewayConfig): globalThis.Request {
   const headers = new Headers()
@@ -50,6 +53,15 @@ function rejectBatch(req: Request, res: Response, next: () => void): void {
   next()
 }
 
+function requestId(body: unknown): string | number | null {
+  const id =
+    typeof body === "object" && body !== null
+      ? (body as { id?: unknown }).id
+      : undefined
+
+  return typeof id === "string" || typeof id === "number" ? id : null
+}
+
 export function createGatewayApp(config: GatewayConfig): Express {
   const app = express()
   app.disable("x-powered-by")
@@ -82,19 +94,38 @@ export function createGatewayApp(config: GatewayConfig): Express {
           ? (req.body as { method?: unknown }).method
           : undefined
 
-      // `initialize` otherwise has no reason to touch the API. Probe the same
-      // authenticated student endpoint that tools/list uses, so a JWT-shaped
-      // but invalid/expired token gets the OAuth challenge before the client
-      // considers the MCP session established.
+      // `initialize` otherwise has no reason to touch the API. Probe the admin
+      // identity endpoint that tools/list uses, so a JWT-shaped but invalid or
+      // expired token gets the OAuth challenge, and a valid token that is not
+      // a quiz admin's is told so, before the client considers the MCP session
+      // established.
       if (method === "initialize") {
         try {
-          await api.get("/api/me")
+          await api.get("/api/admin/me")
         } catch (error) {
           if (error instanceof ApiError && error.status === 401) {
             sendChallenge(res, config)
 
             return
           }
+
+          if (error instanceof ApiError && error.status === 403) {
+            res.status(403).json({
+              jsonrpc: "2.0",
+              id: requestId(req.body),
+              error: { code: -32001, message: NOT_ADMIN_MESSAGE },
+            })
+
+            return
+          }
+
+          res.status(503).json({
+            jsonrpc: "2.0",
+            id: requestId(req.body),
+            error: { code: -32002, message: UNAVAILABLE_MESSAGE },
+          })
+
+          return
         }
       }
 

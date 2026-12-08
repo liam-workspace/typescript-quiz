@@ -2,25 +2,11 @@ import type { JwksVerifier, JwtClaims } from "@liam-workspace/node-auth-server"
 import {
   type CanActivate,
   type ExecutionContext,
-  HttpStatus,
   Inject,
   Injectable,
 } from "@nestjs/common"
-import { ProblemException } from "../attempts/problem.exception.js"
+import { invalidTokenError, serviceTokenRefusedError } from "./problems.js"
 import { JWKS_VERIFIER } from "./tokens.js"
-
-/**
- * Every controller this guard is attached to also mounts
- * `ProblemExceptionFilter`, so a single conversion here covers every route's
- * 401 -- see the repo-wide note on `ProblemException` itself.
- */
-function invalidTokenError(): ProblemException {
-  return new ProblemException({
-    type: "invalid_token",
-    title: "Missing, invalid or expired token.",
-    status: HttpStatus.UNAUTHORIZED,
-  })
-}
 
 @Injectable()
 export class JwksGuard implements CanActivate {
@@ -42,6 +28,12 @@ export class JwksGuard implements CanActivate {
 
     if (!claims.sub) {
       throw invalidTokenError()
+    }
+
+    // The quiz never mints or accepts service-account tokens, in either
+    // TOKEN_CHECKS mode: they carry no `exp`, so a leaked one never expires.
+    if (claims.isServiceAccount) {
+      throw serviceTokenRefusedError()
     }
 
     req.claims = claims

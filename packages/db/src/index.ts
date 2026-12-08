@@ -85,6 +85,7 @@ import {
 import { loadForRunner } from "./repositories/test-version.repository.js"
 import {
   findStudentBySubject,
+  isStudentDisabled,
   upsertStudentBySubject,
   type StudentRow,
 } from "./repositories/student.repository.js"
@@ -167,6 +168,7 @@ export {
   loadRunnerEnvelope,
   upsertStudentBySubject,
   findStudentBySubject,
+  isStudentDisabled,
   upsertReminderSubscription,
   findReminderSubscription,
   deleteReminderSubscription,

@@ -17,6 +17,7 @@ import {
 } from "@liam-workspace/node-postgres"
 import type pg from "pg"
 import { loadForScoring } from "../scoring.js"
+import { visibleToStudentSql } from "./access.repository.js"
 import { SectionExpiredError } from "./section-expired.error.js"
 
 export interface AttemptRow {
@@ -1145,13 +1146,37 @@ export async function startOrResumeAttempt(
       studentId: input.studentId,
       versionId,
       now: input.now,
+      slug: input.slug,
     }),
   )
 }
 
+/**
+ * A NEW attempt is refused for an archived quiz and for a quiz hidden from this
+ * learner; a hidden quiz reads like a missing one. Archiving takes the test row
+ * FOR UPDATE, so reading it FOR SHARE makes a start that races an archive wait
+ * and then see the committed answer. Archived and visible come from the same
+ * locked read. Only the test row is locked, after no version row, which keeps
+ * the version-then-test lock order. Resuming never gets here.
+ */
+async function refuseIfArchived(tx: PgQueryable, slug: string, studentId: string): Promise<void> {
+  const { rows } = await tx.query<{ archived: boolean; visible: boolean }>(
+    `SELECT (t.archived_at IS NOT NULL) AS archived,
+            ${visibleToStudentSql("t", "$2")} AS visible
+       FROM test t
+      WHERE t.slug = $1
+        FOR SHARE OF t`,
+    [slug, studentId],
+  )
+
+  if (rows.length === 0 || rows[0].archived || !rows[0].visible) {
+    throw new TestNotFoundError(slug)
+  }
+}
+
 async function startOrResumeInTransaction(
   tx: PgQueryable,
-  input: { studentId: string; versionId: string; now: Date },
+  input: { studentId: string; versionId: string; now: Date; slug: string },
 ): Promise<StartResult> {
   const { rows: activeRows } = await tx.query<AttemptStartRow>(
     `SELECT id, created_at, started_at, expires_at, current_section_id, current_question_id
@@ -1181,11 +1206,15 @@ async function startOrResumeInTransaction(
       now: input.now,
     })
 
+    await refuseIfArchived(tx, input.slug, input.studentId)
+
     return createAttempt(tx, input, {
       id: finalized.id,
       submittedAt: finalized.submittedAt,
     })
   }
+
+  await refuseIfArchived(tx, input.slug, input.studentId)
 
   return createAttempt(tx, input, null)
 }

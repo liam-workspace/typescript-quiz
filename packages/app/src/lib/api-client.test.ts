@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { resetAuthClientForTests } from "./auth.js"
+import { resetAuthClientForTests, signOut } from "./auth.js"
 import { ApiError, apiFetch, resetApiClientForTests } from "./api-client.js"
 import { requestUrl } from "../test/requestUrl.js"
+import { seedSession, tokenFor } from "../test/session.js"
+import { accessHold } from "./access-hold.js"
 import { tokenStore } from "./tokenStore.js"
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -19,12 +21,34 @@ describe("apiFetch", () => {
   })
 
   afterEach(() => {
+    accessHold.release()
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
     tokenStore.clear()
     resetAuthClientForTests()
     resetApiClientForTests()
   })
+
+  it.each([
+    ["student_disabled", "student_disabled"],
+    ["role_not_granted", "role_not_granted"],
+    ["not_your_attempt", null],
+  ])(
+    "a 403 %s records hold %s, then still throws the ApiError",
+    async (type, hold) => {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn<typeof fetch>()
+          .mockResolvedValue(
+            jsonResponse({ type, title: "x", status: 403 }, 403),
+          ),
+      )
+
+      await expect(apiFetch("/me")).rejects.toBeInstanceOf(ApiError)
+      expect(accessHold.get()).toBe(hold)
+    },
+  )
 
   it("attaches the dev bearer token when one is configured and there is no real session", async () => {
     vi.stubEnv("DEV", true)
@@ -52,9 +76,7 @@ describe("apiFetch", () => {
     vi.stubEnv("DEV", true)
     vi.stubEnv("VITE_DEV_AUTH", "true")
     vi.stubEnv("VITE_DEV_AUTH_TOKEN", "dev-token")
-    tokenStore.set("access_token", "real-access-token")
-    tokenStore.set("id_token", "real-id-token")
-    tokenStore.set("refresh_token", "real-refresh-token")
+    seedSession("sub-1", { access: "real-access-token" })
 
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -67,6 +89,102 @@ describe("apiFetch", () => {
     expect(
       new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("authorization"),
     ).toBe("Bearer real-access-token")
+  })
+
+  it.each([
+    [
+      "an HTML page",
+      () => new Response("<html>bad gateway</html>", { status: 502 }),
+    ],
+    ["an empty body", () => new Response(null, { status: 503 })],
+    ["JSON that is not a problem", () => jsonResponse(["x"], 500)],
+  ])(
+    "turns %s on an error status into an ApiError carrying the status",
+    async (_name, make) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>().mockImplementation(() => Promise.resolve(make())),
+      )
+
+      const failure = await apiFetch("/me").catch((error: unknown) => error)
+
+      expect(failure).toBeInstanceOf(ApiError)
+      expect(failure).toMatchObject({ status: make().status })
+      expect((failure as ApiError).problem.status).toBe(make().status)
+    },
+  )
+
+  it("turns a success status with a body that is not JSON into an ApiError, not a SyntaxError", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(new Response("ok", { status: 200 })),
+    )
+
+    await expect(apiFetch("/me")).rejects.toBeInstanceOf(ApiError)
+  })
+
+  it("does not trust the status a problem body claims", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          jsonResponse({ type: "x", title: "y", status: 200 }, 503),
+        ),
+    )
+
+    await expect(apiFetch("/me")).rejects.toMatchObject({
+      problem: { status: 503 },
+    })
+  })
+
+  it("a 401 with a non-JSON body still ends the session and surfaces as a 401 ApiError", async () => {
+    vi.stubGlobal("location", { assign: vi.fn(), pathname: "/", search: "" })
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(new Response("nope", { status: 401 })),
+    )
+
+    await expect(apiFetch("/me")).rejects.toMatchObject({ status: 401 })
+    expect(
+      (globalThis.location as unknown as { assign: () => void }).assign,
+    ).toHaveBeenCalledWith("/sign-in")
+  })
+
+  it("a 401 that arrives after the session was replaced does not end the new session", async () => {
+    seedSession("sub-1")
+    vi.stubGlobal("location", { assign: vi.fn(), pathname: "/", search: "" })
+
+    let answer: (response: Response) => void = () => undefined
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockImplementation((input) =>
+        requestUrl(input) === "/api/me"
+          ? new Promise<Response>((resolve) => {
+              answer = resolve
+            })
+          : Promise.reject(new TypeError("offline")),
+      ),
+    )
+
+    const pending = apiFetch("/me").catch((error: unknown) => error)
+
+    signOut()
+    tokenStore.set("access_token", tokenFor("sub-2"))
+    tokenStore.set("id_token", tokenFor("sub-2"))
+    tokenStore.set("sub", "sub-2")
+    answer(new Response(null, { status: 401 }))
+    await pending
+
+    expect(tokenStore.get("sub")).toBe("sub-2")
+    expect(
+      (globalThis.location as unknown as { assign: () => void }).assign,
+    ).not.toHaveBeenCalled()
   })
 
   it("throws ApiError with the parsed problem+json body on a non-2xx response", async () => {
@@ -151,9 +269,7 @@ describe("apiFetch", () => {
   // recovered from silently, without ejecting a child from a timed exam.
   describe("refresh on a 401 (a real session exists)", () => {
     beforeEach(() => {
-      tokenStore.set("access_token", "expired-access-token")
-      tokenStore.set("id_token", "id-token")
-      tokenStore.set("refresh_token", "refresh-token")
+      seedSession("sub-1", { access: "expired-access-token" })
       vi.stubGlobal("location", {
         assign: vi.fn(),
         pathname: "/attempts/attempt-1/run",
@@ -170,7 +286,7 @@ describe("apiFetch", () => {
           return Promise.resolve(
             jsonResponse({
               access_token: "fresh-access-token",
-              id_token: "id-token",
+              id_token: tokenFor("sub-1"),
               refresh_token: "refresh-token",
             }),
           )

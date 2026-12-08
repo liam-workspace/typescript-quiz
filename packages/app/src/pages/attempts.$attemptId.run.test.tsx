@@ -1001,6 +1001,61 @@ describe("RunScreen", () => {
     expect(screen.queryByText(/Passage 1 · questions/)).not.toBeInTheDocument()
   })
 
+  it.each([
+    ["vocabulary", "Vocabulary"],
+    ["grammar", "Grammar"],
+  ] as const)(
+    "renders a %s section through the reading runner and lets the learner answer",
+    async (type, chip) => {
+      const envelope = structuredClone(readingEnvelope)
+      const [section] = envelope.sections
+      section.type = type
+      const [group] = section.groups
+      delete group.stimulus
+      const [, question] = group.questions
+      renderRunScreen(envelope)
+
+      expect(screen.getByTestId("reading-runner")).toBeInTheDocument()
+      expect(screen.getAllByText(chip).length).toBeGreaterThan(0)
+      expect(screen.getByRole("button", { name: "Previous" })).toBeEnabled()
+      const [choice] = screen.getAllByRole("radio")
+      await userEvent.click(choice)
+      expect(choice).toBeChecked()
+      expect(question.choices.length).toBeGreaterThan(0)
+    },
+  )
+
+  it("renders a geometry section like reading, with its figure", () => {
+    const envelope = structuredClone(readingEnvelope)
+    const [section] = envelope.sections
+    section.type = "geometry"
+    const [group] = section.groups
+    delete group.stimulus
+    const [, question] = group.questions
+    question.figure = { kind: "rect", w: 8, h: 5 }
+    renderRunScreen(envelope)
+
+    expect(
+      screen.getByRole("img", { name: /Rectangle, 8 cm long and 5 cm wide/ }),
+    ).toBeInTheDocument()
+    expect(screen.getByText("Geometry")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Previous" })).toBeEnabled()
+    expect(screen.queryByText(/Passage 1 · questions/)).not.toBeInTheDocument()
+  })
+
+  it("hides Previous after the first question in a forward-only geometry section", () => {
+    const envelope = structuredClone(readingEnvelope)
+    const [section] = envelope.sections
+    section.type = "geometry"
+    section.navigation = "forward_only"
+
+    renderRunScreen(envelope)
+
+    expect(
+      screen.queryByRole("button", { name: "Previous" }),
+    ).not.toBeInTheDocument()
+  })
+
   it.each([1, 2])(
     "shows Previous DISABLED at the first question in a free math section, so the bar does not jump (D2; question count: %i)",
     (questionCount) => {

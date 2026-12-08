@@ -96,3 +96,68 @@ describe("compose.yml — the api service shuts down cleanly (B6)", () => {
     expect(api).toMatch(/\n {4}stop_grace_period: 30s\n/u)
   })
 })
+
+function runWithAdmin(
+  env: Record<string, string>,
+  adminHtml = true,
+  adminJs = 'const i="__VITE_AUTH_ISSUER__";',
+) {
+  const learner = mkdtempSync(join(tmpdir(), "pp-entrypoint-"))
+  const admin = mkdtempSync(join(tmpdir(), "pp-entrypoint-admin-"))
+
+  dirs.push(learner, admin)
+  mkdirSync(join(learner, "assets"))
+  writeFileSync(join(learner, "index.html"), "<html></html>")
+  writeFileSync(
+    join(learner, "assets", "app.js"),
+    'const a="__VITE_AUTH_ISSUER__",b="__VITE_AUTH_CLIENT_ID__",c="__VITE_AUTH_REDIRECT_URI__",k="__VITE_VAPID_PUBLIC_KEY__";',
+  )
+  mkdirSync(join(admin, "assets"))
+
+  if (adminHtml) {
+    writeFileSync(join(admin, "index.html"), "<html></html>")
+  }
+
+  writeFileSync(join(admin, "assets", "admin.js"), adminJs)
+  execFileSync("sh", [entrypoint, "true"], {
+    env: {
+      PATH: process.env.PATH ?? "",
+      SPA_ROOT: learner,
+      ADMIN_SPA_ROOT: admin,
+      ...env,
+    },
+    stdio: "pipe",
+  })
+
+  return readFileSync(join(admin, "assets", "admin.js"), "utf8")
+}
+
+describe.skipIf(!gnuSed)("docker-entrypoint.sh: the admin bundle", () => {
+  it("fills the admin bundle's issuer from the same variable as the learner app", () => {
+    expect(runWithAdmin(AUTH)).toBe('const i="https://auth.example.test";')
+  })
+
+  it("refuses to start when the admin build is missing, instead of serving nothing", () => {
+    expect(() => runWithAdmin(AUTH, false)).toThrow()
+  })
+
+  it("refuses to start when a placeholder is left in the admin bundle", () => {
+    let stderr = ""
+
+    try {
+      runWithAdmin(AUTH, true, 'const c="__VITE_AUTH_CLIENT_ID_UNKNOWN__";')
+    } catch (error) {
+      stderr = String((error as { stderr?: Buffer }).stderr ?? "")
+    }
+
+    expect(stderr).toContain("placeholder still present")
+  })
+})
+
+describe("compose.yml: the admin host", () => {
+  it("passes ADMIN_HOST to the api service with the production default", () => {
+    expect(
+      readFileSync(join(process.cwd(), "../../compose.yml"), "utf8"),
+    ).toMatch(/ADMIN_HOST: \$\{ADMIN_HOST:-quiz-admin\.icovn\.me\}/u)
+  })
+})

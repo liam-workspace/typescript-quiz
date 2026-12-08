@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest"
 import {
   adminPaginationSchema,
   adminTestFilterSchema,
-  draftQuestionPatchSchema,
   type AdminAuditAction,
   type AdminQuestion,
 } from "../src/admin-contract.js"
+import { draftQuestionPatchSchema } from "../src/draft-contract.js"
+
+const ID_A = "a0000000-0000-0000-0000-00000000000a"
+const ID_B = "a0000000-0000-0000-0000-00000000000b"
 
 describe("admin contracts", () => {
   it("accepts persisted and planned audit action values", () => {
@@ -40,67 +43,67 @@ describe("admin contracts", () => {
   })
 
   it("accepts prompt and choice edits including correct-choice state", () => {
-    expect(
-      draftQuestionPatchSchema.parse({
-        prompt: "Updated?",
-        choices: [
-          { id: "choice-a", label: "A", isCorrect: false },
-          { id: "choice-b", label: "B", isCorrect: true },
-        ],
-      }),
-    ).toEqual({
+    const patch = {
+      revision: 1,
       prompt: "Updated?",
       choices: [
-        { id: "choice-a", label: "A", isCorrect: false },
-        { id: "choice-b", label: "B", isCorrect: true },
+        { id: ID_A, label: "A", isCorrect: false },
+        { id: ID_B, label: "B", isCorrect: true },
       ],
-    })
+    }
+
+    expect(draftQuestionPatchSchema.parse(patch)).toEqual(patch)
   })
 
-  it("requires a stable choice ID", () => {
+  it("still refuses an empty patch", () => {
+    expect(draftQuestionPatchSchema.safeParse({ revision: 1 }).success).toBe(false)
+    expect(draftQuestionPatchSchema.safeParse({}).success).toBe(false)
+  })
+
+  it("accepts choices without an id, to add one", () => {
     expect(
       draftQuestionPatchSchema.safeParse({
+        revision: 1,
         choices: [
           { label: "A", isCorrect: true },
-          { id: "choice-b", label: "B", isCorrect: false },
+          { id: ID_B, label: "B", isCorrect: false },
         ],
       }).success,
-    ).toBe(false)
+    ).toBe(true)
+  })
+
+  it("requires the revision on a question patch", () => {
+    expect(draftQuestionPatchSchema.safeParse({ prompt: "x" }).success).toBe(false)
+    expect(draftQuestionPatchSchema.safeParse({ revision: 1, prompt: "x" }).success).toBe(true)
+  })
+
+  it("refuses a malformed choice id and a missing isCorrect", () => {
     expect(
       draftQuestionPatchSchema.safeParse({
+        revision: 1,
         choices: [
           { id: "", label: "A", isCorrect: true },
-          { id: "choice-b", label: "B", isCorrect: false },
+          { id: ID_B, label: "B", isCorrect: false },
+        ],
+      }).success,
+    ).toBe(false)
+    expect(
+      draftQuestionPatchSchema.safeParse({
+        revision: 1,
+        choices: [
+          { id: ID_A, label: "A" },
+          { id: ID_B, label: "B", isCorrect: false },
         ],
       }).success,
     ).toBe(false)
   })
 
-  it("requires isCorrect for each choice", () => {
+  it("rejects unknown fields on the patch", () => {
     expect(
-      draftQuestionPatchSchema.safeParse({
-        choices: [
-          { id: "choice-a", label: "A" },
-          { id: "choice-b", label: "B", isCorrect: false },
-        ],
-      }).success,
-    ).toBe(false)
-  })
-
-  it("rejects unknown fields in choice items", () => {
-    expect(
-      draftQuestionPatchSchema.safeParse({
-        choices: [
-          { id: "choice-a", label: "A", isCorrect: true, extra: true },
-          { id: "choice-b", label: "B", isCorrect: false },
-        ],
-      }).success,
+      draftQuestionPatchSchema.safeParse({ revision: 1, answerKey: ["a"] }).success,
     ).toBe(false)
     expect(
-      draftQuestionPatchSchema.safeParse({ answerKey: ["a"] }).success,
-    ).toBe(false)
-    expect(
-      draftQuestionPatchSchema.safeParse({ prompt: "valid", extra: true })
+      draftQuestionPatchSchema.safeParse({ revision: 1, prompt: "valid", extra: true })
         .success,
     ).toBe(false)
   })
@@ -108,7 +111,8 @@ describe("admin contracts", () => {
   it("requires at least two choices", () => {
     expect(
       draftQuestionPatchSchema.safeParse({
-        choices: [{ id: "choice-a", label: "A", isCorrect: true }],
+        revision: 1,
+        choices: [{ id: ID_A, label: "A", isCorrect: true }],
       }).success,
     ).toBe(false)
   })
@@ -116,9 +120,10 @@ describe("admin contracts", () => {
   it("rejects blank choice labels", () => {
     expect(
       draftQuestionPatchSchema.safeParse({
+        revision: 1,
         choices: [
-          { id: "choice-a", label: "", isCorrect: true },
-          { id: "choice-b", label: "B", isCorrect: false },
+          { id: ID_A, label: "", isCorrect: true },
+          { id: ID_B, label: "B", isCorrect: false },
         ],
       }).success,
     ).toBe(false)

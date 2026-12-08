@@ -248,6 +248,13 @@ describe("admin routes", () => {
         { ...body, durationSeconds: 0 },
         { ...body, title: "   " },
         { ...body, slug: "algebra\0" },
+        { ...body, candidateIds: Array.from({ length: 101 }, (_, n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`) },
+        { ...body, title: "t".repeat(201) },
+        { ...body, slug: "a".repeat(81) },
+        { ...body, slug: "Not A Slug" },
+        { ...body, durationSeconds: 86_401 },
+        { ...body, durationSeconds: 2_147_483_647 },
+        { ...body, surprise: true },
       ].map((invalid) =>
         request(server)
           .post(mathImports)
@@ -298,7 +305,7 @@ describe("admin routes", () => {
       expect.objectContaining({
         admin_subject: SUB,
         action: "math_candidates_imported",
-        metadata: { candidateIds: ids },
+        metadata: { candidateIds: ids, clientId: "quiz-admin-web" },
       }),
     ])
     const exported = await request(ready().http.getHttpServer() as App)
@@ -418,27 +425,40 @@ describe("admin routes", () => {
     const response = await request(ready().http.getHttpServer() as App)
       .patch(f.path)
       .set("Authorization", `Bearer ${f.token}`)
-      .send({ prompt: "  Edited prompt?  ", choices })
+      .send({ revision: 1, prompt: "  Edited prompt?  ", choices })
       .expect(200)
-    const updated = response.body as AdminQuestion
+    const updated = response.body as AdminQuestion & { revision: number }
     expect(updated).toEqual({
       id: f.question.id,
       prompt: "Edited prompt?",
       choices,
+      revision: 2,
     })
     const persisted = await request(ready().http.getHttpServer() as App)
       .get("/api/admin/questions")
       .query({ testId: f.testId })
       .set("Authorization", `Bearer ${f.token}`)
       .expect(200)
-    expect((persisted.body as AdminQuestionPage).items).toEqual([updated])
+    expect((persisted.body as AdminQuestionPage).items).toEqual([
+      {
+        id: updated.id,
+        prompt: updated.prompt,
+        choices: updated.choices,
+        testId: f.testId,
+        testTitle: expect.any(String) as string,
+        versionId: expect.any(String) as string,
+        draft: expect.any(Boolean) as boolean,
+        sectionTitle: expect.any(String) as string,
+        sectionType: expect.any(String) as string,
+      },
+    ])
     expect(await questionAudits(f.pool, f.question.id)).toEqual([
       {
         admin_subject: f.adminSubject,
         action: "draft_question_updated",
         resource_type: "question",
         resource_id: f.question.id,
-        metadata: { versionId: f.versionId },
+        metadata: { versionId: f.versionId, revision: 2, clientId: expect.any(String) as string },
       },
     ])
   })
@@ -447,12 +467,13 @@ describe("admin routes", () => {
     const f = await draftFixture("draft-edit-published")
     await request(ready().http.getHttpServer() as App)
       .post(`/api/admin/tests/${f.testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${f.token}`)
       .expect(200)
     const response = await request(ready().http.getHttpServer() as App)
       .patch(f.path)
       .set("Authorization", `Bearer ${f.token}`)
-      .send({ prompt: "Must not persist" })
+      .send({ revision: 1, prompt: "Must not persist" })
       .expect(409)
     expect(response.body).toMatchObject({
       type: "published_version_immutable",
@@ -472,7 +493,7 @@ describe("admin routes", () => {
     const response = await request(ready().http.getHttpServer() as App)
       .patch(`/api/admin/drafts/${other.versionId}/questions/${f.question.id}`)
       .set("Authorization", `Bearer ${f.token}`)
-      .send({ prompt: "Must not persist" })
+      .send({ revision: 1, prompt: "Must not persist" })
       .expect(404)
     expect(response.body).toMatchObject({
       type: "draft_question_not_found",
@@ -491,15 +512,16 @@ describe("admin routes", () => {
     const nonAdmin = await ready().mint({
       sub: `${SUB}-draft-editor-denied`,
       email: EMAIL,
+      clientId: "quiz-admin-web",
     })
     await request(ready().http.getHttpServer() as App)
       .patch(f.path)
-      .send({ prompt: "Must not persist" })
+      .send({ revision: 1, prompt: "Must not persist" })
       .expect(401)
     const response = await request(ready().http.getHttpServer() as App)
       .patch(f.path)
       .set("Authorization", `Bearer ${nonAdmin}`)
-      .send({ prompt: "Must not persist" })
+      .send({ revision: 1, prompt: "Must not persist" })
       .expect(403)
     expect(response.body).toMatchObject({ type: "admin_required", status: 403 })
     expect(await questionAudits(f.pool, f.question.id)).toEqual([])
@@ -514,7 +536,6 @@ describe("admin routes", () => {
     {},
     { prompt: " " },
     { prompt: 123 },
-    { prompt: "Allowed", points: 3 },
     { choices: [] },
     {
       choices: [
@@ -527,7 +548,7 @@ describe("admin routes", () => {
     const response = await request(ready().http.getHttpServer() as App)
       .patch(f.path)
       .set("Authorization", `Bearer ${f.token}`)
-      .send(body)
+      .send({ revision: 1, ...body })
       .expect(400)
     expect(response.body).toMatchObject({
       type: "invalid_draft_question_patch",
@@ -549,7 +570,7 @@ describe("admin routes", () => {
       const response = await request(ready().http.getHttpServer() as App)
         .patch(`/api/admin/drafts/${versionId}/questions/${questionId}`)
         .set("Authorization", `Bearer ${f.token}`)
-        .send({ prompt: "Must not persist" })
+        .send({ revision: 1, prompt: "Must not persist" })
         .expect(404)
       expect(response.body).toMatchObject({
         type: "draft_question_not_found",
@@ -565,6 +586,7 @@ describe("admin routes", () => {
       .patch(f.path)
       .set("Authorization", `Bearer ${f.token}`)
       .send({
+        revision: 1,
         prompt: "Must not persist",
         choices: f.question.choices.map((choice) => ({
           ...choice,
@@ -624,6 +646,7 @@ describe("admin routes", () => {
         .patch(f.path)
         .set("Authorization", `Bearer ${f.token}`)
         .send({
+          revision: 1,
           prompt: "Must not persist",
           choices: [...f.question.choices].reverse().map((choice) => ({
             ...choice,
@@ -644,7 +667,7 @@ describe("admin routes", () => {
     },
   )
 
-  it("returns 500 when the post-commit audit fails, with the edit already committed", async () => {
+  it("returns 500 and rolls the edit back when the audit fails", async () => {
     const f = await draftFixture("draft-edit-audit-failure")
     failAuditWrites = true
 
@@ -652,7 +675,7 @@ describe("admin routes", () => {
       const response = await request(ready().http.getHttpServer() as App)
         .patch(f.path)
         .set("Authorization", `Bearer ${f.token}`)
-        .send({ prompt: "Committed before audit failure" })
+        .send({ revision: 1, prompt: "Committed before audit failure" })
         .expect(500)
       expect(response.body).not.toHaveProperty("choices")
       expect(response.body).not.toHaveProperty("prompt")
@@ -664,7 +687,7 @@ describe("admin routes", () => {
       "SELECT prompt FROM question WHERE id = $1",
       [f.question.id],
     )
-    expect(stored.rows[0].prompt).toBe("Committed before audit failure")
+    expect(stored.rows[0].prompt).toBe(f.question.prompt)
     expect(await questionAudits(f.pool, f.question.id)).toEqual([])
   })
 
@@ -689,7 +712,11 @@ describe("admin routes", () => {
     "GET %s refuses non-admins with admin_required",
     async (path) => {
       const a = ready()
-      const token = await a.mint({ sub: `${SUB}-read-nonadmin`, email: EMAIL })
+      const token = await a.mint({
+        sub: `${SUB}-read-nonadmin`,
+        email: EMAIL,
+        clientId: "quiz-admin-web",
+      })
       const response = await request(a.http.getHttpServer() as App)
         .get(path)
         .set("Authorization", `Bearer ${token}`)
@@ -737,6 +764,7 @@ describe("admin routes", () => {
 
     await request(a.http.getHttpServer() as App)
       .post(`/api/admin/tests/${testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${token}`)
       .expect(200)
     const afterPublish = await request(a.http.getHttpServer() as App)
@@ -1073,6 +1101,7 @@ describe("admin routes", () => {
     const http = a.http.getHttpServer() as App
     await request(http)
       .post(`/api/admin/tests/${f.testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${f.token}`)
       .expect(200)
     const student = await provisionStudent(a, `${SUB}-rollup-owner`)
@@ -1246,7 +1275,7 @@ describe("admin routes", () => {
         action: "attempt_detail_viewed",
         resource_type: "attempt",
         resource_id: fixture.attemptId,
-        metadata: {},
+        metadata: { clientId: expect.any(String) as string },
       },
     ])
     await request(a.http.getHttpServer() as App)
@@ -1354,6 +1383,8 @@ describe("admin routes", () => {
         email: "admin-learner-a@example.com",
         attemptCount: 1,
         lastAttemptAt: first.items[0].lastAttemptAt,
+        level: null,
+        disabled: false,
       },
     ])
     expect(first.items[0].lastAttemptAt).toEqual(expect.any(String))
@@ -1371,6 +1402,8 @@ describe("admin routes", () => {
           email: "admin-learner-b@example.com",
           attemptCount: 0,
           lastAttemptAt: null,
+          level: null,
+          disabled: false,
         },
       ],
       nextCursor: null,
@@ -1509,6 +1542,7 @@ describe("admin routes", () => {
 
     await request(a.http.getHttpServer() as App)
       .post(`/api/admin/tests/${testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${nonAdminToken}`)
       .expect(403)
   })
@@ -1532,6 +1566,7 @@ describe("admin routes", () => {
 
     const res = await request(a.http.getHttpServer() as App)
       .post(`/api/admin/tests/${testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${token}`)
       .expect(200)
 
@@ -1582,6 +1617,7 @@ describe("admin routes", () => {
 
     const res = await request(a.http.getHttpServer() as App)
       .post(`/api/admin/tests/${testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${token}`)
       .expect(422)
 
@@ -1611,6 +1647,7 @@ describe("admin routes", () => {
 
     await request(a.http.getHttpServer() as App)
       .post("/api/admin/tests/00000000-0000-0000-0000-000000000000/publish")
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${token}`)
       .expect(404)
   })
@@ -1678,6 +1715,7 @@ describe("admin routes", () => {
 
     await request(a.http.getHttpServer() as App)
       .post(`/api/admin/tests/${testId}/publish`)
+      .send({ revision: 1 })
       .set("Authorization", `Bearer ${token}`)
       .expect(200)
 

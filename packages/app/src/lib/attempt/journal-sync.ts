@@ -1,4 +1,5 @@
 import type { AnswerQueue } from "../answerQueue.js"
+import { holdReasonOf } from "../access-hold.js"
 import { ApiError, apiFetch } from "../api-client.js"
 import type { Scheduler } from "../flushController.js"
 import { classifyForRetry } from "../retryClassifier.js"
@@ -34,6 +35,7 @@ export type SyncOutcome =
   | { kind: "synced"; result: OfflineSyncResponse }
   | { kind: "offline" }
   | { kind: "terminal"; type: string }
+  | { kind: "held"; type: string }
 
 /** Runs `task` holding a lock named `name` (one holder at a time, across tabs). */
 export type LockRunner = <T>(name: string, task: () => Promise<T>) => Promise<T>
@@ -57,6 +59,11 @@ export interface JournalSyncDeps {
     answersAcked: number
   }) => void
   readonly status: SyncStatusStore
+  /**
+   * True while the account is on hold (`student_disabled`, `role_not_granted`).
+   * Nothing is sent meanwhile; `syncAll` after the hold is released sends it.
+   */
+  readonly isHeld: () => boolean
   /** Defaults to Web Locks where available, so two tabs never sync one attempt at once. */
   readonly withLock?: LockRunner
 }
@@ -140,9 +147,12 @@ const toWire = (
 /**
  * A refusal that is a verdict on the journal itself (or on who sent it).
  * 401 is not: `apiFetch` sends the student to sign in, and the journal must
- * go out after that sign-in, not be marked failed. 429/5xx are retried.
+ * go out after that sign-in, not be marked failed. 429/5xx are retried, and so
+ * is an error that is not a problem document from our API (a proxy's, WAF's
+ * or CDN's HTML page): that says nothing about the journal.
  */
 const isVerdict = (error: ApiError): boolean =>
+  error.readable &&
   error.problem.status >= 400 &&
   error.problem.status < 500 &&
   error.problem.status !== 401 &&
@@ -179,6 +189,7 @@ type Sent =
   | { kind: "ok"; response: OfflineSyncResponse; tries: number }
   | { kind: "offline" }
   | { kind: "terminal"; type: string }
+  | { kind: "held"; type: string }
   /** 413 for a request of several events: send fewer at a time. */
   | { kind: "too_large" }
 
@@ -273,6 +284,16 @@ export function createJournalSync(deps: JournalSyncDeps): JournalSync {
           return { kind: "too_large" }
         }
 
+        // The ACCOUNT is refused, not the journal: keep everything, send it
+        // after the next sign-in. Never a syncError (that is permanent).
+        // `apiFetch` has already raised the access hold.
+        if (
+          error instanceof ApiError &&
+          holdReasonOf(error.problem.status, error.problem) !== null
+        ) {
+          return { kind: "held", type: error.problem.type }
+        }
+
         if (error instanceof ApiError && isVerdict(error)) {
           return { kind: "terminal", type: error.problem.type }
         }
@@ -322,6 +343,12 @@ export function createJournalSync(deps: JournalSyncDeps): JournalSync {
         return { kind: "terminal", type: state.syncError }
       }
 
+      // Held: the account is refused, so nothing is asked of the server until
+      // the hold is lifted (sign-in or "Try again" releases it, then syncs).
+      if (deps.isHeld()) {
+        return { kind: "held", type: "held" }
+      }
+
       // eslint-disable-next-line no-await-in-loop
       const pending = await deps.journal.eventsAfter(
         attemptId,
@@ -348,6 +375,17 @@ export function createJournalSync(deps: JournalSyncDeps): JournalSync {
 
       // eslint-disable-next-line no-await-in-loop
       const sent = await send(attemptId, events, maxTries)
+
+      if (sent.kind === "held") {
+        // The refused request was never processed: forget that it was "sent".
+        // eslint-disable-next-line no-await-in-loop
+        await deps.journal.update(attemptId, (st) => ({
+          ...st,
+          sentThrough: state.sentThrough,
+        }))
+
+        return sent
+      }
 
       if (sent.kind === "terminal") {
         // eslint-disable-next-line no-await-in-loop

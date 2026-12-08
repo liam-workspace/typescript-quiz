@@ -48,6 +48,18 @@ services:
       # app id or role.
       ACCESS_APP_ID: ${ACCESS_APP_ID:-quiz-web}
       ACCESS_ROLE: ${ACCESS_ROLE:-student}
+      # Requests whose Host is this get the admin app; every other host gets
+      # the learner app. /api and /health are the same on both.
+      ADMIN_HOST: ${ADMIN_HOST:-quiz-admin.icovn.me}
+      # Token fitness (spec 2026-12-01). AUTH_ISSUER must equal the `iss` the
+      # issuer stamps on tokens exactly. TOKEN_CHECKS=report logs what would be
+      # refused (client id and audience, never the token); enforce refuses.
+      AUTH_ISSUER: ${AUTH_ISSUER:-https://auth.icovn.me}
+      TOKEN_CHECKS: ${TOKEN_CHECKS:-enforce}
+      STUDENT_CLIENT_IDS: ${STUDENT_CLIENT_IDS:-quiz-web}
+      ADMIN_CLIENT_IDS: ${ADMIN_CLIENT_IDS:-quiz-admin-web,quiz-admin-mcp}
+      TOKEN_AUDIENCES: ${TOKEN_AUDIENCES:-}
+      ADMIN_ROLE: ${ADMIN_ROLE:-admin}
       # Required by config.ts (`required(env, ...)`), so its absence is not a
       # degraded mode -- the process throws on boot. No default: a signing
       # secret with a fallback is the secret the deployment actually ships

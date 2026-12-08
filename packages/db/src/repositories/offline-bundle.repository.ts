@@ -1,5 +1,6 @@
 import type { PgQueryable } from "@liam-workspace/node-postgres"
 import type { RunnerSection } from "@pp/common"
+import { visibleToStudentSql } from "./access.repository.js"
 import {
   loadTestBrief,
   type SectionBriefRow,
@@ -93,6 +94,11 @@ export async function loadOfflineBundle(
     const read = await readOnce(db, input)
 
     if (read !== "republished") {
+      if (read) {
+        // eslint-disable-next-line no-await-in-loop
+        await recordIssue(db, input.studentId, read.testVersionId)
+      }
+
       return read
     }
   }
@@ -101,6 +107,29 @@ export async function loadOfflineBundle(
 }
 
 const MAX_READS = 3
+
+/**
+ * Remember that this learner was handed this version. Written only while the
+ * quiz is visible to them and not archived: a bundle served to a learner who
+ * is mid-attempt on a hidden quiz is not an issue record, so it cannot be
+ * used to start a new attempt later. Offline sync reads it back.
+ */
+async function recordIssue(
+  db: PgQueryable,
+  studentId: string,
+  testVersionId: string,
+): Promise<void> {
+  await db.query(
+    `INSERT INTO offline_bundle_issue (student_id, test_version_id)
+     SELECT $1::uuid, tv.id
+       FROM test_version tv
+       JOIN test t ON t.id = tv.test_id
+      WHERE tv.id = $2 AND t.archived_at IS NULL
+        AND ${visibleToStudentSql("t", "$1")}
+     ON CONFLICT (student_id, test_version_id) DO UPDATE SET issued_at = now()`,
+    [studentId, testVersionId],
+  )
+}
 
 async function readOnce(
   db: PgQueryable,

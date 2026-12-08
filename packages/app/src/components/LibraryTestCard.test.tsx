@@ -62,6 +62,31 @@ describe("LibraryTestCard", () => {
     )
   })
 
+  it.each([
+    ["geometry", "Geometry 4", true],
+    ["math", "Math 4", false],
+  ] as const)(
+    "labels a single %s section and picks its icon",
+    (type, label, shapes) => {
+      renderWithRouter(
+        <LibraryTestCard
+          {...props}
+          test={{ ...fresh, sections: [{ type, questionCount: 4 }] }}
+        />,
+      )
+
+      const card = screen.getByRole("article", { name: "Practice Test 3" })
+      const icon = card.querySelector(".m-ticon svg")
+
+      expect(card).toHaveTextContent(label)
+      expect(icon?.querySelector("circle") !== null).toBe(shapes)
+      expect(card.querySelector(".m-ticon")).toHaveAttribute(
+        "data-kind",
+        "math",
+      )
+    },
+  )
+
   it("starts a fresh test through onStart, as a button", async () => {
     const user = userEvent.setup()
 
@@ -123,5 +148,32 @@ describe("LibraryTestCard", () => {
     )
 
     expect(screen.getByText("extras slot")).toBeInTheDocument()
+  })
+
+  it("shows 'Due' for a coming date and 'Was due' once the date has passed, not after an attempt", () => {
+    const due = { ...fresh, assigned: true, dueDate: "2026-12-03" }
+    const view = renderWithRouter(
+      <LibraryTestCard {...props} test={due} today="2026-12-02" />,
+    )
+
+    expect(screen.getByText(/^Due /)).toBeInTheDocument()
+    view.unmount()
+    renderWithRouter(
+      <LibraryTestCard
+        {...props}
+        test={{ ...due, dueDate: "2026-11-30" }}
+        today="2026-12-02"
+      />,
+    )
+    expect(screen.getByText(/^Was due /)).toBeInTheDocument()
+    cleanup()
+    renderWithRouter(
+      <LibraryTestCard
+        {...props}
+        test={{ ...finished, dueDate: "2026-11-30" }}
+        today="2026-12-02"
+      />,
+    )
+    expect(screen.queryByText(/due /i)).toBeNull()
   })
 })

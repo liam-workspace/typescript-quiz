@@ -6,6 +6,7 @@ import request from "supertest"
 import type { App } from "supertest/types.js"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { AdminService } from "../src/admin/admin.service.js"
+import { mp3 } from "./helpers/media-bytes.js"
 import { createTestApp, type TestApp } from "./helpers/app.js"
 
 const SUB = "google-oauth2|media-test"
@@ -73,7 +74,7 @@ describe("POST /admin/media", () => {
   it("accepts an mp3 and returns its id", async () => {
     const a = ready()
     const token = await adminToken("accept")
-    const bytes = Buffer.from("fake-mp3-bytes")
+    const bytes = mp3("fake-mp3-bytes")
 
     const res = await request(a.http.getHttpServer() as App)
       .post("/api/admin/media")
@@ -146,7 +147,7 @@ describe("POST /admin/media", () => {
       .post("/api/admin/media")
       .set("Authorization", `Bearer ${token}`)
       .field("kind", "audio")
-      .attach("file", Buffer.from("identical-bytes"), "dup.mp3")
+      .attach("file", mp3("identical-bytes"), "dup.mp3")
       .expect(201)
 
     // Same bytes -> same content address -> the UNIQUE constraint fires.
@@ -154,7 +155,7 @@ describe("POST /admin/media", () => {
       .post("/api/admin/media")
       .set("Authorization", `Bearer ${token}`)
       .field("kind", "audio")
-      .attach("file", Buffer.from("identical-bytes"), "other-name.mp3")
+      .attach("file", mp3("identical-bytes"), "other-name.mp3")
       .expect(409)
 
     // ...and DIFFERENT bytes under the same client name are NOT a duplicate,
@@ -164,7 +165,7 @@ describe("POST /admin/media", () => {
       .post("/api/admin/media")
       .set("Authorization", `Bearer ${token}`)
       .field("kind", "audio")
-      .attach("file", Buffer.from("different-bytes"), "dup.mp3")
+      .attach("file", mp3("different-bytes"), "dup.mp3")
       .expect(201)
   })
 
@@ -238,7 +239,7 @@ describe("POST /admin/media", () => {
       .post("/api/admin/media")
       .set("Authorization", `Bearer ${token}`)
       .field("kind", "audio")
-      .attach("file", Buffer.from("evil-bytes"), traversalAttachment)
+      .attach("file", mp3("evil-bytes"), traversalAttachment)
       .expect(201)
 
     const body = res.body as { id: string; filename: string }
@@ -278,13 +279,17 @@ describe("POST /admin/media", () => {
     // defense holds whether or not anything stripped it earlier. If busboy's
     // default ever changes, this is the test that still fails.
     const service = a.get(AdminService)
-    const result = await service.uploadMedia("audio", {
-      originalname: "../../../escaped.mp3",
-      mimetype: "audio/mpeg",
-      // Distinct from the e2e case above: names no longer decide identity,
-      // content does, so reusing those bytes here is a genuine duplicate.
-      buffer: Buffer.from("evil-bytes-direct"),
-    })
+    const result = await service.uploadMedia(
+      "audio",
+      {
+        originalname: "../../../escaped.mp3",
+        mimetype: "audio/mpeg",
+        // Distinct from the e2e case above: names no longer decide identity,
+        // content does, so reusing those bytes here is a genuine duplicate.
+        buffer: mp3("evil-bytes-direct"),
+      },
+      { subject: "oidc|direct", clientId: "quiz-admin-web" },
+    )
 
     const files = await readdir(mediaRoot)
 

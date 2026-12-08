@@ -7,10 +7,11 @@ import {
   UseFilters,
   UseGuards,
 } from "@nestjs/common"
-import type { ContentBlock, GradeResult } from "@pp/common"
+import type { ContentBlock, Figure, GradeResult } from "@pp/common"
 import type { ReviewItem, ReviewStimulus } from "@pp/db/scoring"
 import { CurrentStudent } from "../auth/current-student.decorator.js"
 import { JwksGuard } from "../auth/jwks.guard.js"
+import { StudentGuard } from "../auth/student.guard.js"
 import { ProblemException } from "./problem.exception.js"
 import { ProblemExceptionFilter } from "./problem.filter.js"
 import {
@@ -61,6 +62,7 @@ interface ReviewItemView {
   sectionType: ReviewItem["sectionType"]
   prompt: string
   promptBlocks?: ContentBlock[]
+  figure?: Figure
   solutionBlocks?: ContentBlock[]
   outcome: "correct" | "incorrect" | "unanswered"
   stimulus?: ReviewStimulus
@@ -80,6 +82,7 @@ function toReviewItemView(item: ReviewItem): ReviewItemView {
     sectionType: item.sectionType,
     prompt: item.prompt,
     ...(item.promptBlocks ? { promptBlocks: item.promptBlocks } : {}),
+    ...(item.figure ? { figure: item.figure } : {}),
     ...(item.solutionBlocks ? { solutionBlocks: item.solutionBlocks } : {}),
     outcome: item.outcome,
     ...(item.stimulus ? { stimulus: { ...item.stimulus } } : {}),
@@ -105,7 +108,7 @@ function toReviewPayloadView(
 }
 
 @Controller("attempts")
-@UseGuards(JwksGuard)
+@UseGuards(JwksGuard, StudentGuard)
 @UseFilters(ProblemExceptionFilter)
 export class ResultsController {
   constructor(private readonly results: ResultsService) {}

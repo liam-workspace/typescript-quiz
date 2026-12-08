@@ -1,25 +1,29 @@
-import { existsSync } from "node:fs"
 import type { ExceptionFilter, INestApplication } from "@nestjs/common"
 import { Test } from "@nestjs/testing"
 import { AllExceptionsFilter } from "@liam-workspace/node-nest-common"
 import { createJwksVerifier } from "@liam-workspace/node-auth-server"
 import { createFixedClock } from "@pp/common"
 import { createRequestPool, loadDbConfig, migrateToLatest } from "@pp/db"
-import express, { type Express } from "express"
+import type { Express } from "express"
 import { inject } from "vitest"
+import { loadServerConfig } from "../../src/config.js"
 import { AppModule } from "../../src/app.module.js"
 import { JWKS_VERIFIER } from "../../src/auth/tokens.js"
 import { CLOCK, REQUEST_POOL } from "../../src/database/tokens.js"
 import { FailedWriteCaptureFilter } from "../../src/durability/failed-write-capture.filter.js"
 import { createRawBodyJsonMiddleware } from "../../src/http/raw-body-json.middleware.js"
 import { SpaFallbackFilter } from "../../src/spa/spa-fallback.filter.js"
-import { spaStaticHeaders } from "../../src/spa/static-headers.js"
+import {
+  createSpaRootResolver,
+  createSpaStatic,
+  resolveSpaRoots,
+} from "../../src/spa/spa-roots.js"
 import { ZodBodyValidationPipe } from "../../src/validation/zod-body-validation.pipe.js"
 import {
   createFaultInjectingPool,
   createQueryInterceptingPool,
 } from "./fault-injecting-pool.js"
-import { createTokenFactory } from "./token.js"
+import { createTokenFactory, TEST_ISSUER, type MintOptions } from "./token.js"
 
 const JWKS_URL = "https://auth.test/.well-known/jwks.json"
 
@@ -33,12 +37,7 @@ const JWKS_URL = "https://auth.test/.well-known/jwks.json"
 export interface TestApp {
   readonly http: INestApplication
   get: INestApplication["get"]
-  mint(claims: {
-    sub: string
-    email: string
-    isAdmin?: boolean
-    rolesByApp?: Record<string, string[]>
-  }): Promise<string>
+  mint(claims: MintOptions): Promise<string>
   close(): Promise<void>
 }
 
@@ -52,6 +51,7 @@ export async function createTestApp(
     // query this app makes (fixture seeding included).
     poolFault?: { matches: (sql: string) => boolean; error: Error }
     beforePoolQuery?: (sql: string) => Promise<void>
+    tokenChecks?: "report" | "enforce"
   } = {},
 ): Promise<TestApp> {
   process.env.DATABASE_URL = inject("postgresConnectionUri")
@@ -64,6 +64,10 @@ export async function createTestApp(
   // `required(env, "MEDIA_SIGNING_SECRET")` has no default -- every test from
   // here on fails to boot without this set before AppModule compiles.
   process.env.MEDIA_SIGNING_SECRET = "test-media-signing-secret"
+  // Read by AuthModule's AUTH_POLICY factory at compile time, so each app
+  // built here gets its own mode. Tokens from token.ts carry this issuer.
+  process.env.AUTH_ISSUER = TEST_ISSUER
+  process.env.TOKEN_CHECKS = options.tokenChecks ?? "enforce"
 
   await migrateToLatest(process.env.DATABASE_URL)
 
@@ -115,18 +119,12 @@ export async function createTestApp(
   // only when packages/app has actually been built alongside this checkout)
   // -- without mirroring main.ts's static-asset mount here too, that test
   // could never pass even under the right conditions, only skip.
-  const spaRoot = process.env.SPA_ROOT
+  const roots = resolveSpaRoots(loadServerConfig())
 
-  if (spaRoot && existsSync(spaRoot)) {
+  if (roots) {
     const server = http.getHttpAdapter().getInstance() as Express
-    server.use(
-      express.static(spaRoot, {
-        index: false,
-        setHeaders: (res, filePath) => {
-          spaStaticHeaders(res, filePath, spaRoot)
-        },
-      }),
-    )
+
+    server.use(createSpaStatic(roots))
   }
 
   // Mirror main.ts. Without this the suite would assert paths production
@@ -144,8 +142,8 @@ export async function createTestApp(
   // SpaFallbackFilter (non-overlapping @Catch() lists) after it.
   const filters: ExceptionFilter[] = [new AllExceptionsFilter()]
 
-  if (spaRoot && existsSync(spaRoot)) {
-    filters.push(new SpaFallbackFilter(spaRoot))
+  if (roots) {
+    filters.push(new SpaFallbackFilter(createSpaRootResolver(roots)))
   }
 
   filters.push(

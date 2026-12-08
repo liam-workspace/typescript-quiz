@@ -31,6 +31,7 @@ import {
   publishDraftVersion,
   recordMediaAsset,
 } from "@pp/db/admin"
+// Operator script: no admin actor, therefore no audit row -- deliberate
 import { createJobPool, loadDbConfig, migrateToLatest } from "@pp/db"
 import type pg from "pg"
 

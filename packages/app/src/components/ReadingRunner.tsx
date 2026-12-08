@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next"
 import type { RunnerQuestion, StimulusWire } from "../lib/api-types.js"
 import { ChoiceList } from "./ChoiceList.js"
+import { FigureView } from "./FigureView.js"
 import { Icon } from "./Icon.js"
 import { MathContent } from "./MathContent.js"
 import { QuestionMedia } from "./QuestionMedia.js"
@@ -44,7 +45,12 @@ export interface ReadingRunnerProps {
   readonly saveFailed: boolean
   // Names the section in the "<section> · Question N of M" line (math
   // shares this component with reading).
-  readonly sectionType: "reading" | "math"
+  readonly sectionType:
+    | "reading"
+    | "math"
+    | "geometry"
+    | "vocabulary"
+    | "grammar"
   readonly positionInSection: number
   readonly sectionQuestionCount: number
   readonly expired: ReadingExpiredState | null
@@ -136,6 +142,7 @@ export function ReadingRunner({
           question.prompt
         )}
       </h1>
+      {question.figure ? <FigureView figure={question.figure} /> : null}
       <ChoiceList
         choices={question.choices}
         questionType={question.type}

@@ -52,6 +52,7 @@ CREATE TABLE student (
     display_name   text        NOT NULL,
     picture_url    text,
     level          student_level,                   -- null until a parent sets it
+    disabled_at    timestamptz,                     -- null = active; set by an admin's "pause access"
     created_at     timestamptz NOT NULL DEFAULT now(),
     updated_at     timestamptz NOT NULL DEFAULT now(),
 
@@ -93,9 +94,11 @@ CREATE TABLE test (
     -- rules a plain FK cannot: the version must be PUBLISHED and must
     -- belong to THIS test.
     current_version_id  uuid,
+    visibility          text        NOT NULL DEFAULT 'everyone',
     created_at          timestamptz NOT NULL DEFAULT now(),
     updated_at          timestamptz NOT NULL DEFAULT now(),
 
+    CONSTRAINT test_visibility_known CHECK (visibility IN ('everyone', 'assigned')),
     CONSTRAINT test_slug_not_blank CHECK (length(btrim(slug)) > 0)
 );
 
@@ -951,7 +954,8 @@ LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
     SELECT encode(sha256(convert_to(jsonb_build_array(spec->'family', expression)::text, 'UTF8')), 'hex')
       FROM math_candidate_expression(spec->'expression') expression
      WHERE expression IS NOT NULL AND spec->>'family' IN
-           ('fraction_addition', 'percentage_of_quantity', 'ratio', 'linear_equation');
+           ('fraction_addition', 'percentage_of_quantity', 'ratio', 'linear_equation',
+            'rectangle_area', 'triangle_third_angle');
 $$;
 
 CREATE TABLE ai_generation_candidate (
@@ -1080,3 +1084,158 @@ LANGUAGE sql STABLE STRICT PARALLEL SAFE AS $$
                                  ORDER BY c.ordinal) FROM choice c WHERE c.question_id = q.id),
                solution)::text, 'UTF8'));
 $$;
+
+-- Migration 1018 (quiz authoring), mirrored from packages/db/migrations
+
+ALTER TYPE section_type ADD VALUE IF NOT EXISTS 'geometry';
+
+ALTER TABLE question ADD COLUMN figure jsonb;
+ALTER TABLE question ADD CONSTRAINT question_figure_shape CHECK (
+    figure IS NULL OR (
+        jsonb_typeof(figure) = 'object'
+        AND figure->>'kind' IN ('rect', 'triangle', 'circle', 'angle')
+        AND length(figure::text) <= 500
+    )
+);
+
+ALTER TABLE test_version
+    ADD COLUMN revision integer NOT NULL DEFAULT 1,
+    ADD CONSTRAINT test_version_revision_positive CHECK (revision > 0);
+
+-- A new draft has no sections yet, so its duration (the sum of its sections) is 0.
+-- A published version still needs a real duration.
+ALTER TABLE test_version DROP CONSTRAINT test_version_duration_positive;
+ALTER TABLE test_version ADD CONSTRAINT test_version_duration_positive CHECK (
+    duration_seconds > 0 OR (duration_seconds = 0 AND published_at IS NULL)
+);
+
+ALTER TABLE test ADD COLUMN archived_at timestamptz;
+
+-- What the uploader called the file. Never used as a path (the stored name is
+-- the content hash); shown in the media library.
+ALTER TABLE media_asset
+    ADD COLUMN original_name text,
+    ADD CONSTRAINT media_original_name_length CHECK (
+        original_name IS NULL OR length(original_name) BETWEEN 1 AND 200
+    );
+
+CREATE TABLE media_upload_ticket (
+    id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    token_hash        text        NOT NULL UNIQUE,
+    kind              media_kind  NOT NULL,
+    mime_type         text        NOT NULL,
+    created_by        text        NOT NULL,
+    created_client_id text,
+    created_at        timestamptz NOT NULL DEFAULT now(),
+    expires_at        timestamptz NOT NULL,
+    used_at           timestamptz,
+    media_asset_id    uuid REFERENCES media_asset (id) ON DELETE RESTRICT,
+
+    CONSTRAINT ticket_used_has_asset CHECK ((used_at IS NULL) = (media_asset_id IS NULL)),
+    CONSTRAINT ticket_mime_known CHECK (
+        mime_type IN ('audio/mpeg', 'audio/wav', 'image/png', 'image/jpeg', 'image/webp')
+    ),
+    CONSTRAINT ticket_creator_not_blank CHECK (length(btrim(created_by)) > 0)
+);
+
+CREATE OR REPLACE VIEW publication_violation AS
+    SELECT q.test_version_id, q.id AS question_id, NULL::uuid AS section_id,
+           'too_few_choices' AS rule,
+           'Question ' || q.ordinal || ' has ' || count(c.id) || ' choice(s); at least 2 are required' AS detail,
+           NULL::uuid AS group_id
+      FROM question q LEFT JOIN choice c ON c.question_id = q.id
+     GROUP BY q.test_version_id, q.id, q.ordinal
+    HAVING count(c.id) < 2
+
+    UNION ALL
+    SELECT q.test_version_id, q.id, NULL::uuid,
+           'wrong_correct_count',
+           'Question ' || q.ordinal || ' is ' || q.type || ' but has '
+           || count(c.id) FILTER (WHERE c.is_correct) || ' correct choice(s)',
+           NULL::uuid
+      FROM question q LEFT JOIN choice c ON c.question_id = q.id
+     GROUP BY q.test_version_id, q.id, q.ordinal, q.type
+    HAVING (q.type = 'single_choice' AND count(c.id) FILTER (WHERE c.is_correct) <> 1)
+        OR (q.type = 'multi_choice'  AND count(c.id) FILTER (WHERE c.is_correct) < 1)
+
+    UNION ALL
+    SELECT s.test_version_id, NULL::uuid, ts.id,
+           'playback_loosened',
+           'A stimulus in section ' || ts.title || ' allows more than the section default',
+           NULL::uuid
+      FROM stimulus s
+      JOIN question_group g ON g.stimulus_id = s.id
+      JOIN test_section ts  ON ts.id = g.test_section_id
+     WHERE (s.max_plays   IS NOT NULL AND ts.default_max_plays IS NOT NULL AND s.max_plays > ts.default_max_plays)
+        OR (s.allow_pause IS TRUE AND ts.default_allow_pause IS FALSE)
+        OR (s.allow_seek  IS TRUE AND ts.default_allow_seek  IS FALSE)
+
+    UNION ALL
+    SELECT tv.id, NULL::uuid, NULL::uuid,
+           'duration_mismatch',
+           'Sections total ' || COALESCE(sum(ts.duration_seconds), 0)
+           || 's but the test declares ' || tv.duration_seconds || 's',
+           NULL::uuid
+      FROM test_version tv LEFT JOIN test_section ts ON ts.test_version_id = tv.id
+     GROUP BY tv.id, tv.duration_seconds
+    HAVING COALESCE(sum(ts.duration_seconds), 0) <> tv.duration_seconds
+
+    UNION ALL
+    SELECT s.test_version_id, NULL::uuid, ts.id,
+           'capped_image_unviewable',
+           'A capped image stimulus in section ' || ts.title || ' cannot be presented by the runner',
+           NULL::uuid
+      FROM stimulus s
+      JOIN question_group g   ON g.stimulus_id = s.id
+      JOIN test_section ts    ON ts.id = g.test_section_id
+      LEFT JOIN media_asset ma ON ma.id = s.media_asset_id
+     WHERE COALESCE(s.max_plays, ts.default_max_plays) IS NOT NULL
+       AND (s.type = 'image' OR (s.type = 'mixed' AND ma.kind = 'image'))
+
+    UNION ALL
+    SELECT tv.id, NULL::uuid, NULL::uuid, 'no_sections', 'The quiz has no sections', NULL::uuid
+      FROM test_version tv
+     WHERE NOT EXISTS (SELECT 1 FROM test_section ts WHERE ts.test_version_id = tv.id)
+
+    UNION ALL
+    SELECT ts.test_version_id, NULL::uuid, ts.id,
+           'empty_section', 'Section ' || ts.title || ' has no question groups', NULL::uuid
+      FROM test_section ts
+     WHERE NOT EXISTS (SELECT 1 FROM question_group g WHERE g.test_section_id = ts.id)
+
+    UNION ALL
+    SELECT g.test_version_id, NULL::uuid, g.test_section_id,
+           'empty_group', 'A question group in section ' || ts.title || ' has no questions', g.id
+      FROM question_group g JOIN test_section ts ON ts.id = g.test_section_id
+     WHERE NOT EXISTS (SELECT 1 FROM question q WHERE q.question_group_id = g.id);
+  
+
+-- =====================================================================
+-- Assignment. Read by the library, the brief, attempt start and the offline
+-- bundle when test.visibility = 'assigned'; never when resuming an attempt. Offline
+-- sync may adopt a new attempt only for a visible quiz or an issued bundle. due_date is a calendar day, shown and never enforced.
+-- assigned_by is the admin subject (a claim, not a foreign key).
+-- =====================================================================
+
+CREATE TABLE test_assignment (
+    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    test_id      uuid        NOT NULL REFERENCES test (id) ON DELETE CASCADE,
+    student_id   uuid        NOT NULL REFERENCES student (id) ON DELETE CASCADE,
+    due_date     date,
+    assigned_by  text        NOT NULL,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    updated_at   timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT test_assignment_unique UNIQUE (test_id, student_id),
+    CONSTRAINT test_assignment_assigned_by_not_blank CHECK (length(btrim(assigned_by)) > 0)
+);
+CREATE INDEX test_assignment_student_idx ON test_assignment (student_id);
+
+-- An offline bundle handed to a learner for one test version. Written only
+-- after the visibility check passes; lets that learner's offline attempt be
+-- adopted on sync even if the quiz is hidden from them in the meantime.
+CREATE TABLE offline_bundle_issue (
+    student_id       uuid        NOT NULL REFERENCES student (id) ON DELETE CASCADE,
+    test_version_id  uuid        NOT NULL REFERENCES test_version (id) ON DELETE CASCADE,
+    issued_at        timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (student_id, test_version_id)
+);

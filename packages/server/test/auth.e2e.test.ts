@@ -16,8 +16,14 @@ import { AdminGuard } from "../src/auth/admin.guard.js"
 import { AuthModule } from "../src/auth/auth.module.js"
 import { CurrentStudent } from "../src/auth/current-student.decorator.js"
 import { JwksGuard } from "../src/auth/jwks.guard.js"
+import { StudentGuard } from "../src/auth/student.guard.js"
 import { JWKS_VERIFIER } from "../src/auth/tokens.js"
-import { createTokenFactory, type TokenFactory } from "./helpers/token.js"
+import { REQUEST_POOL } from "../src/database/tokens.js"
+import {
+  createTokenFactory,
+  TEST_ISSUER,
+  type TokenFactory,
+} from "./helpers/token.js"
 
 @Controller("auth-probe")
 @UseGuards(JwksGuard)
@@ -37,19 +43,51 @@ class AdminProbeController {
   }
 }
 
+@Controller("student-probe")
+@UseGuards(JwksGuard, StudentGuard)
+class StudentProbeController {
+  @Get()
+  get() {
+    return { ok: true }
+  }
+}
+
+/** A guard used WITHOUT JwksGuard in front of it: must fail closed. */
+@Controller("headless-probe")
+@UseGuards(StudentGuard)
+class HeadlessProbeController {
+  @Get()
+  get() {
+    return { ok: true }
+  }
+}
+
 describe("authentication guards", () => {
   let app: INestApplication | undefined = undefined
   let tokens: TokenFactory | undefined = undefined
   let foreignTokens: TokenFactory | undefined = undefined
 
   beforeAll(async () => {
+    process.env.AUTH_ISSUER = TEST_ISSUER
+    process.env.TOKEN_CHECKS = "enforce"
     tokens = await createTokenFactory()
     foreignTokens = await createTokenFactory()
 
     const moduleRef = await Test.createTestingModule({
       imports: [AuthModule],
-      controllers: [AuthProbeController, AdminProbeController],
-      providers: [JwksGuard, AdminGuard],
+      controllers: [
+        AuthProbeController,
+        AdminProbeController,
+        StudentProbeController,
+        HeadlessProbeController,
+      ],
+      providers: [
+        JwksGuard,
+        AdminGuard,
+        StudentGuard,
+        // A pool in which nobody is paused.
+        { provide: REQUEST_POOL, useValue: { query: () => Promise.resolve({ rows: [] }) } },
+      ],
     })
       .overrideProvider(JWKS_VERIFIER)
       .useValue(
@@ -146,5 +184,71 @@ describe("authentication guards", () => {
       .get("/api/admin-probe")
       .set("Authorization", `Bearer ${token}`)
       .expect(200)
+  })
+
+  function status(path: string, token?: string): Promise<number> {
+    const call = request(app!.getHttpServer() as App).get(path)
+
+    return (token ? call.set("Authorization", `Bearer ${token}`) : call).then(
+      (res) => res.status,
+    )
+  }
+
+  it("StudentGuard admits a quiz-web student token", async () => {
+    const token = await tokens!.mint({ sub: "s1", email: "s@example.com" })
+    expect(await status("/api/student-probe", token)).toBe(200)
+  })
+
+  it("StudentGuard refuses a token without the student role on EVERY request", async () => {
+    const token = await tokens!.mint({
+      sub: "s1",
+      email: "s@example.com",
+      rolesByApp: {},
+    })
+    expect(await status("/api/student-probe", token)).toBe(403)
+  })
+
+  it("StudentGuard refuses an MCP-client token (wrong client) with 403", async () => {
+    const token = await tokens!.mint({
+      sub: "s1",
+      email: "s@example.com",
+      clientId: "quiz-admin-mcp",
+    })
+    expect(await status("/api/student-probe", token)).toBe(403)
+  })
+
+  it("JwksGuard refuses a service-account token, even though its signature is valid", async () => {
+    const token = await tokens!.mint({
+      sub: "svc",
+      email: "svc@example.com",
+      serviceAccount: true,
+      expiresAt: null,
+    })
+    expect(await status("/api/auth-probe", token)).toBe(403)
+  })
+
+  it("a role guard with no JwksGuard before it fails closed with 401", async () => {
+    const token = await tokens!.mint({ sub: "s1", email: "s@example.com" })
+    expect(await status("/api/headless-probe", token)).toBe(401)
+  })
+
+  it("AdminGuard refuses a quiz-web client even when the admin claim is present", async () => {
+    const token = await tokens!.mint({
+      sub: "a1",
+      email: "a@example.com",
+      isAdmin: true,
+      clientId: "quiz-web",
+    })
+    expect(await status("/api/admin-probe", token)).toBe(403)
+  })
+
+  it("AdminGuard admits the admin role under rolesByApp[quiz-web] from an admin client", async () => {
+    const token = await tokens!.mint({
+      sub: "a1",
+      email: "a@example.com",
+      rolesByApp: { "quiz-web": ["admin"] },
+      clientId: "quiz-admin-mcp",
+    })
+    expect(await status("/api/admin-probe", token)).toBe(200)
   })
 })

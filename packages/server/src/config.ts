@@ -4,6 +4,7 @@ import {
   parseIntegerEnv,
   type Environment,
 } from "@liam-workspace/node-config"
+import { loadAuthPolicy, type AuthPolicy } from "./auth/auth-policy.js"
 import {
   isValidHostSuffix,
   normaliseHostSuffixes,
@@ -23,14 +24,27 @@ export interface ServerConfig {
   mediaMaxBytes: number
   accessAppId: string
   accessRole: string
+  auth: AuthPolicy
   mediaSigningSecret: string
   requestBodyMaxBytes: number
   spaRoot: string | null
+  /** The built admin bundle, served only when the request is for `adminHost`. */
+  adminSpaRoot: string | null
+  /** Hostname the admin app answers on. */
+  adminHost: string
+  /** Public origin of the learner site, without a trailing slash. */
+  publicBaseUrl: string
   push: PushConfig | null
   /** Extra push-service host suffixes, on top of the built-in vendors. */
   pushEndpointHosts: readonly string[]
   /** Whether the reminder scheduler's 60 s timer runs (it also needs VAPID). */
   reminderSchedulerEnabled: boolean
+}
+
+function nonEmpty(value: string | undefined, fallback: string): string {
+  const trimmed = value?.trim() ?? ""
+
+  return trimmed === "" ? fallback : trimmed
 }
 
 function required(env: Environment, key: string): string {
@@ -92,19 +106,17 @@ function loadPushEndpointHosts(env: Environment): string[] {
 export function loadServerConfig(
   env: Environment = nodeEnvironment(),
 ): ServerConfig {
+  const auth = loadAuthPolicy(env)
+
   return {
     port: parseIntegerEnv(env, "PORT", 3000),
     databaseUrl: required(env, "DATABASE_URL"),
     jwksUrl: required(env, "JWKS_URL"),
     mediaRoot: env.MEDIA_ROOT ?? "/media",
     mediaMaxBytes: parseIntegerEnv(env, "MEDIA_MAX_BYTES", 20 * 1024 * 1024),
-    // Non-secret: which client_id's grant in the issuer's `rolesByApp`
-    // claim controls sign-in. Defaults to this app's own client id at
-    // auth.icovn.me.
-    accessAppId: env.ACCESS_APP_ID ?? "quiz-web",
-    // Non-secret: the role a user must hold under `accessAppId` to sign in.
-    // Defaults to the role already granted there today.
-    accessRole: env.ACCESS_ROLE ?? "student",
+    accessAppId: auth.accessAppId,
+    accessRole: auth.studentRole,
+    auth,
     // No default: a default signing secret is the secret every deployment
     // would actually ship with, which makes signed URLs forgeable by anyone
     // who has read the source.
@@ -121,6 +133,9 @@ export function loadServerConfig(
     // start`) there is no built SPA sitting alongside the server, so this
     // must not default to a path that doesn't exist.
     spaRoot: env.SPA_ROOT ?? null,
+    adminSpaRoot: env.ADMIN_SPA_ROOT ?? null,
+    adminHost: nonEmpty(env.ADMIN_HOST, "quiz-admin.icovn.me"),
+    publicBaseUrl: nonEmpty(env.PUBLIC_BASE_URL, "https://quiz.icovn.me").replace(/\/+$/u, ""),
     push: loadPushConfig(env),
     // Default empty. Only for a push vendor the built-in list lacks.
     pushEndpointHosts: loadPushEndpointHosts(env),

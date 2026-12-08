@@ -1,5 +1,9 @@
 import { createHash, randomUUID } from "node:crypto"
-import { withTransaction, type PgPool } from "@liam-workspace/node-postgres"
+import {
+  withTransaction,
+  type PgPool,
+  type PgQueryable,
+} from "@liam-workspace/node-postgres"
 import {
   Inject,
   Injectable,
@@ -9,6 +13,7 @@ import {
 } from "@nestjs/common"
 import {
   adminPaginationSchema,
+  isGeometryFamily,
   verifyMathProblem,
   type ContentBlock,
   type MathAnswer,
@@ -18,10 +23,15 @@ import {
   claimQueuedGenerationRequest,
   completeGenerationRequest,
   createGenerationRequest,
+  createReplacementGenerationRequest,
+  insertAdminAudit,
+  isMathProblemTaken,
+  listCandidatePage,
   listCandidates,
   listGenerationRequests,
   loadCandidateDetail,
   renewGenerationClaim,
+  type AuditActor,
   type CandidateDetail,
   type GenerationCandidateInput,
   type GenerationClaim,
@@ -29,6 +39,14 @@ import {
 import { z } from "zod"
 import { ProblemException } from "../attempts/problem.exception.js"
 import { REQUEST_POOL, JOB_POOL } from "../database/tokens.js"
+import {
+  geometryCandidate,
+  geometryWording,
+  isGeometryTemplate,
+  makeGeometryProblem,
+  type GeometryProblem,
+} from "./geometry-templates.js"
+import { candidateChecks } from "./candidate-checks.js"
 
 const briefSchema = z.strictObject({
   level: z.enum(["primary-step-1", "primary-step-2"]),
@@ -40,11 +58,30 @@ const briefSchema = z.strictObject({
   difficulty: z.literal("introductory"),
   solutionPolicy: z.enum(["after_test", "hidden"]),
 })
+const TEMPLATE_CODES = [
+  "fraction-addition-v1",
+  "percentage-of-quantity-v1",
+  "rectangle-area-v1",
+  "triangle-third-angle-v1",
+] as const
 const batchSchema = z.strictObject({
-  templateCode: z.enum(["fraction-addition-v1", "percentage-of-quantity-v1"]),
+  templateCode: z.enum(TEMPLATE_CODES),
   count: z.number().int().min(1).max(20),
   curriculumBrief: briefSchema,
+  // Set only by "Ask again"; clients may not send it.
+  replacesCandidateId: z.uuid().optional(),
 })
+const requestSchema = batchSchema.omit({ replacesCandidateId: true })
+const TEMPLATE_FAMILY: Record<
+  (typeof TEMPLATE_CODES)[number],
+  MathProblemSpec["family"]
+> = {
+  "fraction-addition-v1": "fraction_addition",
+  "percentage-of-quantity-v1": "percentage_of_quantity",
+  "rectangle-area-v1": "rectangle_area",
+  "triangle-third-angle-v1": "triangle_third_angle",
+}
+const REPLACEMENT_SEARCH_LIMIT = 200
 const pageSchema = z.strictObject({
   limit: z
     .string()
@@ -54,13 +91,35 @@ const pageSchema = z.strictObject({
     .default(25),
   cursor: z.uuid().nullable().default(null),
 })
+const candidateStatuses = [
+  "draft",
+  "in_review",
+  "approved",
+  "rejected",
+  "regeneration_requested",
+] as const
+const candidatePageSchema = z.strictObject({
+  limit: pageSchema.shape.limit,
+  cursor: pageSchema.shape.cursor,
+  status: z.enum(candidateStatuses).optional(),
+  requestId: z.uuid().optional(),
+  unimported: z.enum(["true", "false"]).optional(),
+})
 const detailQuerySchema = z.strictObject({
   includeAudit: z.enum(["true", "false"]).optional(),
 })
+const reasonSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(2000)
+  .refine(databaseText)
+  .optional()
 const reviewSchema = z.strictObject({
-  decision: z.enum(["approved", "rejected"]),
-  reason: z.string().trim().min(1).max(2000).refine(databaseText).optional(),
+  decision: z.enum(["approved", "rejected", "regeneration_requested"]),
+  reason: reasonSchema,
 })
+type ReviewDecision = "approved" | "rejected" | "regeneration_requested"
 const wording = z
   .string()
   .trim()
@@ -73,7 +132,13 @@ const enrichmentSchema = z.strictObject({
   explanation: wording,
 })
 type Brief = z.infer<typeof briefSchema>
-type TemplateCode = z.infer<typeof batchSchema>["templateCode"]
+type Batch = z.infer<typeof batchSchema>
+type TemplateCode = Batch["templateCode"]
+type ArithmeticTemplateCode = Exclude<
+  TemplateCode,
+  "rectangle-area-v1" | "triangle-third-angle-v1"
+>
+type Problem = ReturnType<typeof makeProblem> | GeometryProblem
 
 export interface MathEnrichmentProvider {
   readonly provider: string
@@ -93,6 +158,10 @@ export const templateWordingProvider: MathEnrichmentProvider = {
   provider: "local",
   model: "template-v1",
   enrich(_brief, spec) {
+    if (isGeometryFamily(spec.family)) {
+      return Promise.resolve(geometryWording(spec))
+    }
+
     return Promise.resolve(
       spec.family === "fraction_addition"
         ? {
@@ -134,6 +203,11 @@ function missing(): ProblemException {
   })
 }
 
+const withChecks = (candidate: CandidateDetail) => ({
+  ...candidate,
+  checks: candidateChecks(candidate),
+})
+
 function answer(numerator: number, denominator: number): MathAnswer {
   return {
     kind: denominator === 1 ? "integer" : "rational",
@@ -147,7 +221,7 @@ function displayAnswer(value: MathAnswer) {
     : `\\frac{${value.numerator}}{${value.denominator}}`
 }
 
-function makeProblem(code: TemplateCode, seed: string, index: number) {
+function makeProblem(code: ArithmeticTemplateCode, seed: string, index: number) {
   const offset = createHash("sha256").update(seed).digest().readUInt16BE(0)
   const n = (offset + index) % 24
   const fraction = code === "fraction-addition-v1"
@@ -208,11 +282,11 @@ function makeProblem(code: TemplateCode, seed: string, index: number) {
 async function enrichCandidate(
   adapter: MathEnrichmentProvider,
   brief: Brief,
-  problem: ReturnType<typeof makeProblem>,
+  problem: Problem,
   leaseSignal: AbortSignal,
   idempotencyKey: string,
 ): Promise<GenerationCandidateInput> {
-  const { spec, exprTex, choices } = problem
+  const { spec } = problem
   leaseSignal.throwIfAborted()
   const signal = AbortSignal.any([leaseSignal, AbortSignal.timeout(10_000)])
   const cancelled = Promise.withResolvers<never>()
@@ -251,6 +325,11 @@ async function enrichCandidate(
     }
   }
 
+  if ("solutionTex" in problem) {
+    return geometryCandidate(problem, parsed.data, rawResponse)
+  }
+
+  const { exprTex, choices } = problem
   const mathBlock = (tex: string): ContentBlock => ({
     kind: "math",
     tex,
@@ -355,6 +434,34 @@ export class MathGenerationService implements OnModuleInit, OnModuleDestroy {
     lease.signal.throwIfAborted()
     await completeGenerationRequest(this.jobs, claim, outcomes)
   }
+  private async problemFor(
+    batch: Batch,
+    seed: string,
+    index: number,
+  ): Promise<Problem> {
+    const build = (position: number): Problem =>
+      isGeometryTemplate(batch.templateCode)
+        ? makeGeometryProblem(batch.templateCode, seed, position)
+        : makeProblem(batch.templateCode, seed, position)
+
+    if (!batch.replacesCandidateId) {
+      return build(index)
+    }
+
+    // A replacement must be a different problem from every one already held.
+    // Probes run one at a time, each a single pooled query (the job pool has 2 connections).
+    for (let step = 0; step < REPLACEMENT_SEARCH_LIMIT; step += 1) {
+      const problem = build(index + step)
+
+      // eslint-disable-next-line no-await-in-loop -- Probe candidates in order.
+      if (!(await isMathProblemTaken(this.jobs, problem.spec))) {
+        return problem
+      }
+    }
+
+    // Everything nearby is taken: let the duplicate rule reject it visibly.
+    return build(index)
+  }
   private async generate(request: GenerationClaim, leaseSignal: AbortSignal) {
     const batch = batchSchema.parse(request.parameters)
 
@@ -370,12 +477,14 @@ export class MathGenerationService implements OnModuleInit, OnModuleDestroy {
 
     const outcomes: GenerationCandidateInput[] = []
     for (let index = 0; index < batch.count; index += 1) {
+      // eslint-disable-next-line no-await-in-loop -- Probe the replacement search in batch order.
+      const problem = await this.problemFor(batch, request.seed, index)
       outcomes.push(
         // eslint-disable-next-line no-await-in-loop -- Bound provider concurrency and preserve batch order.
         await enrichCandidate(
           this.adapter,
           batch.curriculumBrief,
-          makeProblem(batch.templateCode, request.seed, index),
+          problem,
           leaseSignal,
           `math-generation:${request.id}:${index}`,
         ),
@@ -384,17 +493,13 @@ export class MathGenerationService implements OnModuleInit, OnModuleDestroy {
 
     return outcomes
   }
-  async createRequest(body: unknown, adminSubject: string) {
-    const batch = parse(batchSchema, body)
+  async createRequest(body: unknown, actor: AuditActor) {
+    const batch = parse(requestSchema, body)
     const request = await withTransaction(this.pool, async (tx) => {
-      const family =
-        batch.templateCode === "fraction-addition-v1"
-          ? "fraction_addition"
-          : "percentage_of_quantity"
       const template = await tx.query<{ id: string }>(
         `INSERT INTO math_problem_template (name,version,family) VALUES ($1,'1',$2)
         ON CONFLICT (name,version) DO UPDATE SET name=EXCLUDED.name RETURNING id`,
-        [batch.templateCode, family],
+        [batch.templateCode, TEMPLATE_FAMILY[batch.templateCode]],
       )
       const job = await createGenerationRequest(tx, {
         templateId: template.rows[0].id,
@@ -404,10 +509,12 @@ export class MathGenerationService implements OnModuleInit, OnModuleDestroy {
         promptTemplateVersion: "1",
         seed: randomUUID(),
       })
-      await tx.query(
-        `INSERT INTO admin_audit_log (admin_subject,action,resource_type,resource_id) VALUES ($1,'math_generation_requested','math_generation_request',$2)`,
-        [adminSubject, job.id],
-      )
+      await insertAdminAudit(tx, actor, {
+        action: "math_generation_requested",
+        resourceType: "math_generation_request",
+        resourceId: job.id,
+        metadata: { templateCode: batch.templateCode, count: batch.count },
+      })
 
       return job
     })
@@ -418,6 +525,96 @@ export class MathGenerationService implements OnModuleInit, OnModuleDestroy {
       status: "queued" as const,
       candidatesUrl: `/api/admin/math/generation-requests/${request.id}/candidates`,
     }
+  }
+  /**
+   * The one review transition: a conditional update from the allowed statuses
+   * inside the caller's transaction, then the decision's audit row. A caller
+   * that lost a race matches nothing and gets 409 (404 if the row is gone).
+   */
+  private async transition(
+    tx: PgQueryable,
+    id: string,
+    from: readonly string[],
+    to: ReviewDecision,
+    actor: AuditActor,
+    reason: string | undefined,
+  ) {
+    const claimed = await tx.query(
+      `UPDATE ai_generation_candidate SET status=$2, reviewer_subject=$3,
+        reviewed_at=now(), updated_at=now(), validator_reports=(
+          CASE WHEN validator_reports IS NULL THEN '{}'::jsonb
+               WHEN jsonb_typeof(validator_reports)='object' THEN validator_reports
+               ELSE jsonb_build_object('previousReports',validator_reports) END
+        ) || jsonb_build_object('reviewReason',$4::text)
+        WHERE id=$1 AND status = ANY($5::text[])`,
+      [id, to, actor.subject, reason ?? null, from],
+    )
+
+    if (!claimed.rowCount) {
+      const exists = await tx.query(
+        "SELECT 1 FROM ai_generation_candidate WHERE id=$1",
+        [id],
+      )
+
+      throw exists.rowCount
+        ? new ProblemException({
+            type: "invalid_candidate_transition",
+            status: 409,
+            title: "This candidate cannot make the requested review transition.",
+          })
+        : missing()
+    }
+
+    await insertAdminAudit(tx, actor, {
+      action: "math_candidate_reviewed",
+      resourceType: "math_candidate",
+      resourceId: id,
+      metadata: { decision: to, ...(reason === undefined ? {} : { reason }) },
+    })
+  }
+  /**
+   * "Ask again": the candidate leaves review and one replacement is queued.
+   * The conditional update is what makes a double click or two admins safe:
+   * the second caller waits on the row, re-reads a status that is no longer
+   * `in_review`, matches nothing and gets 409, so only one replacement exists.
+   */
+  async requestReplacement(
+    id: string,
+    rawReason: unknown,
+    actor: AuditActor,
+  ) {
+    if (!z.uuid().safeParse(id).success) {
+      throw missing()
+    }
+
+    const reason = parse(reasonSchema, rawReason)
+    const request = await withTransaction(this.pool, async (tx) => {
+      await this.transition(
+        tx,
+        id,
+        ["in_review"],
+        "regeneration_requested",
+        actor,
+        reason,
+      )
+      const replacement = await createReplacementGenerationRequest(tx, id)
+
+      if (!replacement) {
+        throw missing()
+      }
+
+      await insertAdminAudit(tx, actor, {
+        action: "math_generation_requested",
+        resourceType: "math_generation_request",
+        resourceId: replacement.id,
+        metadata: { replacesCandidateId: id },
+      })
+
+      return replacement
+    })
+    this.wakeWorker()
+
+    return { requestId: request.id }
   }
   requests(query: unknown) {
     return listGenerationRequests(this.pool, parse(pageSchema, query))
@@ -442,7 +639,7 @@ export class MathGenerationService implements OnModuleInit, OnModuleDestroy {
 
     return listCandidates(this.pool, id)
   }
-  async detail(id: string, query: unknown, adminSubject: string) {
+  async detail(id: string, query: unknown, actor: AuditActor) {
     const { includeAudit } = parse(detailQuerySchema, query)
     const audit = includeAudit === "true"
     const candidate =
@@ -454,25 +651,50 @@ export class MathGenerationService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (audit) {
-      await this.pool.query(
-        `INSERT INTO admin_audit_log (admin_subject,action,resource_type,resource_id) VALUES ($1,'math_candidate_raw_viewed','math_candidate',$2)`,
-        [adminSubject, id],
-      )
+      await insertAdminAudit(this.pool, actor, {
+        action: "math_candidate_raw_viewed",
+        resourceType: "math_candidate",
+        resourceId: id,
+      })
     }
 
-    return candidate
+    return withChecks(candidate)
+  }
+  candidatePage(query: unknown) {
+    const { limit, cursor, status, requestId, unimported } = parse(
+      candidatePageSchema,
+      query,
+    )
+
+    return listCandidatePage(
+      this.pool,
+      { status, requestId, unimported: unimported === "true" },
+      { limit, cursor },
+    )
   }
 
-  review(id: string, body: unknown, reviewerSubject: string) {
+  async review(id: string, body: unknown, actor: AuditActor) {
     const decision = parse(reviewSchema, body)
 
     if (!z.uuid().safeParse(id).success) {
       throw missing()
     }
 
+    if (decision.decision === "regeneration_requested") {
+      // "Ask again" is one transition, owned by requestReplacement.
+      await this.requestReplacement(id, decision.reason, actor)
+      const updated = await loadCandidateDetail(this.pool, id)
+
+      if (!updated) {
+        throw missing()
+      }
+
+      return withChecks(updated)
+    }
+
     // The repository's standalone review commits its own transaction. This HTTP
     // decision must commit together with the immutable audit entry.
-    return withTransaction(this.pool, async (tx) => {
+    const updated = await withTransaction(this.pool, async (tx) => {
       const { rows } = await tx.query<
         Pick<CandidateDetail, "status" | "validation" | "canonicalSpec"> & {
           ownsContent: boolean
@@ -506,28 +728,23 @@ export class MathGenerationService implements OnModuleInit, OnModuleDestroy {
         })
       }
 
-      await tx.query(
-        `UPDATE ai_generation_candidate SET status=$2, reviewer_subject=$3,
-          reviewed_at=now(), updated_at=now(), validator_reports=(
-            CASE WHEN validator_reports IS NULL THEN '{}'::jsonb
-                 WHEN jsonb_typeof(validator_reports)='object' THEN validator_reports
-                 ELSE jsonb_build_object('previousReports',validator_reports) END
-          ) || jsonb_build_object('reviewReason',$4::text)
-          WHERE id=$1`,
-        [id, decision.decision, reviewerSubject, decision.reason ?? null],
+      await this.transition(
+        tx,
+        id,
+        [candidate.status],
+        decision.decision,
+        actor,
+        decision.reason,
       )
-      await tx.query(
-        `INSERT INTO admin_audit_log (admin_subject,action,resource_type,resource_id,metadata)
-          VALUES ($1,'math_candidate_reviewed','math_candidate',$2,$3::jsonb)`,
-        [reviewerSubject, id, JSON.stringify(decision)],
-      )
-      const updated = await loadCandidateDetail(tx, id)
+      const result = await loadCandidateDetail(tx, id)
 
-      if (!updated) {
+      if (!result) {
         throw missing()
       }
 
-      return updated
+      return result
     })
+
+    return withChecks(updated)
   }
 }

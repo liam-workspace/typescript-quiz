@@ -32,6 +32,13 @@ describe("MCP protocol edge", () => {
     expect(protectedResourceMetadata(config)).toEqual({
       resource: "https://mcp.example.test/mcp",
       authorization_servers: ["https://auth.example.test"],
+      scopes_supported: [
+        "openid",
+        "email",
+        "profile",
+        "roles",
+        "offline_access",
+      ],
       bearer_methods_supported: ["header"],
     })
     expect(resourceMetadataUrl(config)).toBe(

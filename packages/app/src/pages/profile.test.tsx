@@ -213,21 +213,6 @@ describe("ProfileScreen", () => {
     )
   })
 
-  it("shows the admin console link only to admins", async () => {
-    const view = renderProfile()
-
-    await screen.findByRole("heading", { level: 1 })
-    expect(
-      screen.queryByRole("link", { name: "Admin console" }),
-    ).not.toBeInTheDocument()
-    view.unmount()
-
-    renderProfile({ student: { ...student, isAdmin: true } })
-    expect(
-      await screen.findByRole("link", { name: "Admin console" }),
-    ).toHaveAttribute("href", "/admin")
-  })
-
   it("asks before signing out, explains saved tests go too, and only then signs out", async () => {
     const user = userEvent.setup()
     const onSignOut = vi.fn()

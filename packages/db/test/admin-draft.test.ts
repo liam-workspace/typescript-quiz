@@ -79,6 +79,16 @@ async function readQuestion(pool: pg.Pool, questionId: string) {
   return rows
 }
 
+type HeadInput = Omit<Parameters<typeof patchDraftQuestion>[1], "patch"> & {
+  patch: Omit<Parameters<typeof patchDraftQuestion>[1]["patch"], "revision"> & { revision?: number }
+}
+
+async function patchHead(pool: pg.Pool, input: HeadInput) {
+  const { rows } = await pool.query<{ revision: number }>(`SELECT revision FROM test_version WHERE id = $1`, [input.versionId])
+
+  return patchDraftQuestion(pool, { ...input, patch: { revision: rows[0]?.revision ?? 1, ...input.patch } })
+}
+
 describe("patchDraftQuestion", () => {
   it("holds the publication lock throughout prompt and choice writes", async () => {
     await withDatabase(async (pool) => {
@@ -116,6 +126,7 @@ describe("patchDraftQuestion", () => {
           {
             ...f,
             patch: {
+              revision: 1,
               prompt: "Locked question?",
               choices: [...f.choices].reverse(),
             },
@@ -165,7 +176,7 @@ describe("patchDraftQuestion", () => {
           { id: f.choices[0].id, label: "First second", isCorrect: false },
         ],
       }
-      expect(await patchDraftQuestion(pool, { ...f, patch })).toEqual({
+      expect(await patchHead(pool, { ...f, patch })).toMatchObject({
         id: f.questionId,
         prompt: "Updated question?",
         choices: patch.choices,
@@ -225,7 +236,7 @@ describe("patchDraftQuestion", () => {
         JSON.stringify(labelBlocks),
         f.choices[0].id,
       ])
-      await patchDraftQuestion(pool, {
+      await patchHead(pool, {
         ...f,
         patch: {
           prompt: "Question 1?",
@@ -262,14 +273,14 @@ describe("patchDraftQuestion", () => {
       ])
       const before = await readQuestion(pool, f.questionId)
       await expect(
-        patchDraftQuestion(pool, {
+        patchHead(pool, {
           ...f,
           patch: { prompt: "Changed?", choices: [...f.choices].reverse() },
         }),
       ).rejects.toThrow("Cannot edit flat text with multiple text blocks")
       expect(await readQuestion(pool, f.questionId)).toEqual(before)
       await expect(
-        patchDraftQuestion(pool, {
+        patchHead(pool, {
           ...f,
           patch: {
             choices: [f.choices[1], { ...f.choices[0], label: "Changed" }],
@@ -284,11 +295,11 @@ describe("patchDraftQuestion", () => {
     await withDatabase(async (pool) => {
       const f = await insertDraft(pool)
       expect(
-        await patchDraftQuestion(pool, {
+        await patchHead(pool, {
           ...f,
           patch: { prompt: "Prompt only?" },
         }),
-      ).toEqual({
+      ).toMatchObject({
         id: f.questionId,
         prompt: "Prompt only?",
         choices: f.choices,
@@ -303,8 +314,8 @@ describe("patchDraftQuestion", () => {
       )
       const choices = [...f.choices].reverse()
       expect(
-        await patchDraftQuestion(pool, { ...f, patch: { choices } }),
-      ).toEqual({
+        await patchHead(pool, { ...f, patch: { choices } }),
+      ).toMatchObject({
         id: f.questionId,
         prompt: "Prompt only?",
         choices,
@@ -323,7 +334,7 @@ describe("patchDraftQuestion", () => {
         `UPDATE choice SET label_blocks = '[{"kind":"math","value":"2"}]' WHERE id = $1`,
         [f.choices[0].id],
       )
-      await patchDraftQuestion(pool, {
+      await patchHead(pool, {
         ...f,
         patch: {
           prompt: "New text?",
@@ -347,7 +358,7 @@ describe("patchDraftQuestion", () => {
       const other = await insertDraft(pool)
       const before = await readQuestion(pool, f.questionId)
       await expect(
-        patchDraftQuestion(pool, {
+        patchHead(pool, {
           ...f,
           versionId: other.versionId,
           patch: { prompt: "Wrong version?" },
@@ -361,14 +372,14 @@ describe("patchDraftQuestion", () => {
     await withDatabase(async (pool) => {
       const f = await insertDraft(pool)
       await expect(
-        patchDraftQuestion(pool, {
+        patchHead(pool, {
           ...f,
           versionId: randomUUID(),
           patch: { prompt: "Unknown version?" },
         }),
       ).rejects.toBeInstanceOf(DraftQuestionNotFoundError)
       await expect(
-        patchDraftQuestion(pool, {
+        patchHead(pool, {
           ...f,
           questionId: randomUUID(),
           patch: { prompt: "Unknown question?" },
@@ -396,7 +407,7 @@ describe("patchDraftQuestion", () => {
       )
       const before = await readQuestion(pool, f.questionId)
       await expect(
-        patchDraftQuestion(pool, {
+        patchHead(pool, {
           ...f,
           patch: {
             prompt: "Published edit?",
@@ -408,7 +419,7 @@ describe("patchDraftQuestion", () => {
     })
   }, 120_000)
 
-  it("rejects foreign, duplicate, and omitted choice IDs atomically", async () => {
+  it("rejects foreign and duplicate choice IDs atomically", async () => {
     await withDatabase(async (pool) => {
       const f = await insertDraft(pool)
       const extra = await pool.query<{ id: string }>(
@@ -427,10 +438,9 @@ describe("patchDraftQuestion", () => {
       for (const choices of [
         [...f.choices, { ...third, id: foreign.rows[0].id }],
         [...f.choices, f.choices[0]],
-        f.choices,
       ]) {
         await expect(
-          patchDraftQuestion(pool, {
+          patchHead(pool, {
             ...f,
             patch: { prompt: "Must roll back?", choices },
           }),
@@ -438,6 +448,22 @@ describe("patchDraftQuestion", () => {
         expect(await readQuestion(pool, f.questionId)).toEqual(before)
       }
       /* eslint-enable no-await-in-loop */
+    })
+  }, 120_000)
+
+  it("deletes a choice that is left out of the list", async () => {
+    await withDatabase(async (pool) => {
+      const f = await insertDraft(pool)
+      const extra = await pool.query<{ id: string }>(
+        `INSERT INTO choice (question_id, ordinal, label, is_correct)
+         VALUES ($1, 3, 'Maybe', false) RETURNING id`,
+        [f.questionId],
+      )
+      const out = await patchHead(pool, { ...f, patch: { choices: f.choices } })
+
+      expect(out.choices.map((c) => c.id)).toEqual(f.choices.map((c) => c.id))
+      expect((await pool.query(`SELECT 1 FROM choice WHERE id = $1`, [extra.rows[0].id])).rowCount).toBe(0)
+      expect((await pool.query(`SELECT 1 FROM choice WHERE question_id = $1`, [f.questionId])).rowCount).toBe(2)
     })
   }, 120_000)
 
@@ -455,7 +481,7 @@ describe("patchDraftQuestion", () => {
           FOR EACH ROW EXECUTE FUNCTION reject_test_choice();
       `)
       await expect(
-        patchDraftQuestion(pool, {
+        patchHead(pool, {
           ...f,
           patch: {
             prompt: "Must roll back?",

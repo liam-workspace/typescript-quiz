@@ -1,3 +1,4 @@
+import { accessHold } from "../access-hold.js"
 import { AnswerQueue } from "../answerQueue.js"
 import i18n from "../../i18n.js"
 import { networkStore } from "../network.js"
@@ -68,6 +69,7 @@ async function build(): Promise<AttemptRuntime> {
     clockNow: () => clock.nowMs(),
     isOnline,
     currentSub: currentSubject,
+    isHeld: () => accessHold.get() !== null,
     onSynced: ({ answersAcked }) => {
       toastStore.show(
         i18n.t("runner:toast.backOnline", { count: answersAcked }),

@@ -19,6 +19,7 @@ import { FileInterceptor } from "@nestjs/platform-express"
 import type {
   AdminAttemptDetail,
   AdminLearnerPage,
+  AdminMediaPage,
   AdminOverview,
   AdminQuestion,
   AdminQuestionPage,
@@ -27,7 +28,10 @@ import type {
   AdminTestDetail,
   AdminTestPage,
   TestDocument,
+  UploadTicketCreated,
+  UploadTicketStatus,
 } from "@pp/common"
+import type { AuditActor } from "@pp/db/admin"
 import { AdminGuard } from "../auth/admin.guard.js"
 import { JwksGuard } from "../auth/jwks.guard.js"
 import { ProblemExceptionFilter } from "../attempts/problem.filter.js"
@@ -38,13 +42,41 @@ import {
   type PublishResult,
   type UploadMediaResult,
 } from "./admin.service.js"
+import { MediaLibraryService } from "./media-library.service.js"
+import { MediaUploadService, type TicketUploadResult } from "./media-upload.service.js"
 import { MulterPayloadTooLargeFilter } from "./multer-payload-too-large.filter.js"
+
+export interface AdminRequest { claims: JwtClaims & { sub: string } }
+
+export function actorOf(request: AdminRequest): AuditActor {
+  return { subject: request.claims.sub, clientId: request.claims.clientId }
+}
+
+export interface AdminMe {
+  subject: string
+  email: string | null
+  clientId: string | null
+}
 
 @Controller("admin")
 @UseGuards(JwksGuard, AdminGuard)
 @UseFilters(ProblemExceptionFilter)
 export class AdminController {
   constructor(private readonly admin: AdminService) {}
+
+  /**
+   * The MCP gateway probes this on `initialize` and `tools/list` (401 starts
+   * the OAuth challenge, 403 means "not a quiz admin"); the admin app uses it
+   * as its sign-in gate. Reaching the handler already proves the token is for
+   * an admin client and holds the quiz admin role.
+   */
+  @Get("me")
+  @Header("Cache-Control", "no-store")
+  me(@Req() request: { claims: JwtClaims & { sub: string } }): AdminMe {
+    const { sub, email, clientId } = request.claims
+
+    return { subject: sub, email, clientId }
+  }
 
   @Get("overview")
   overview(): Promise<AdminOverview> {
@@ -73,13 +105,13 @@ export class AdminController {
     @Param("versionId") versionId: string,
     @Param("questionId") questionId: string,
     @Body() body: unknown,
-    @Req() request: { claims: JwtClaims & { sub: string } },
-  ): Promise<AdminQuestion> {
+    @Req() request: AdminRequest,
+  ): Promise<AdminQuestion & { revision: number }> {
     return this.admin.patchDraftQuestion(
       versionId,
       questionId,
       body,
-      request.claims.sub,
+      actorOf(request),
     )
   }
 
@@ -103,7 +135,7 @@ export class AdminController {
     @Param("id") attemptId: string,
     @Req() request: { claims: JwtClaims & { sub: string } },
   ): Promise<AdminAttemptDetail> {
-    return this.admin.attemptDetail(attemptId, request.claims.sub)
+    return this.admin.attemptDetail(attemptId, actorOf(request))
   }
 
   @Get("learners")
@@ -115,22 +147,30 @@ export class AdminController {
 
   @Post("tests/import")
   @HttpCode(201)
-  import(@Body() body: unknown): Promise<ImportResult> {
-    return this.admin.import(body)
+  import(
+    @Body() body: unknown,
+    @Req() request: AdminRequest,
+  ): Promise<ImportResult> {
+    return this.admin.import(body, actorOf(request))
   }
 
   @Post("math/imports")
+  @Header("Cache-Control", "no-store")
   importApprovedMathCandidates(
     @Body() body: unknown,
-    @Req() request: { claims: JwtClaims & { sub: string } },
+    @Req() request: AdminRequest,
   ): Promise<ImportResult> {
-    return this.admin.importApprovedMathCandidates(body, request.claims.sub)
+    return this.admin.importApprovedMathCandidates(body, actorOf(request))
   }
 
   @Post("tests/:testId/publish")
   @HttpCode(200)
-  publish(@Param("testId") testId: string): Promise<PublishResult> {
-    return this.admin.publish(testId)
+  publish(
+    @Param("testId") testId: string,
+    @Body() body: unknown,
+    @Req() request: AdminRequest,
+  ): Promise<PublishResult> {
+    return this.admin.publish(testId, body, actorOf(request))
   }
 
   @Get("tests/:testId/export")
@@ -151,15 +191,49 @@ export class AdminController {
 @UseGuards(JwksGuard, AdminGuard)
 @UseFilters(ProblemExceptionFilter, MulterPayloadTooLargeFilter)
 export class AdminMediaController {
-  constructor(private readonly admin: AdminService) {}
+  constructor(
+    private readonly admin: AdminService,
+    private readonly library: MediaLibraryService,
+    private readonly tickets: MediaUploadService,
+  ) {}
+
+  @Get()
+  list(@Query() query: Record<string, unknown>): Promise<AdminMediaPage> {
+    return this.library.list(query)
+  }
+
+  @Post("upload-tickets")
+  @HttpCode(201)
+  createTicket(
+    @Body() body: unknown,
+    @Req() request: AdminRequest,
+  ): Promise<UploadTicketCreated> {
+    return this.library.createTicket(body, actorOf(request))
+  }
+
+  @Get("upload-tickets/:ticketId")
+  ticket(@Param("ticketId") ticketId: string): Promise<UploadTicketStatus> {
+    return this.library.ticket(ticketId)
+  }
+
+  @Get(":id/preview-url")
+  preview(@Param("id") id: string): Promise<{ url: string; expiresAt: string }> {
+    return this.library.previewUrl(id)
+  }
 
   @Post()
   @HttpCode(201)
   @UseInterceptors(FileInterceptor("file"))
   upload(
     @Body("kind") kind: unknown,
+    @Body("ticketId") ticketId: unknown,
     @UploadedFile() file: MulterFile | undefined,
-  ): Promise<UploadMediaResult> {
-    return this.admin.uploadMedia(kind, file)
+    @Req() request: AdminRequest,
+  ): Promise<UploadMediaResult | TicketUploadResult> {
+    const actor = actorOf(request)
+
+    return typeof ticketId === "string" && ticketId !== ""
+      ? this.tickets.redeem({ ticketId, file, actor, requireSubject: actor.subject })
+      : this.admin.uploadMedia(kind, file, actor)
   }
 }

@@ -20,7 +20,20 @@ info:
     Every route requires `Authorization: Bearer <jwt>`, verified against the JWKS at
     `auth.icovn.me`. The `sub` claim resolves to a student; a student profile IS a Google
     account, one-to-one. `POST /session` provisions from the token claims — no `GET` ever
-    creates state. Admin routes additionally require the `admin` role claim.
+    creates state.
+
+    Beyond the signature, the server checks the token is fit for this API: `iss` equals the
+    configured issuer, `exp` is present and in the future, `aud` is the issuer or
+    `https://quiz.icovn.me/mcp`, and `client_id` is the learner client `quiz-web` on student
+    routes or an admin client (`quiz-admin-web`, `quiz-admin-mcp`) on `/admin/*` routes. A token
+    that is not fit is `401 invalid_token`, or `403 wrong_client` when only its client is wrong.
+    During rollout `TOKEN_CHECKS=report` logs those refusals instead of applying them. Service
+    tokens are always refused (`403 service_token_refused`).
+
+    Roles are checked on every request. Student routes require `student` in
+    `rolesByApp["quiz-web"]` (`403 role_not_granted`). Admin routes require `admin` in
+    `rolesByApp["quiz-web"]` or the global admin role (`403 admin_required`). `GET /me` reports
+    `isAdmin` by the same rule.
 
     ## Never lose an answer
     Six rules, each earned from a real data loss in a sibling survey application:
@@ -120,7 +133,7 @@ paths:
         "400": { $ref: "#/components/responses/InvalidBody" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403":
-          description: Email not permitted by the allowlist.
+          description: The token holds no `student` role (`role_not_granted`), was issued to another client (`wrong_client`), is a service token (`service_token_refused`), or the learner's access is paused (`student_disabled`).
           content:
             {
               application/problem+json:
@@ -133,8 +146,8 @@ paths:
       operationId: getMe
       summary: Read the signed-in student's profile
       description: |
-        Pure read, no side effects. `isAdmin` is not rendered by any student screen — it gates the
-        admin area, which is a separate spec.
+        Pure read, no side effects. `isAdmin` is true for a global admin or the `admin` role under
+        `rolesByApp["quiz-web"]` (the same rule as the admin routes). Needs the `student` role.
       responses:
         "200":
           description: The profile.
@@ -144,6 +157,7 @@ paths:
                 { schema: { $ref: "#/components/schemas/Student" } },
             }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/StudentDisabled" }
         "404":
           description: No profile for this `sub` — call `POST /session` first.
           content:
@@ -178,6 +192,7 @@ paths:
         "204": { description: Subscription stored. }
         "400": { $ref: "#/components/responses/InvalidBody" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/StudentDisabled" }
         "404":
           description: No profile for this `sub` — call `POST /session` first.
           content:
@@ -210,6 +225,7 @@ paths:
       responses:
         "204": { description: No subscription remains for this student. }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/StudentDisabled" }
 
   # ─────────────────────────────────────────────────────────── Catalog ──
   /tests:
@@ -242,6 +258,7 @@ paths:
                   summary: { $ref: "#/components/schemas/StudentSummary" }
         "400": { $ref: "#/components/responses/BadCursor" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/StudentDisabled" }
 
   /tests/{slug}:
     get:
@@ -265,6 +282,7 @@ paths:
                 { schema: { $ref: "#/components/schemas/TestBrief" } },
             }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/StudentDisabled" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   /tests/{slug}/offline-bundle:
@@ -292,6 +310,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/OfflineBundle" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/StudentDisabled" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   # ─────────────────────────────────────────────────────────── Attempt ──
@@ -330,6 +349,7 @@ paths:
                   nextCursor: { type: [string, "null"] }
         "400": { $ref: "#/components/responses/BadCursor" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/StudentDisabled" }
 
     post:
       tags: [Attempt]
@@ -374,8 +394,13 @@ paths:
             }
         "400": { $ref: "#/components/responses/InvalidBody" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/StudentDisabled" }
         "409":
-          description: The test is not published.
+          description: |
+            There is nothing to start (`test_not_published`). The slug names no quiz, the quiz is not
+            published or is archived, or it is shown only to assigned learners and this learner is
+            not assigned (resuming an attempt already begun is not affected). The answer is the same
+            for all of them.
           content:
             {
               application/problem+json:
@@ -573,7 +598,9 @@ paths:
         "403":
           description: |
             `not_your_attempt`: the attempt belongs to another student, or the caller has no
-            student profile yet (call `POST /session` first). Nothing was applied; the journal is
+            student profile yet (call `POST /session` first); or `student_disabled`: the learner's
+            access is paused (nothing was captured; keep the journal and resend it after the next
+            successful sign-in). Nothing was applied; the journal is
             captured under the SENDER (no attempt id), never under the other student's attempt.
           content:
             application/problem+json:
@@ -590,7 +617,10 @@ paths:
         "422":
           description: |
             `offline_journal_invalid`: the journal is structurally impossible, or its `start` names
-            a version that is not a published version of that slug. `reason` says which rule.
+            a version that is not a published version of that slug, or the
+            quiz is archived, or it is shown only to assigned learners, this learner is not
+            assigned and no offline bundle was issued to them (`reason: version_unavailable`). An
+            attempt already adopted keeps syncing whatever the visibility. `reason` says which rule.
             Nothing was applied; the journal is captured.
           content:
             application/problem+json:
@@ -864,6 +894,23 @@ paths:
         "409": { $ref: "#/components/responses/StillRunning" }
 
   # ───────────────────────────────────────────────────────────── Admin ──
+  /admin/me:
+    get:
+      tags: [Admin]
+      operationId: getAdminMe
+      summary: Confirm the token belongs to a quiz admin
+      description: |
+        Used by the admin app as its sign-in gate and by the MCP gateway on `initialize` and
+        `tools/list`. Succeeds only for a token signed by an admin client that holds the quiz
+        admin role. Never cached.
+      responses:
+        "200":
+          description: Who the token is and which client signed it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminMe" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
   /admin/overview:
     get:
       tags: [Admin]
@@ -912,6 +959,32 @@ paths:
               schema: { $ref: "#/components/schemas/Problem" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/AdminOnly" }
+    post:
+      tags: [Admin]
+      operationId: createTest
+      summary: Create a quiz with an empty draft
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CreateQuizRequest" } } }
+      responses:
+        "201":
+          description: Created. The slug comes from the title when omitted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [testId, versionId, version, revision, slug]
+                properties:
+                  testId: { type: string, format: uuid }
+                  versionId: { type: string, format: uuid }
+                  version: { type: integer }
+                  revision: { type: integer }
+                  slug: { type: string }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "409": { description: "The slug is taken (slug_taken).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
   /admin/tests/{testId}:
     get:
       tags: [Admin]
@@ -935,6 +1008,29 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+    delete:
+      tags: [Admin]
+      operationId: deleteTest
+      summary: Delete a quiz that was never published
+      description: Removes its draft too and releases math candidates that point at it.
+      parameters:
+        - { $ref: "#/components/parameters/TestIdPath" }
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [testId, releasedCandidates]
+                properties:
+                  testId: { type: string }
+                  releasedCandidates: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "The quiz was published (quiz_published); archive it instead.", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
   /admin/questions:
     get:
       tags: [Admin]
@@ -992,7 +1088,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/AdminQuestion" }
         "400":
-          description: Invalid patch (invalid_draft_question_patch) or changed choice IDs (invalid_draft_choices).
+          description: Invalid patch (invalid_draft_question_patch) or a choice id that is not this question's (invalid_draft_choices).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -1004,10 +1100,28 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "409":
-          description: Published content (published_version_immutable) or ambiguous rich text (ambiguous_draft_text).
+          description: The draft changed (draft_changed, with the current revision), published content (published_version_immutable), a verified-solution question (math_question_locked) or ambiguous rich text (ambiguous_draft_text).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/DraftRefused" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
+    delete:
+      tags: [Admin]
+      operationId: removeQuestion
+      summary: Remove a question (a question with a verified solution may be removed)
+      parameters:
+        - { $ref: "#/components/parameters/VersionId" }
+        - { name: questionId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/RevisionQuery" }
+      responses:
+        "200": { $ref: "#/components/responses/Revised" }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/DraftConflict" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
   /admin/results:
     get:
       tags: [Admin]
@@ -1118,6 +1232,110 @@ paths:
               schema: { $ref: "#/components/schemas/Problem" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/AdminOnly" }
+  /admin/learners/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [Admin]
+      operationId: getAdminLearner
+      summary: One learner's profile, status, assignments and recent attempts
+      description: "Sends `Cache-Control: no-store`. The learner's sign-in identity (`subjectClaim`) is never part of the answer."
+      responses:
+        "200":
+          description: The learner.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/AdminLearnerDetail" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { description: "No such learner, or the id is not a UUID (learner_not_found).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+    patch:
+      tags: [Admin]
+      operationId: updateAdminLearner
+      summary: Change a learner's name or level, or pause or resume their access
+      description: |
+        `disabled: true` pauses access: every learner route answers 403 `student_disabled`
+        from the learner's next request. An admin cannot pause their own profile (409
+        `cannot_disable_self`). A change that alters nothing writes no audit row. Sends
+        `Cache-Control: no-store`.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminLearnerPatch" } } } }
+      responses:
+        "200":
+          description: The learner after the change.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/AdminLearnerDetail" } } }
+        "400": { description: "Invalid patch (invalid_learner_patch, with `issues`).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { description: "No such learner, or the id is not a UUID (learner_not_found).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "409": { description: "The admin tried to pause their own profile (cannot_disable_self).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+  /admin/tests/{testId}/visibility:
+    parameters: [{ name: testId, in: path, required: true, schema: { type: string, format: uuid } }]
+    put:
+      tags: [Admin]
+      operationId: setTestVisibility
+      summary: Show a quiz to everyone, or only to assigned learners
+      description: "Sends `Cache-Control: no-store`. Narrowing never removes a quiz from a learner who already began an attempt or holds an offline copy."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [visibility], additionalProperties: false, properties: { visibility: { $ref: "#/components/schemas/TestVisibility" } } } } }
+      responses:
+        "200":
+          description: The visibility now in force.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content: { application/json: { schema: { type: object, required: [testId, visibility], properties: { testId: { type: string, format: uuid }, visibility: { $ref: "#/components/schemas/TestVisibility" } } } } }
+        "400": { description: "Invalid body (invalid_visibility, with `issues`).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { description: "No such quiz, or the id is not a UUID (test_not_found).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+  /admin/tests/{testId}/assignments:
+    parameters: [{ name: testId, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [Admin]
+      operationId: listTestAssignments
+      summary: Who a quiz is assigned to, with due dates
+      description: "Sends `Cache-Control: no-store`."
+      responses:
+        "200":
+          description: The quiz's visibility and its assignments.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/AdminTestAccess" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { description: "No such quiz, or the id is not a UUID (test_not_found).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+  /admin/tests/{testId}/assignments/{studentId}:
+    parameters:
+      - { name: testId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: studentId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [Admin]
+      operationId: assignTest
+      summary: Assign a quiz to a learner, or change the due date
+      description: "Replaces the assignment; a missing `dueDate` means none, and the body may be omitted. The due date is shown and never blocks. A repeat changes nothing and writes no audit row. Sends `Cache-Control: no-store`."
+      requestBody:
+        required: false
+        content: { application/json: { schema: { type: object, additionalProperties: false, properties: { dueDate: { type: [string, "null"], format: date, description: "2000-01-01 to 2100-12-31." } } } } }
+      responses:
+        "200":
+          description: The assignment now in force (`created` is false when one already existed).
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content: { application/json: { schema: { type: object, required: [testId, studentId, dueDate, created], properties: { testId: { type: string, format: uuid }, studentId: { type: string, format: uuid }, dueDate: { type: [string, "null"], format: date }, created: { type: boolean } } } } }
+        "400": { description: "Invalid body (invalid_assignment, with `issues`).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { description: "No such quiz (test_not_found) or learner (learner_not_found), or an id is not a UUID.", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "409": { description: "The quiz or learner changed while the assignment was saved; try again (assignment_conflict).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+    delete:
+      tags: [Admin]
+      operationId: unassignTest
+      summary: Remove a learner's assignment (past results stay)
+      description: "Sends `Cache-Control: no-store`."
+      responses:
+        "200":
+          description: Removed.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content: { application/json: { schema: { type: object, required: [testId, studentId, removed], properties: { testId: { type: string, format: uuid }, studentId: { type: string, format: uuid }, removed: { type: boolean, const: true } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { description: "Not assigned, or no such quiz or learner (assignment_not_found).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
   /admin/math/generation-requests:
     post:
       tags: [Admin]
@@ -1160,7 +1378,7 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         "200":
-          description: List math generation requests.
+          description: List math generation requests. Each item carries candidateCount, validCount and inReviewCount.
           content:
             application/json:
               schema:
@@ -1204,6 +1422,54 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+  /admin/math/candidates:
+    get:
+      tags: [Admin]
+      operationId: listMathCandidatesAcrossRequests
+      summary: List candidates across requests
+      description: in_review lists oldest first; every other filter lists newest first.
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [draft, in_review, approved, rejected, regeneration_requested]
+        - name: requestId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: unimported
+          in: query
+          description: true keeps only candidates not yet in a draft quiz.
+          schema: { type: boolean }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - name: cursor
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: List candidates across requests.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/MathCandidate" }
+                  nextCursor: { type: [string, "null"] }
+        "400":
+          description: Invalid status, request ID, pagination or query key (invalid_math_request).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
   /admin/math/candidates/{id}:
     get:
       tags: [Admin]
@@ -1243,7 +1509,8 @@ paths:
     patch:
       tags: [Admin]
       operationId: reviewMathCandidate
-      summary: Approve or reject a math candidate
+      summary: Approve, reject or ask again for a math candidate
+      description: "regeneration_requested rejects nothing yet: the candidate leaves the review queue and one replacement is queued (a different problem). Needs status in_review."
       parameters:
         - name: id
           in: path
@@ -1259,12 +1526,12 @@ paths:
               properties:
                 decision:
                   type: string
-                  enum: [approved, rejected]
+                  enum: [approved, rejected, regeneration_requested]
                 reason: { type: string, minLength: 1, maxLength: 2000 }
               additionalProperties: false
       responses:
         "200":
-          description: Approve or reject a math candidate.
+          description: Approve, reject or ask again for a math candidate.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MathCandidateDetail" }
@@ -1302,16 +1569,21 @@ paths:
                   type: array
                   items: { type: string, format: uuid }
                   minItems: 1
+                  maxItems: 100
                   uniqueItems: true
-                title: { type: string, minLength: 1 }
-                slug: { type: string, minLength: 1 }
+                title: { type: string, minLength: 1, maxLength: 200 }
+                slug:
+                  type: string
+                  minLength: 1
+                  maxLength: 80
+                  pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
                 durationSeconds:
-                  { type: integer, minimum: 1, maximum: 2147483647 }
+                  { type: integer, minimum: 1, maximum: 86400 }
                 level: { $ref: "#/components/schemas/StudentLevel" }
               additionalProperties: false
       responses:
         "201":
-          description: Import approved candidates into a draft test.
+          description: Import approved candidates into a draft test. All geometry candidates open a geometry section, otherwise a math section; each geometry question keeps its figure.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ImportResult" }
@@ -1323,10 +1595,11 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/AdminOnly" }
         "409":
-          description: Missing, ineligible, changed or already imported candidates (invalid_candidate_selection).
+          description: Missing, ineligible, changed or already imported candidates (invalid_candidate_selection), or a quiz with this slug already exists (quiz_exists).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
 
   /admin/failed-writes:
     get:
@@ -1377,6 +1650,7 @@ paths:
         Creates a test and a draft version from the interchange format. Round-trips exactly with
         `GET /admin/tests/{id}/export`, which is the contract v1 relies on for seeding, since the
         authoring editor is a later spec.
+        Appends a `test_imported` audit row in the same transaction.
       requestBody:
         required: true
         content:
@@ -1398,6 +1672,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/AdminOnly" }
         "413": { $ref: "#/components/responses/PayloadCaptured" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
 
   /admin/tests/{testId}/publish:
     post:
@@ -1410,11 +1685,15 @@ paths:
         asset exists, no image stimulus (plain or mixed-media) is left capped since the runner has
         no way to present one — then marks the version published and immutable. Attempts pin
         versions, so after this point the content can never change under a recorded score.
+        A successful publish appends a `test_published` audit row (admin subject and client ID) in the same transaction.
       parameters:
         - name: testId
           in: path
           required: true
           schema: { type: string }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PublishRequest" } } }
       responses:
         "200":
           description: Published.
@@ -1431,6 +1710,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/AdminOnly" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/DraftConflict" }
         "422":
           description: Content validation failed; the version stays a draft.
           content:
@@ -1451,17 +1731,10 @@ paths:
                           properties:
                             questionId: { type: string }
                             sectionId: { type: string }
-                            rule:
-                              type: string
-                              enum:
-                                [
-                                  too_few_choices,
-                                  wrong_correct_count,
-                                  missing_media_asset,
-                                  duration_mismatch,
-                                  capped_image_unviewable,
-                                ]
+                            groupId: { type: string }
+                            rule: { $ref: "#/components/schemas/ViolationRule" }
                             detail: { type: string }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
 
   /admin/tests/{testId}/export:
     get:
@@ -1498,16 +1771,18 @@ paths:
         Stored on the media volume and recorded as a `media_asset`. A published test citing an
         asset holds a foreign key with `ON DELETE RESTRICT`, so an asset in use cannot be deleted —
         the failure mode that prevents is a child hitting Play mid-section and getting a 404.
+        Appends a `media_uploaded` audit row in the same transaction as the asset row.
       requestBody:
         required: true
         content:
           multipart/form-data:
             schema:
               type: object
-              required: [file, kind]
+              required: [file]
               properties:
                 file: { type: string, format: binary }
                 kind: { $ref: "#/components/schemas/MediaKind" }
+                ticketId: { type: string, format: uuid, description: "The browser upload of an upload ticket: completes it, resolving identical bytes to the existing file." }
       responses:
         "201":
           description: Asset stored.
@@ -1518,7 +1793,10 @@ paths:
             }
         "400": { $ref: "#/components/responses/InvalidBody" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/AdminOnly" }
+        "403": { description: "With `ticketId`, the upload ticket belongs to another admin (upload_ticket_not_yours); otherwise the caller is not an admin.", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "404": { description: "With `ticketId`, no such upload ticket (upload_ticket_not_found).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "409": { description: "With `ticketId`, the ticket was already used (upload_ticket_used).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "410": { description: "With `ticketId`, the ticket expired (upload_ticket_expired).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
         "413":
           description: File too large.
           content:
@@ -1527,12 +1805,419 @@ paths:
                 { schema: { $ref: "#/components/schemas/Problem" } },
             }
         "415":
-          description: Unsupported media type.
+          description: Unsupported media type, or with `ticketId` a file that does not match the ticket (mime_kind_mismatch).
           content:
             {
               application/problem+json:
                 { schema: { $ref: "#/components/schemas/Problem" } },
             }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
+    get:
+      tags: [Admin]
+      operationId: listMedia
+      summary: List the media library
+      parameters:
+        - { $ref: "#/components/parameters/AdminLimit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/AdminSearch" }
+        - name: kind
+          in: query
+          schema: { $ref: "#/components/schemas/MediaKind" }
+      responses:
+        "200":
+          description: Newest first. `usedBy` counts the stimuli that cite the file.
+          content: { application/json: { schema: { $ref: "#/components/schemas/AdminMediaPage" } } }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+
+  /admin/media/{id}/preview-url:
+    get:
+      tags: [Admin]
+      operationId: previewMedia
+      summary: A signed, ten-minute URL to play or show one file
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Relative to the API host.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, expiresAt]
+                properties:
+                  url: { type: string }
+                  expiresAt: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /admin/media/upload-tickets:
+    post:
+      tags: [Admin]
+      operationId: createUploadTicket
+      summary: Start an upload that another client (Claude, a shell) completes
+      description: |
+        Returns the one-time token ONCE. Only its SHA-256 is stored; the ticket expires after ten
+        minutes, works once, and is bound to the kind and MIME type. Two ways to send the file:
+        `curl` with `Authorization: Upload <token>` to `POST /media-uploads`, or the browser page at
+        `browserUrl` (the admin signs in and chooses the file).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/UploadTicketRequest" } } }
+      responses:
+        "201":
+          description: Ticket created.
+          content: { application/json: { schema: { $ref: "#/components/schemas/UploadTicketCreated" } } }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
+
+  /admin/media/upload-tickets/{ticketId}:
+    get:
+      tags: [Admin]
+      operationId: getUploadTicket
+      summary: Check an upload ticket and, once used, the media it produced
+      parameters:
+        - { name: ticketId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: "Status is derived: `used` wins over `expired`."
+          content: { application/json: { schema: { $ref: "#/components/schemas/UploadTicketStatus" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /media-uploads:
+    post:
+      tags: [Admin]
+      operationId: uploadWithTicket
+      summary: Add one media file with a one-time upload token
+      description: |
+        `Authorization: Upload <token>` (not a bearer token). Checked by a guard BEFORE the body is
+        read. The ticket is marked used in the same transaction as the media row, so a failed upload can
+        be retried. Identical bytes resolve the ticket to the existing asset (`duplicate: true`). The
+        token can add one media file and nothing else.
+      security: [{ uploadTicket: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "201":
+          description: Stored, or resolved to the existing identical file.
+          content: { application/json: { schema: { $ref: "#/components/schemas/TicketUploadResult" } } }
+        "401": { description: "Missing or unknown upload token (invalid_upload_token).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "409": { description: "The ticket was already used (upload_ticket_used).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "410": { description: "The ticket expired (upload_ticket_expired).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "413": { description: "File too large (file_too_large).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "415": { description: "The file type does not match the ticket (mime_kind_mismatch); the ticket stays usable.", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
+
+  /admin/versions/{versionId}:
+    get:
+      tags: [Admin]
+      operationId: getVersion
+      summary: One version with every id, the answer key and the draft revision
+      parameters:
+        - { $ref: "#/components/parameters/VersionId" }
+      responses:
+        "200":
+          description: Published or draft.
+          content: { application/json: { schema: { $ref: "#/components/schemas/VersionDetail" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /admin/tests/{testId}/draft:
+    post:
+      tags: [Admin]
+      operationId: reviseTest
+      summary: Clone the published version into a new draft
+      description: One draft per quiz. Copies sections, instructions, stimuli, groups, questions with the same `question_key`, choices, tags, worked solutions and figures, in the database.
+      parameters:
+        - { $ref: "#/components/parameters/TestIdPath" }
+      responses:
+        "201":
+          description: The new draft, at revision 1.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [testId, versionId, version, revision]
+                properties:
+                  testId: { type: string, format: uuid }
+                  versionId: { type: string, format: uuid }
+                  version: { type: integer }
+                  revision: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "A draft already exists (draft_exists) or the quiz was never published (no_published_version).", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
+    delete:
+      tags: [Admin]
+      operationId: deleteDraft
+      summary: Delete the draft (only beside a published version)
+      description: Releases math candidates that point at the removed draft so they can be imported again.
+      parameters:
+        - { $ref: "#/components/parameters/TestIdPath" }
+        - { $ref: "#/components/parameters/RevisionQuery" }
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [testId, deletedVersion, releasedCandidates]
+                properties:
+                  testId: { type: string }
+                  deletedVersion: { type: integer }
+                  releasedCandidates: { type: integer }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/DraftConflict" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
+
+  /admin/tests/{testId}/archive:
+    put:
+      tags: [Admin]
+      operationId: archiveTest
+      summary: Hide the quiz from the library and stop new attempts
+      description: Past results stay visible and attempts in progress can finish. Idempotent.
+      parameters:
+        - { $ref: "#/components/parameters/TestIdPath" }
+      responses:
+        "200": { $ref: "#/components/responses/Archived" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
+    delete:
+      tags: [Admin]
+      operationId: unarchiveTest
+      summary: Put the quiz back in the library
+      parameters:
+        - { $ref: "#/components/parameters/TestIdPath" }
+      responses:
+        "200": { $ref: "#/components/responses/Archived" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
+
+  /admin/drafts/{versionId}:
+    patch:
+      tags: [Admin]
+      operationId: patchDraft
+      summary: Change the draft's title or level
+      parameters:
+        - { $ref: "#/components/parameters/VersionId" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PatchDraftRequest" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Revised" }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/DraftConflict" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
+
+  /admin/drafts/{versionId}/validation:
+    get:
+      tags: [Admin]
+      operationId: validateDraft
+      summary: Dry run of the publication checks
+      parameters:
+        - { $ref: "#/components/parameters/VersionId" }
+      responses:
+        "200":
+          description: The same violations `publish` would refuse with.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /admin/drafts/{versionId}/sections:
+    post:
+      tags: [Admin]
+      operationId: addSection
+      summary: Add a section at the end
+      parameters:
+        - { $ref: "#/components/parameters/VersionId" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AddSectionRequest" } } }
+      responses:
+        "201":
+          description: Added.
+          content: { application/json: { schema: { $ref: "#/components/schemas/CreatedRevision" } } }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/DraftConflict" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
+
+  /admin/drafts/{versionId}/sections/{sectionId}:
+    patch:
+      tags: [Admin]
+      operationId: updateSection
+      summary: Change a section (the playback rules may only stay as tight as its stimuli)
+      parameters:
+        - { $ref: "#/components/parameters/VersionId" }
+        - { name: sectionId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/UpdateSectionRequest" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Revised" }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/DraftConflict" }
+        "422": { $ref: "#/components/responses/DraftRefused" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
+    delete:
+      tags: [Admin]
+      operationId: removeSection
+      summary: Remove a section and everything in it
+      parameters:
+        - { $ref: "#/components/parameters/VersionId" }
+        - { name: sectionId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/RevisionQuery" }
+      responses:
+        "200": { $ref: "#/components/responses/Revised" }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/DraftConflict" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
+
+  /admin/drafts/{versionId}/groups:
+    post:
+      tags: [Admin]
+      operationId: addGroup
+      summary: Add a question group (with its stimulus) at the end of a section
+      parameters:
+        - { $ref: "#/components/parameters/VersionId" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AddGroupRequest" } } }
+      responses:
+        "201":
+          description: Added.
+          content: { application/json: { schema: { $ref: "#/components/schemas/CreatedRevision" } } }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/DraftConflict" }
+        "422": { $ref: "#/components/responses/DraftRefused" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
+
+  /admin/drafts/{versionId}/groups/{groupId}:
+    patch:
+      tags: [Admin]
+      operationId: updateGroup
+      summary: Replace a group's stimulus (null removes it)
+      parameters:
+        - { $ref: "#/components/parameters/VersionId" }
+        - { name: groupId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/UpdateGroupRequest" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Revised" }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/DraftConflict" }
+        "422": { $ref: "#/components/responses/DraftRefused" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
+    delete:
+      tags: [Admin]
+      operationId: removeGroup
+      summary: Remove a group and its questions
+      parameters:
+        - { $ref: "#/components/parameters/VersionId" }
+        - { name: groupId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/RevisionQuery" }
+      responses:
+        "200": { $ref: "#/components/responses/Revised" }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/DraftConflict" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
+
+  /admin/drafts/{versionId}/questions:
+    post:
+      tags: [Admin]
+      operationId: addQuestion
+      summary: Add a question to a group
+      description: '`questionKey` is generated when omitted and never changes. A `figure` must agree with the marked answer for the recognised prompts (`figure_mismatch`, `invalid_figure`: 422).'
+      parameters:
+        - { $ref: "#/components/parameters/VersionId" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AddQuestionRequest" } } }
+      responses:
+        "201":
+          description: Added.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, questionKey, revision]
+                properties:
+                  id: { type: string, format: uuid }
+                  questionKey: { type: string }
+                  revision: { type: integer }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/DraftConflict" }
+        "422": { $ref: "#/components/responses/DraftRefused" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
+
+  /admin/drafts/{versionId}/order:
+    put:
+      tags: [Admin]
+      operationId: reorderDraft
+      summary: Reorder sections, the groups of a section, or the questions of a group
+      description: Each list is the complete new order of its container. A question may move to another group by appearing in that group's list. Nothing is written unless the whole request is valid.
+      parameters:
+        - { $ref: "#/components/parameters/VersionId" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ReorderRequest" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Revised" }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AdminOnly" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/DraftConflict" }
+        "503": { $ref: "#/components/responses/BusyTryAgain" }
+
 
 components:
   securitySchemes:
@@ -1541,8 +2226,17 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: Issued by auth.icovn.me; verified against its JWKS.
+    uploadTicket: { type: apiKey, in: header, name: Authorization, description: "`Upload <token>` from POST /admin/media/upload-tickets." }
 
   parameters:
+    VersionId: { name: versionId, in: path, required: true, schema: { type: string, format: uuid } }
+    TestIdPath: { name: testId, in: path, required: true, schema: { type: string, format: uuid } }
+    RevisionQuery:
+      name: revision
+      in: query
+      required: true
+      description: The draft revision you read. A different current revision answers 409 `draft_changed`.
+      schema: { type: integer, minimum: 1 }
     AdminLimit:
       name: limit
       in: query
@@ -1590,7 +2284,51 @@ components:
       in: query
       schema: { type: string }
 
+  headers:
+    NoStore:
+      description: Always `no-store`.
+      schema: { type: string, const: no-store }
   responses:
+    DraftConflict:
+      description: The draft changed since you read it (draft_changed, with the current `revision`), it is published (published_version_immutable), or another rule of the change failed (draft_exists, only_version, math_question_locked, question_key_taken, slug_taken).
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - { $ref: "#/components/schemas/Problem" }
+              - type: object
+                properties:
+                  revision: { type: integer, description: "The current revision, on draft_changed." }
+    DraftRefused:
+      description: The change was refused and nothing was written (validation_failed). Each violation names a rule.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - { $ref: "#/components/schemas/Problem" }
+              - type: object
+                required: [violations]
+                properties:
+                  violations:
+                    type: array
+                    items: { $ref: "#/components/schemas/DraftViolation" }
+    Revised:
+      description: Done. `revision` is the draft's new revision.
+      content: { application/json: { schema: { $ref: "#/components/schemas/RevisionResult" } } }
+    Archived:
+      description: The archive state after the call.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [testId, archived, archivedAt]
+            properties:
+              testId: { type: string }
+              archived: { type: boolean }
+              archivedAt: { type: [string, "null"], format: date-time }
+    BusyTryAgain:
+      description: The server was busy with this resource (busy_try_again). Nothing was written; retry the same request.
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
     InvalidBody:
       description: |
         The request body did not match this operation's schema. Emitted by the global validation
@@ -1610,19 +2348,22 @@ components:
             { schema: { $ref: "#/components/schemas/Problem" } },
         }
     NotYourAttempt:
-      description: The attempt belongs to another student.
+      description: The attempt belongs to another student (`not_your_attempt`), or the learner's access is paused (`student_disabled`).
       content:
         {
           application/problem+json:
             { schema: { $ref: "#/components/schemas/Problem" } },
         }
     AdminOnly:
-      description: The token carries no admin role claim.
+      description: The token holds no quiz admin role (`admin_required`) or was issued to a non-admin client (`wrong_client`).
       content:
         {
           application/problem+json:
             { schema: { $ref: "#/components/schemas/Problem" } },
         }
+    StudentDisabled:
+      description: "The learner's access is paused (`student_disabled`): sent on every learner route from the next request, including `POST /session`. Clients keep unsent answers and send them after the next successful sign-in."
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
     NotFound:
       description: No such resource, or it is not published.
       content:
@@ -1774,6 +2515,7 @@ components:
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
+        issues: { type: array, items: {}, description: "Validation issues, on a 400 for a body or patch that failed validation." }
         retryable:
           type: boolean
           const: false
@@ -1814,6 +2556,19 @@ components:
           }
         isAdmin: { type: boolean }
 
+    AdminMe:
+      type: object
+      description: The identity behind an admin token.
+      required: [subject, email, clientId]
+      additionalProperties: false
+      properties:
+        subject: { type: string }
+        email: { type: [string, "null"] }
+        clientId:
+          {
+            type: [string, "null"],
+            description: The `client_id` that signed the token.,
+          }
     SessionResult:
       type: object
       description: |
@@ -1869,8 +2624,12 @@ components:
           inProgressAttemptId,
           attemptCount,
           bestAttempt,
+          assigned,
+          dueDate,
         ]
       properties:
+        assigned: { type: boolean, description: An admin assigned this quiz to this learner. }
+        dueDate: { type: [string, "null"], format: date, description: "Shown, never enforced; an overdue quiz can still be started." }
         id: { type: string }
         slug: { type: string }
         testVersionId:
@@ -1952,6 +2711,15 @@ components:
           type: [string, "null"]
           format: uuid
         updatedAt: { type: string, format: date-time }
+        slug: { type: string }
+        level: { oneOf: [{ $ref: "#/components/schemas/StudentLevel" }, { type: "null" }] }
+        archived: { type: boolean }
+        publishedVersion: { type: [integer, "null"] }
+        draftVersionId: { type: [string, "null"], format: uuid }
+        draftVersion: { type: [integer, "null"] }
+        draftRevision: { type: [integer, "null"] }
+        questionCount: { type: integer }
+        durationSeconds: { type: integer }
     AdminTestDetail:
       allOf:
         - { $ref: "#/components/schemas/AdminTestSummary" }
@@ -1962,6 +2730,8 @@ components:
             description:
               type: [string, "null"]
             durationSeconds: { type: integer }
+            revision: { type: integer }
+            versions: { type: array, items: { type: object, required: [versionId, version, publishedAt, revision, attemptCount], properties: { versionId: { type: string, format: uuid }, version: { type: integer }, publishedAt: { type: [string, "null"], format: date-time }, revision: { type: integer }, attemptCount: { type: integer } } } }
             sections:
               type: array
               items:
@@ -1975,6 +2745,13 @@ components:
       type: object
       required: [id, prompt, choices]
       properties:
+        revision: { type: integer, description: "Returned by the draft patch." }
+        testId: { type: string, format: uuid, description: "Question search only." }
+        testTitle: { type: string }
+        versionId: { type: string, format: uuid, description: "The quiz's latest version." }
+        draft: { type: boolean, description: "True when the latest version is a draft." }
+        sectionTitle: { type: string }
+        sectionType: { type: string }
         id: { type: string, format: uuid }
         prompt: { type: string }
         choices:
@@ -1988,22 +2765,31 @@ components:
               isCorrect: { type: boolean }
     DraftQuestionPatch:
       type: object
+      required: [revision]
+      additionalProperties: false
+      minProperties: 2
       properties:
+        revision: { type: integer, minimum: 1 }
         prompt: { type: string, minLength: 1, maxLength: 20000 }
+        promptBlocks: { oneOf: [{ type: array, items: { $ref: "#/components/schemas/ContentBlock" } }, { type: "null" }], description: "[] or null clears the formula blocks." }
+        type: { $ref: "#/components/schemas/QuestionType" }
+        points: { type: integer, minimum: 1 }
+        tags: { type: array, items: { type: string, minLength: 1 } }
+        figure: { oneOf: [{ $ref: "#/components/schemas/Figure" }, { type: "null" }], description: null removes the figure. }
         choices:
           type: array
+          minItems: 2
+          maxItems: 20
+          description: The question's WHOLE new choice list, in order. An entry with an `id` keeps that row; an entry without one is new; ids left out are deleted.
           items:
             type: object
-            required: [id, label, isCorrect]
+            required: [label, isCorrect]
             properties:
-              id: { type: string, minLength: 1 }
-              label: { type: string, minLength: 1, maxLength: 2000 }
+              id: { type: string }
+              label: { type: string, minLength: 1 }
+              labelBlocks: { type: array, items: { $ref: "#/components/schemas/ContentBlock" } }
               isCorrect: { type: boolean }
-            additionalProperties: false
-          minItems: 2
-          maxItems: 100
-      additionalProperties: false
-      minProperties: 1
+              imageSvg: { type: string, minLength: 1 }
     AdminResultSummary:
       type: object
       required:
@@ -2067,13 +2853,66 @@ components:
         questions:
           type: array
           items: { $ref: "#/components/schemas/AdminResultRollup" }
+    TestVisibility: { type: string, enum: [everyone, assigned] }
+    AssignmentState: { type: string, enum: [not_started, done, overdue] }
+    AdminLearnerPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        displayName: { type: string, minLength: 1, maxLength: 200, description: Trimmed; no NUL or lone surrogate. }
+        level: { oneOf: [{ $ref: "#/components/schemas/StudentLevel" }, { type: "null" }] }
+        disabled: { type: boolean }
+    AdminLearnerDetail:
+      allOf:
+        - { $ref: "#/components/schemas/AdminLearnerSummary" }
+        - type: object
+          required: [createdAt, disabledAt, isSelf, assignments, attempts]
+          properties:
+            createdAt: { type: string, format: date-time }
+            disabledAt: { type: [string, "null"], format: date-time }
+            isSelf: { type: boolean, description: The signed-in admin is this learner; pausing is refused. }
+            assignments:
+              type: array
+              items:
+                type: object
+                required: [testId, testTitle, dueDate, state, assignedAt]
+                properties:
+                  testId: { type: string, format: uuid }
+                  testTitle: { type: string }
+                  dueDate: { type: [string, "null"], format: date }
+                  state: { $ref: "#/components/schemas/AssignmentState" }
+                  assignedAt: { type: string, format: date-time }
+            attempts: { type: array, description: The latest finished attempts (up to 20)., items: { $ref: "#/components/schemas/AdminResultSummary" } }
+    AdminAssignment:
+      type: object
+      required: [id, learnerId, learnerName, learnerEmail, learnerDisabled, dueDate, assignedBy, assignedAt, state]
+      properties:
+        id: { type: string, format: uuid }
+        learnerId: { type: string, format: uuid }
+        learnerName: { type: string }
+        learnerEmail: { type: string }
+        learnerDisabled: { type: boolean }
+        dueDate: { type: [string, "null"], format: date }
+        assignedBy: { type: string, description: The admin subject that first assigned it. }
+        assignedAt: { type: string, format: date-time }
+        state: { $ref: "#/components/schemas/AssignmentState" }
+    AdminTestAccess:
+      type: object
+      required: [testId, visibility, assignments]
+      properties:
+        testId: { type: string, format: uuid }
+        visibility: { $ref: "#/components/schemas/TestVisibility" }
+        assignments: { type: array, items: { $ref: "#/components/schemas/AdminAssignment" } }
     AdminLearnerSummary:
       type: object
-      required: [id, displayName, email, attemptCount, lastAttemptAt]
+      required: [id, displayName, email, level, disabled, attemptCount, lastAttemptAt]
       properties:
         id: { type: string, format: uuid }
         displayName: { type: string }
         email: { type: string }
+        level: { oneOf: [{ $ref: "#/components/schemas/StudentLevel" }, { type: "null" }] }
+        disabled: { type: boolean, description: An admin has paused this learner's access. }
         attemptCount: { type: integer }
         lastAttemptAt:
           type: [string, "null"]
@@ -2084,7 +2923,13 @@ components:
       properties:
         templateCode:
           type: string
-          enum: [fraction-addition-v1, percentage-of-quantity-v1]
+          enum:
+            [
+              fraction-addition-v1,
+              percentage-of-quantity-v1,
+              rectangle-area-v1,
+              triangle-third-angle-v1,
+            ]
         count: { type: integer, minimum: 1, maximum: 20 }
         curriculumBrief:
           type: object
@@ -2116,6 +2961,9 @@ components:
           parameters,
           createdAt,
           status,
+          candidateCount,
+          validCount,
+          inReviewCount,
         ]
       properties:
         id: { type: string, format: uuid }
@@ -2131,6 +2979,9 @@ components:
         status:
           type: string
           enum: [queued, processing, completed]
+        candidateCount: { type: integer, minimum: 0 }
+        validCount: { type: integer, minimum: 0 }
+        inReviewCount: { type: integer, minimum: 0 }
     MathCandidate:
       type: object
       required:
@@ -2148,6 +2999,8 @@ components:
           reviewedAt,
           testVersionId,
           createdAt,
+          family,
+          figure,
         ]
       properties:
         id: { type: string, format: uuid }
@@ -2204,6 +3057,11 @@ components:
           type: [string, "null"]
           format: uuid
         createdAt: { type: string, format: date-time }
+        family: { type: [string, "null"] }
+        figure:
+          anyOf:
+            - { $ref: "#/components/schemas/MathFigure" }
+            - { type: "null" }
     MathAnswer:
       type: object
       required: [kind, numerator, denominator]
@@ -2213,6 +3071,29 @@ components:
           enum: [integer, rational]
         numerator: { type: integer }
         denominator: { type: integer }
+    MathFigure:
+      oneOf:
+        - type: object
+          required: [kind, w, h]
+          properties:
+            kind: { const: rect }
+            w: { type: integer, minimum: 1 }
+            h: { type: integer, minimum: 1 }
+          additionalProperties: false
+        - type: object
+          required: [kind, a, b]
+          properties:
+            kind: { const: triangle }
+            a: { type: integer, minimum: 1 }
+            b: { type: integer, minimum: 1 }
+          additionalProperties: false
+    MathCandidateCheck:
+      type: object
+      required: [id, label, passed]
+      properties:
+        id: { type: string, enum: [answer, choices, wording, formulas, figure] }
+        label: { type: string }
+        passed: { type: boolean }
     MathExpression:
       oneOf:
         - type: object
@@ -2246,13 +3127,21 @@ components:
         family:
           type: string
           enum:
-            [fraction_addition, percentage_of_quantity, ratio, linear_equation]
+            [
+              fraction_addition,
+              percentage_of_quantity,
+              ratio,
+              linear_equation,
+              rectangle_area,
+              triangle_third_angle,
+            ]
         seed: { type: string }
         variables:
           type: object
           additionalProperties: { type: integer }
         expression: { $ref: "#/components/schemas/MathExpression" }
         answer: { $ref: "#/components/schemas/MathAnswer" }
+        figure: { $ref: "#/components/schemas/MathFigure" }
         constraints:
           type: object
           required: [min, max, nonNegative]
@@ -2272,8 +3161,11 @@ components:
       allOf:
         - { $ref: "#/components/schemas/MathCandidate" }
         - type: object
-          required: [canonicalSpec, provenance]
+          required: [canonicalSpec, provenance, checks]
           properties:
+            checks:
+              type: array
+              items: { $ref: "#/components/schemas/MathCandidateCheck" }
             canonicalSpec:
               anyOf:
                 - { $ref: "#/components/schemas/MathProblemSpec" }
@@ -2302,10 +3194,11 @@ components:
         testId: { type: string, format: uuid }
         versionId: { type: string, format: uuid }
         version: { type: integer }
+        revision: { type: integer }
 
     SectionType:
       type: string
-      enum: [listening, reading, vocabulary, grammar, math]
+      enum: [listening, reading, vocabulary, grammar, math, geometry]
 
     NavigationMode:
       type: string
@@ -2570,6 +3463,7 @@ components:
         prompt: { type: string }
         promptBlocks:
           { type: array, items: { $ref: "#/components/schemas/ContentBlock" } }
+        figure: { $ref: "#/components/schemas/Figure" }
         choices:
           type: array
           items: { $ref: "#/components/schemas/Choice" }
@@ -3145,6 +4039,7 @@ components:
         prompt: { type: string }
         promptBlocks:
           { type: array, items: { $ref: "#/components/schemas/ContentBlock" } }
+        figure: { $ref: "#/components/schemas/Figure" }
         solutionBlocks:
           type: array
           description: Approved worked solution from the frozen question, present only on completed review when after_test was selected.
@@ -3256,7 +4151,285 @@ components:
         mimeType: { type: string }
         byteSize: { type: integer }
         checksum: { type: string }
+        originalName: { type: [string, "null"] }
 
+    Figure:
+      description: A geometry figure drawn from numbers (cm). Triangle `a + b < 180`; angle `0 < deg < 180` or `"?"`.
+      oneOf:
+        - { type: object, required: [kind, w, h], additionalProperties: false, properties: { kind: { const: rect }, w: { type: number, exclusiveMinimum: 0 }, h: { type: number, exclusiveMinimum: 0 } } }
+        - { type: object, required: [kind, a, b], additionalProperties: false, properties: { kind: { const: triangle }, a: { type: number, exclusiveMinimum: 0 }, b: { type: number, exclusiveMinimum: 0 } } }
+        - { type: object, required: [kind, r], additionalProperties: false, properties: { kind: { const: circle }, r: { type: number, exclusiveMinimum: 0 } } }
+        - { type: object, required: [kind, deg], additionalProperties: false, properties: { kind: { const: angle }, deg: { oneOf: [{ type: number, exclusiveMinimum: 0, exclusiveMaximum: 180 }, { const: "?" }] } } }
+    ViolationRule:
+      type: string
+      enum: [too_few_choices, wrong_correct_count, missing_media_asset, duration_mismatch, capped_image_unviewable, no_sections, empty_section, empty_group, invalid_formula, invalid_figure, figure_mismatch, playback_loosened]
+    DraftViolation:
+      type: object
+      required: [rule, detail]
+      properties:
+        rule: { $ref: "#/components/schemas/ViolationRule" }
+        detail: { type: string }
+        questionId: { type: string }
+        sectionId: { type: string }
+        groupId: { type: string }
+    RevisionResult:
+      type: object
+      required: [revision]
+      properties:
+        revision: { type: integer }
+    CreatedRevision:
+      type: object
+      required: [id, revision]
+      properties:
+        id: { type: string, format: uuid }
+        revision: { type: integer }
+    ValidationResult:
+      type: object
+      required: [versionId, revision, valid, violations]
+      properties:
+        versionId: { type: string, format: uuid }
+        revision: { type: integer }
+        valid: { type: boolean }
+        violations: { type: array, items: { $ref: "#/components/schemas/DraftViolation" } }
+    VersionDetail:
+      type: object
+      description: Every row of one version with ids, in display order, answer key included.
+      required: [versionId, testId, slug, version, revision, published, title, level, durationSeconds, sections]
+      properties:
+        versionId: { type: string, format: uuid }
+        testId: { type: string, format: uuid }
+        slug: { type: string }
+        version: { type: integer }
+        revision: { type: integer }
+        published: { type: boolean }
+        title: { type: string }
+        level: { oneOf: [{ $ref: "#/components/schemas/StudentLevel" }, { type: "null" }] }
+        durationSeconds: { type: integer, description: "The sum of the section durations, kept by the server." }
+        sections:
+          type: array
+          items:
+            type: object
+            required: [id, ordinal, title, type, durationSeconds, navigation, allowAnswerChange, playback, instructions, groups]
+            properties:
+              id: { type: string, format: uuid }
+              ordinal: { type: integer }
+              title: { type: string }
+              type: { $ref: "#/components/schemas/SectionType" }
+              durationSeconds: { type: integer }
+              navigation: { $ref: "#/components/schemas/NavigationMode" }
+              allowAnswerChange: { type: boolean }
+              playback: { oneOf: [{ $ref: "#/components/schemas/Playback" }, { type: "null" }] }
+              instructions: { type: array, items: { type: string } }
+              groups:
+                type: array
+                items:
+                  type: object
+                  required: [id, ordinal, stimulus, questions]
+                  properties:
+                    id: { type: string, format: uuid }
+                    ordinal: { type: integer }
+                    stimulus:
+                      oneOf:
+                        - type: object
+                          required: [id, type, title, bodyText, mediaFilename, mediaKind, imageSvg, maxPlays, allowPause, allowSeek]
+                          properties:
+                            id: { type: string, format: uuid }
+                            type: { $ref: "#/components/schemas/StimulusType" }
+                            title: { type: [string, "null"] }
+                            bodyText: { type: [string, "null"] }
+                            mediaFilename: { type: [string, "null"] }
+                            mediaKind: { oneOf: [{ $ref: "#/components/schemas/MediaKind" }, { type: "null" }] }
+                            imageSvg: { type: [string, "null"] }
+                            maxPlays: { type: [integer, "null"] }
+                            allowPause: { type: [boolean, "null"] }
+                            allowSeek: { type: [boolean, "null"] }
+                        - { type: "null" }
+                    questions:
+                      type: array
+                      items:
+                        type: object
+                        required: [id, questionKey, ordinal, prompt, promptBlocks, type, points, tags, figure, locked, solutionBlocks, choices]
+                        properties:
+                          id: { type: string, format: uuid }
+                          questionKey: { type: string }
+                          ordinal: { type: integer }
+                          prompt: { type: string }
+                          promptBlocks: { oneOf: [{ type: array, items: { $ref: "#/components/schemas/ContentBlock" } }, { type: "null" }] }
+                          type: { $ref: "#/components/schemas/QuestionType" }
+                          points: { type: integer }
+                          tags: { type: array, items: { type: string } }
+                          figure: { oneOf: [{ $ref: "#/components/schemas/Figure" }, { type: "null" }] }
+                          locked: { type: boolean, description: A verified worked solution exists; the text cannot be edited. }
+                          solutionBlocks: { oneOf: [{ type: array, items: { $ref: "#/components/schemas/ContentBlock" } }, { type: "null" }] }
+                          choices:
+                            type: array
+                            items:
+                              type: object
+                              required: [id, label, labelBlocks, isCorrect, imageSvg]
+                              properties:
+                                id: { type: string, format: uuid }
+                                label: { type: string }
+                                labelBlocks: { oneOf: [{ type: array, items: { $ref: "#/components/schemas/ContentBlock" } }, { type: "null" }] }
+                                isCorrect: { type: boolean }
+                                imageSvg: { type: [string, "null"] }
+    CreateQuizRequest:
+      type: object
+      required: [title]
+      additionalProperties: false
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        slug: { type: string, pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$", maxLength: 80 }
+        level: { oneOf: [{ $ref: "#/components/schemas/StudentLevel" }, { type: "null" }] }
+    PatchDraftRequest:
+      type: object
+      required: [revision]
+      additionalProperties: false
+      minProperties: 2
+      properties:
+        revision: { type: integer, minimum: 1 }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        level: { oneOf: [{ $ref: "#/components/schemas/StudentLevel" }, { type: "null" }] }
+    SectionFields:
+      type: object
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        type: { $ref: "#/components/schemas/SectionType" }
+        durationSeconds: { type: integer, minimum: 1, maximum: 86400 }
+        navigation: { $ref: "#/components/schemas/NavigationMode" }
+        allowAnswerChange: { type: boolean }
+        playback: { oneOf: [{ $ref: "#/components/schemas/Playback" }, { type: "null" }] }
+        instructions: { type: array, maxItems: 20, items: { type: string, minLength: 1, maxLength: 500 } }
+    AddSectionRequest:
+      allOf:
+        - { $ref: "#/components/schemas/SectionFields" }
+        - type: object
+          required: [revision, title, type, durationSeconds, navigation, allowAnswerChange]
+          properties:
+            revision: { type: integer, minimum: 1 }
+    UpdateSectionRequest:
+      allOf:
+        - { $ref: "#/components/schemas/SectionFields" }
+        - type: object
+          required: [revision]
+          properties:
+            revision: { type: integer, minimum: 1 }
+    StimulusInput:
+      type: object
+      required: [type]
+      properties:
+        type: { $ref: "#/components/schemas/StimulusType" }
+        title: { type: string, minLength: 1 }
+        bodyText: { type: string, minLength: 1 }
+        mediaFilename: { type: string, minLength: 1, description: The `filename` of a media asset. }
+        imageSvg: { type: string, minLength: 1 }
+        maxPlays: { type: integer, minimum: 1 }
+        allowPause: { type: boolean }
+        allowSeek: { type: boolean }
+    AddGroupRequest:
+      type: object
+      required: [revision, sectionId]
+      additionalProperties: false
+      properties:
+        revision: { type: integer, minimum: 1 }
+        sectionId: { type: string, format: uuid }
+        stimulus: { $ref: "#/components/schemas/StimulusInput" }
+    UpdateGroupRequest:
+      type: object
+      required: [revision, stimulus]
+      additionalProperties: false
+      properties:
+        revision: { type: integer, minimum: 1 }
+        stimulus: { oneOf: [{ $ref: "#/components/schemas/StimulusInput" }, { type: "null" }] }
+    AddQuestionRequest:
+      type: object
+      required: [revision, groupId, prompt, type, points, choices]
+      additionalProperties: false
+      properties:
+        revision: { type: integer, minimum: 1 }
+        groupId: { type: string, format: uuid }
+        questionKey: { type: string, minLength: 1, maxLength: 64 }
+        prompt: { type: string, minLength: 1 }
+        promptBlocks: { type: array, items: { $ref: "#/components/schemas/ContentBlock" } }
+        type: { $ref: "#/components/schemas/QuestionType" }
+        points: { type: integer, minimum: 1 }
+        tags: { type: array, items: { type: string, minLength: 1 } }
+        figure: { $ref: "#/components/schemas/Figure" }
+        choices:
+          type: array
+          minItems: 2
+          maxItems: 20
+          items:
+            type: object
+            required: [label, isCorrect]
+            properties:
+              label: { type: string, minLength: 1 }
+              labelBlocks: { type: array, items: { $ref: "#/components/schemas/ContentBlock" } }
+              isCorrect: { type: boolean }
+              imageSvg: { type: string, minLength: 1 }
+    ReorderRequest:
+      type: object
+      required: [revision]
+      additionalProperties: false
+      properties:
+        revision: { type: integer, minimum: 1 }
+        sections: { type: array, items: { type: string, format: uuid }, description: "Every section id once, in the new order." }
+        groups: { type: object, additionalProperties: { type: array, items: { type: string, format: uuid } }, description: "Section id to that section's group ids, complete." }
+        questions: { type: object, additionalProperties: { type: array, items: { type: string, format: uuid } }, description: Group id to that group's complete new question list; a question listed under another group moves there. }
+    PublishRequest:
+      type: object
+      required: [revision]
+      additionalProperties: false
+      properties:
+        revision: { type: integer, minimum: 1, description: The draft revision you read. }
+    AdminMediaItem:
+      allOf:
+        - { $ref: "#/components/schemas/MediaAsset" }
+        - type: object
+          required: [createdAt, usedBy]
+          properties:
+            createdAt: { type: string, format: date-time }
+            usedBy: { type: integer, description: "Stimuli citing this file, across all versions." }
+    AdminMediaPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/AdminMediaItem" } }
+        nextCursor: { type: [string, "null"] }
+    UploadTicketRequest:
+      type: object
+      required: [kind, mimeType]
+      additionalProperties: false
+      properties:
+        kind: { $ref: "#/components/schemas/MediaKind" }
+        mimeType: { type: string, enum: [audio/mpeg, audio/wav, image/png, image/jpeg, image/webp] }
+    UploadTicketCreated:
+      type: object
+      required: [id, token, expiresAt, uploadUrl, browserUrl, curl]
+      properties:
+        id: { type: string, format: uuid }
+        token: { type: string, description: Shown once; only its SHA-256 is stored. }
+        expiresAt: { type: string, format: date-time }
+        uploadUrl: { type: string }
+        browserUrl: { type: string }
+        curl: { type: string }
+    UploadTicketStatus:
+      type: object
+      required: [id, kind, mimeType, status, expiresAt, usedAt, media]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/MediaKind" }
+        mimeType: { type: string }
+        status: { type: string, enum: [pending, used, expired] }
+        expiresAt: { type: string, format: date-time }
+        usedAt: { type: [string, "null"], format: date-time }
+        media: { oneOf: [{ $ref: "#/components/schemas/AdminMediaItem" }, { type: "null" }] }
+    TicketUploadResult:
+      allOf:
+        - { $ref: "#/components/schemas/MediaAsset" }
+        - type: object
+          required: [duplicate]
+          properties:
+            duplicate: { type: boolean, description: The same bytes were already stored; the ticket now points at that file. }
     TestDocument:
       type: object
       description: |
@@ -3321,6 +4494,7 @@ components:
                             }
                           type: { $ref: "#/components/schemas/QuestionType" }
                           points: { type: integer }
+                          figure: { $ref: "#/components/schemas/Figure" }
                           tags:
                             type: array
                             items: { type: string }

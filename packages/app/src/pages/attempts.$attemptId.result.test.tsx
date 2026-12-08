@@ -118,6 +118,28 @@ describe("attempt result page", () => {
     expect(screen.queryByRole("progressbar")).toBeNull()
   })
 
+  it("draws a geometry breakdown row with the shapes icon, not the calculator", () => {
+    renderResult({
+      ...bestResult,
+      score: {
+        ...bestResult.score,
+        sections: [
+          {
+            title: "Geometry",
+            type: "geometry",
+            pointsEarned: 3,
+            pointsPossible: 4,
+          },
+          { title: "Math", type: "math", pointsEarned: 3, pointsPossible: 4 },
+        ],
+      },
+    })
+
+    const [geometry, math] = screen.getAllByTestId("breakdown-row")
+    expect(geometry.querySelector("svg circle")).not.toBeNull()
+    expect(math.querySelector("svg circle")).toBeNull()
+  })
+
   it.each([
     { percentage: 88, headline: "Well done!" },
     { percentage: 80, headline: "Well done!" },

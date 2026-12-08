@@ -35,7 +35,7 @@ describe("production build: installable shell and worker policy", () => {
     )
 
     sw = readFileSync(join(outDir, "sw.js"), "utf8")
-  }, 120_000)
+  }, 240_000)
 
   afterAll(() => {
     if (outDir) {

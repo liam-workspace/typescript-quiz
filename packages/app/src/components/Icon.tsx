@@ -20,12 +20,15 @@ export type IconName =
   | "trash"
   | "book"
   | "calc"
+  | "shapes"
   | "refresh"
   | "logout"
   | "more"
   | "lock"
   | "cloud"
   | "alert"
+  | "pause"
+  | "cal"
 
 const GEOMETRY: Record<IconName, ReactNode> = {
   home: (
@@ -99,6 +102,13 @@ const GEOMETRY: Record<IconName, ReactNode> = {
       <path d="M8 6h8M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01" />
     </>
   ),
+  shapes: (
+    <>
+      <path d="M8 3 2 13h12z" />
+      <rect x="13" y="12" width="8" height="8" rx="1" />
+      <circle cx="7" cy="18" r="3" />
+    </>
+  ),
   refresh: <path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5" />,
   logout: (
     <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
@@ -121,6 +131,18 @@ const GEOMETRY: Record<IconName, ReactNode> = {
     <>
       <path d="M12 9v4M12 17h.01" />
       <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+    </>
+  ),
+  pause: (
+    <>
+      <rect x="6" y="4" width="4" height="16" rx="1" />
+      <rect x="14" y="4" width="4" height="16" rx="1" />
+    </>
+  ),
+  cal: (
+    <>
+      <rect x="3" y="4" width="18" height="18" rx="2" />
+      <path d="M16 2v4M8 2v4M3 10h18" />
     </>
   ),
 }

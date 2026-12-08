@@ -11,12 +11,13 @@ import {
 import type { ListPublishedTestsResult, TestBriefRow } from "@pp/db"
 import { CurrentStudent } from "../auth/current-student.decorator.js"
 import { JwksGuard } from "../auth/jwks.guard.js"
+import { StudentGuard } from "../auth/student.guard.js"
 import { ProblemException } from "../attempts/problem.exception.js"
 import { ProblemExceptionFilter } from "../attempts/problem.filter.js"
 import { CatalogService, type OfflineBundleView } from "./catalog.service.js"
 
 @Controller("tests")
-@UseGuards(JwksGuard)
+@UseGuards(JwksGuard, StudentGuard)
 @UseFilters(ProblemExceptionFilter)
 export class CatalogController {
   constructor(private readonly catalog: CatalogService) {}

@@ -101,11 +101,6 @@ async function renderAt(path: string) {
         path: "/attempts/$attemptId/hand-in",
         component: page("hand-in page"),
       }),
-      createRoute({
-        getParentRoute: () => rootRoute,
-        path: "/admin",
-        component: page("admin page"),
-      }),
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
   })
@@ -135,16 +130,13 @@ describe("AppLayout chrome", () => {
     },
   )
 
-  it.each(["/attempts/a1/run", "/admin"])(
-    "shows no tab bar on %s",
-    async (path) => {
-      await renderAt(path)
+  it("shows no tab bar on the run screen", async () => {
+    await renderAt("/attempts/a1/run")
 
-      expect(
-        screen.queryByRole("navigation", { name: "Main" }),
-      ).not.toBeInTheDocument()
-    },
-  )
+    expect(
+      screen.queryByRole("navigation", { name: "Main" }),
+    ).not.toBeInTheDocument()
+  })
 
   it("marks the current tab and switches route when another tab is tapped", async () => {
     const user = userEvent.setup()
@@ -275,17 +267,11 @@ describe("AppLayout chrome", () => {
     ).toBeInTheDocument()
   })
 
-  it("constrains student screens to the app column but leaves admin full width", async () => {
+  it("constrains student screens to the app column", async () => {
     await renderAt("/")
     expect(document.querySelector(".app-shell")).toHaveClass(
       "app-shell--column",
       "app-shell--tabs",
-    )
-    cleanup()
-
-    await renderAt("/admin")
-    expect(document.querySelector(".app-shell")).not.toHaveClass(
-      "app-shell--column",
     )
   })
 })

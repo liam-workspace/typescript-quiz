@@ -4,9 +4,11 @@ import { useTranslation } from "react-i18next"
 import { RouteErrorView } from "../components/RouteErrorView.js"
 import { z } from "zod"
 import { choiceLabel } from "../components/ChoiceList.js"
+import { FigureView } from "../components/FigureView.js"
 import { Icon } from "../components/Icon.js"
 import { MathContent } from "../components/MathContent.js"
 import { QuestionNavigator } from "../components/QuestionNavigator.js"
+import { SafeInlineSvg } from "../components/SafeInlineSvg.js"
 import { ApiError } from "../lib/api-client.js"
 import type {
   ReviewChoice,
@@ -66,6 +68,7 @@ const sectionTypes = new Set<SectionType>([
   "vocabulary",
   "grammar",
   "math",
+  "geometry",
 ])
 
 type ReviewSectionKind = SectionType | "other"
@@ -168,11 +171,9 @@ function ReviewStimulusView({ stimulus }: ReviewStimulusViewProps) {
         </p>
       ) : null}
       {imageSvgOf(stimulus) ? (
-        <span
-          aria-hidden="true"
+        <SafeInlineSvg
           className="stimulus-image mt-3"
-          // eslint-disable-next-line react/no-danger
-          dangerouslySetInnerHTML={{ __html: imageSvgOf(stimulus) ?? "" }}
+          svg={imageSvgOf(stimulus) ?? ""}
         />
       ) : null}
       {!imageSvgOf(stimulus) && imageUrlOf(stimulus) ? (
@@ -232,14 +233,7 @@ function ReviewChoiceMarker({ choice }: { readonly choice: ReviewChoice }) {
 // pictogram's `stroke="currentColor"` still picks up this row's colour
 // (including the correct/incorrect `.choice` verdict tint here in review).
 function ReviewChoiceImage({ svg }: { readonly svg: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      className="choice-image"
-      // eslint-disable-next-line react/no-danger
-      dangerouslySetInnerHTML={{ __html: svg }}
-    />
-  )
+  return <SafeInlineSvg className="choice-image" svg={svg} />
 }
 
 function ReviewChoiceList({ choices }: ReviewChoiceListProps) {
@@ -415,6 +409,7 @@ export function ReviewScreen({
             current.prompt
           )}
         </h1>
+        {current.figure ? <FigureView figure={current.figure} /> : null}
         {current.outcome === "unanswered" ? (
           <p className="m-notice" role="status">
             {t("review.leftBlankNotice", { ordinal: current.ordinal })}

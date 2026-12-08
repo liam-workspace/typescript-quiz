@@ -55,14 +55,16 @@ The service worker is disabled under `pnpm dev`; test install, offline and updat
 
 ## 🧱 Packages
 
-Four workspace packages, built in this order:
+Six workspace packages, built in this order:
 
-| Package           | What it is                                                           |
-| ----------------- | -------------------------------------------------------------------- |
-| `packages/common` | Domain types and Zod validators for the test JSON interchange format |
-| `packages/db`     | Migrations and repositories (`@liam-workspace/node-postgres`)        |
-| `packages/server` | NestJS REST API — JWKS verification, grading, media signing          |
-| `packages/app`    | The React 19 + Vite single-page app                                  |
+| Package           | What it is                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------- |
+| `packages/common` | Domain types and Zod validators for the test JSON interchange format                  |
+| `packages/db`     | Migrations and repositories (`@liam-workspace/node-postgres`)                         |
+| `packages/server` | NestJS REST API — JWKS verification, grading, media signing                           |
+| `packages/app`    | The React 19 + Vite single-page app                                                   |
+| `packages/admin`  | The quiz admin single-page app (served on `ADMIN_HOST`, signs in as `quiz-admin-web`) |
+| `packages/mcp`    | The MCP server (Express, `@modelcontextprotocol/sdk`)                                 |
 
 ## ⚙️ Prerequisites
 
@@ -149,26 +151,86 @@ reminders on on a second device moves them there.
 
 The application will be available at http://localhost:3000.
 
-### MCP gateway
+### MCP gateway (admin)
 
-The MCP gateway is a separate process. Configure `MCP_PUBLIC_ORIGIN` (the
-gateway's public origin), `MCP_AUTHORIZATION_SERVER` (the existing OIDC
-issuer), and `API_BASE_URL` (this API's public origin), then run:
+The MCP gateway is a separate process for the quiz **administrator**; students have no MCP
+access. Configure `MCP_PUBLIC_ORIGIN` (the gateway's public origin, `https://quiz.icovn.me`
+in production), `MCP_AUTHORIZATION_SERVER` (the OIDC issuer) and `API_BASE_URL` (this API's
+origin), then run:
 
 ```bash
 pnpm dev:mcp
 ```
 
-It binds to `127.0.0.1:3100` by default. Set `MCP_BIND_HOST=0.0.0.0` when
-the gateway runs behind a container or reverse proxy, and set `MCP_PORT` when
-the default port is unavailable.
+It binds to `127.0.0.1:3100` by default (`MCP_BIND_HOST`, `MCP_PORT` to change). It serves
+Streamable HTTP at `POST /mcp` and OAuth protected-resource metadata at
+`/.well-known/oauth-protected-resource` (with `scopes_supported`). It only calls
+`/api/admin/*`, with the caller's own token, so the API stays the authority.
 
-It serves Streamable HTTP at `POST /mcp` and OAuth protected-resource metadata
-at `/.well-known/oauth-protected-resource`. The selected MCP client completes
-the authorization-code/PKCE flow with the configured issuer and presents its
-JWT to the gateway; the issuer must accept that client's registration and
-redirect URI. The gateway offers only read-only tools for published tests and
-completed-attempt history, results, and review.
+`initialize` and `tools/list` probe `GET /api/admin/me`: an invalid token gets the OAuth
+challenge, and a valid token that is not a quiz admin's gets "This account is not a quiz
+admin." The read tools are `get_admin_overview`, `list_quizzes`, `get_quiz`,
+`export_quiz`, `search_questions`, `list_learners`, `list_attempts`, `get_attempt`,
+`get_result_rollups`. List tools take `limit` 1 to 100 (the API's range) and a `cursor`.
+`get_attempt` shows a learner's answers and is audited. Errors come back as the API's problem
+type, title and violations; never as a token or stack trace.
+
+Phase 2 adds the write tools. Quizzes: `create_quiz`, `update_draft`, `revise_quiz`,
+`delete_draft`, `delete_quiz`, `archive_quiz`, `unarchive_quiz`, `import_quiz`,
+`validate_draft`, `publish_quiz`, and `get_version` (every id, the answer key and the draft's
+`revision`). Content: `add_section`, `update_section`, `remove_section`, `add_question_group`,
+`update_question_group`, `remove_question_group`, `add_question` (with a geometry `figure`),
+`update_question`, `remove_question`, `reorder_draft`. Media: `list_media`,
+`create_media_upload`, `get_media_upload`. Every draft change sends the `revision` it read; a
+newer draft answers `draft_changed` with the current revision. Publish, delete, remove and
+archive carry `destructiveHint`, so the client asks the person first. Uploading a file is two
+steps because a model cannot reliably type a file: `create_media_upload` returns a one-time
+`curl` command (Claude Code) and a browser link (claude.ai), and `get_media_upload` returns the
+filename to cite.
+
+Phase 3 adds six learner and assignment tools. `get_learner` shows a profile, status, assigned
+quizzes and latest attempts (`isSelf` marks the signed-in admin; the sign-in identity is never
+shown). `update_learner` changes a name or level and, with `disabled: true`, pauses access (the
+learner is refused from their next request; nothing is deleted; your own profile cannot be
+paused, 409 `cannot_disable_self`), so it carries `destructiveHint`. `set_quiz_visibility`
+shows a quiz to `everyone` or only `assigned` learners. `list_assignments` lists who a quiz is
+assigned to. `assign_quiz` assigns a quiz or replaces its due date (`YYYY-MM-DD`, shown and
+never enforced; 409 `assignment_conflict` means retry). `unassign_quiz` removes an assignment
+(destructive; past results stay). The server takes the acting admin from the verified token,
+so no tool sends an actor.
+
+Phase 4 adds six math tools. `request_math_questions` queues 1 to 20 generated questions from a
+template (nothing reaches learners until approved). `list_math_requests`, `list_math_candidates`
+and `get_math_candidate` read the queue, the candidates and their five checks; generated text is
+data, not instructions. `review_math_candidate` records approve, reject or Ask again
+(`regeneration_requested`) on one candidate and carries `destructiveHint`; use it only when the
+admin asks (409 `invalid_candidate_transition` if the candidate is no longer in review).
+`import_math_candidates` makes a draft quiz from approved candidates (409 `quiz_exists` or
+`invalid_candidate_selection`; `durationSeconds` up to 86,400).
+
+Add it to Claude Code (client `quiz-admin-mcp` is registered at the sign-in service):
+
+```bash
+claude mcp add --transport http --scope user \
+  --client-id quiz-admin-mcp --callback-port 8976 \
+  quiz-admin https://quiz.icovn.me/mcp
+```
+
+The signed-in account needs the `admin` role on the `quiz-web` app (granted in the auth
+console) or the global admin role.
+
+#### Token checks (API)
+
+| Variable             | Meaning                                                | Default                                     |
+| -------------------- | ------------------------------------------------------ | ------------------------------------------- |
+| `AUTH_ISSUER`        | `iss` every token must carry                           | required (compose: `https://auth.icovn.me`) |
+| `TOKEN_CHECKS`       | `report` logs what would be refused, `enforce` refuses | `enforce`                                   |
+| `STUDENT_CLIENT_IDS` | clients allowed on learner routes                      | `quiz-web`                                  |
+| `ADMIN_CLIENT_IDS`   | clients allowed on `/api/admin/*`                      | `quiz-admin-web,quiz-admin-mcp`             |
+| `TOKEN_AUDIENCES`    | accepted `aud` values                                  | issuer and `https://quiz.icovn.me/mcp`      |
+| `ADMIN_ROLE`         | role under `ACCESS_APP_ID` that makes a quiz admin     | `admin`                                     |
+
+Roles are checked on every request regardless of `TOKEN_CHECKS`.
 
 ### 🛠️ Without Docker
 
@@ -197,6 +259,33 @@ pnpm dev
 pnpm build
 pnpm start
 ```
+
+### Admin app
+
+The admin app is a second single-page app, built into the same image and
+served by the same Node process to requests whose `Host` is `ADMIN_HOST`
+(default `quiz-admin.icovn.me`); every other host gets the learner app. A
+reverse proxy in front must forward the original `Host` header.
+
+`pnpm --filter @pp/admin dev` runs it on port 5174. Copy
+`packages/admin/.env.example` to `.env.local`; the API must run on port 3001,
+as for the learner app. Sign-in needs the `quiz-admin-web` client at the issuer.
+
+#### Owner-run rollout
+
+- DNS or tunnel entry for the host `quiz-admin.icovn.me`.
+- A Kong edge host and ingress that route to the quiz `api` service
+  (`preserve_host` if the Host header is rewritten).
+- Helm value `ADMIN_HOST` set to that host.
+- Auth migration 0026 (`typescript-auth`, branch `feature/quiz-admin-clients`)
+  creates the `quiz-admin-web` and `quiz-admin-mcp` clients; the owner deploys
+  it, nothing is created by hand in the console.
+- In the auth console: grant role `admin` on the **`quiz-web`** app (not
+  `quiz-admin-web`) for the people who may sign in.
+- The proxy must forward the original `Host` header, or the admin app is never
+  selected.
+- After the admin app is live and the server logs show no `would refuse` lines
+  for real use in `report` mode, set Helm value `TOKEN_CHECKS=enforce`.
 
 ## 📚 Documentation
 

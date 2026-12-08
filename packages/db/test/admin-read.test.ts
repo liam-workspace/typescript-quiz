@@ -259,6 +259,12 @@ describe("admin read projections", () => {
           {
             id: ids[0],
             prompt: "Draft question",
+            testId: f.testId,
+            testTitle: expect.any(String) as string,
+            versionId,
+            draft: true,
+            sectionTitle: expect.any(String) as string,
+            sectionType: expect.any(String) as string,
             choices: [
               {
                 id: "f1000000-0000-0000-0000-000000000001",
@@ -706,10 +712,11 @@ describe("admin read projections", () => {
       await finishAttempt(pool, f)
       const otherId = "11111111-1111-1111-1111-111111111112"
       await pool.query(
-        `INSERT INTO student (id, subject_claim, email, display_name)
-        VALUES ($1, 'another', 'other@example.test', 'Tom')`,
+        `INSERT INTO student (id, subject_claim, email, display_name, level)
+        VALUES ($1, 'another', 'other@example.test', 'Tom', 'primary-step-2')`,
         [otherId],
       )
+      await pool.query(`UPDATE student SET disabled_at = now() WHERE id = $1`, [otherId])
       const first = await listAdminLearners(pool, {
         limit: 1,
         cursor: null,
@@ -722,6 +729,8 @@ describe("admin read projections", () => {
           id: f.studentId,
           displayName: "Tom",
           email: "tom@example.test",
+          level: null,
+          disabled: false,
           attemptCount: 1,
         },
       ])
@@ -735,6 +744,8 @@ describe("admin read projections", () => {
           id: otherId,
           displayName: "Tom",
           email: "other@example.test",
+          level: "primary-step-2",
+          disabled: true,
           attemptCount: 0,
           lastAttemptAt: null,
         },

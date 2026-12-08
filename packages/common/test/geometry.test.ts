@@ -136,6 +136,7 @@ describe("geometry verifier", () => {
     ["zero side", { kind: "rect", w: 0, h: 5 }],
     ["fractional side", { kind: "rect", w: 2.5, h: 4 }],
     ["wrong kind", { kind: "triangle", a: 50, b: 60 }],
+    ["right keys, wrong kind", { kind: "triangle", w: 8, h: 5 }],
     ["extra field", { kind: "rect", w: 8, h: 5, unit: "cm" }],
     ["string number", { kind: "rect", w: "8", h: 5 }],
   ])("rejects a rectangle figure with a %s", (_label, figure) => {

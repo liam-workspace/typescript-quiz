@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import "../i18n.js"
@@ -822,6 +822,27 @@ describe("ImportScreen", () => {
     act(() => {
       finish?.()
     })
+  })
+
+  it("sends once when the form is submitted twice before it re-renders", async () => {
+    const submit = vi.fn(() => new Promise<void>(() => undefined))
+
+    renderWithRouter(
+      <ImportScreen
+        page={{ items: [approved("c1", 9)], nextCursor: null }}
+        submit={submit}
+      />,
+      "/candidates/import",
+    )
+    const form = screen
+      .getByRole("button", { name: "Create draft quiz" })
+      .closest("form")
+
+    if (!form) throw new Error("no form")
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+
+    expect(submit).toHaveBeenCalledTimes(1)
   })
 
   it("shows at most the first 100 approved questions even if the reply holds more", () => {

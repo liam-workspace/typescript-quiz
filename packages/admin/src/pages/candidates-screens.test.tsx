@@ -845,8 +845,8 @@ describe("ImportScreen", () => {
 
     if (!form) {
       throw new Error("no form")
-
     }
+
     fireEvent.submit(form)
     fireEvent.submit(form)
 

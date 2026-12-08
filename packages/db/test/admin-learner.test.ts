@@ -101,3 +101,43 @@ describe("learner isolation", () => {
     })
   }, 120_000)
 })
+
+describe("learner detail shape", () => {
+  it("returns every field with distinct seeded values", async () => {
+    await withDatabase(async (pool) => {
+      const fx = await seedPublishedTest(pool)
+      const other = await addStudent(pool, "Ann")
+      const quiz2 = await addHiddenQuiz(pool, "second")
+      await upsertAssignment(pool, { testId: fx.testId, studentId: fx.studentId, dueDate: "2026-12-10" }, ACTOR)
+      await upsertAssignment(pool, { testId: quiz2.testId, studentId: fx.studentId, dueDate: "2026-11-01" }, ACTOR)
+      await upsertAssignment(pool, { testId: quiz2.testId, studentId: other, dueDate: null }, ACTOR)
+      const at = new Date("2026-12-01T10:00:00.000Z")
+      const a1 = await finishAttempt(pool, fx.studentId, fx.versionId, at)
+      await pool.query(`UPDATE attempt SET points_earned = 3, points_possible = 5 WHERE id = $1`, [a1])
+      const a2 = await finishAttempt(pool, other, quiz2.versionId, at)
+      await pool.query(`UPDATE attempt SET points_earned = 1, points_possible = 9 WHERE id = $1`, [a2])
+      const student = (await pool.query<{ created_at: Date; a: Date }>(
+        `SELECT s.created_at, (SELECT max(created_at) FROM attempt WHERE student_id = s.id) AS a FROM student s WHERE s.id = $1`, [fx.studentId])).rows[0]
+      const created = (await pool.query<{ test_id: string; created_at: Date }>(`SELECT test_id, created_at FROM test_assignment WHERE student_id = $1`, [fx.studentId])).rows
+      const assignedAt = (testId: string) => created.find((r) => r.test_id === testId)!.created_at.toISOString()
+
+      expect(await loadAdminLearner(pool, { id: fx.studentId, today: TODAY })).toEqual({
+        id: fx.studentId,
+        subjectClaim: "sub-tom",
+        displayName: "Tom",
+        email: "tom@example.test",
+        level: null,
+        disabled: false,
+        disabledAt: null,
+        createdAt: student.created_at.toISOString(),
+        attemptCount: 1,
+        lastAttemptAt: student.a.toISOString(),
+        assignments: [
+          { testId: quiz2.testId, testTitle: "Quiz second", dueDate: "2026-11-01", state: "overdue", assignedAt: assignedAt(quiz2.testId) },
+          { testId: fx.testId, testTitle: "TOEFL Primary — Practice Test 04", dueDate: "2026-12-10", state: "done", assignedAt: assignedAt(fx.testId) },
+        ],
+        attempts: [{ attemptId: a1, testId: fx.testId, testTitle: "TOEFL Primary — Practice Test 04", learnerId: fx.studentId, score: 3, maxScore: 5, completedAt: at.toISOString() }],
+      })
+    })
+  }, 120_000)
+})

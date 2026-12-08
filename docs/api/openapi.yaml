@@ -2854,7 +2854,7 @@ components:
           type: array
           items: { $ref: "#/components/schemas/AdminResultRollup" }
     TestVisibility: { type: string, enum: [everyone, assigned] }
-    AssignmentState: { type: string, enum: [not_started, done, overdue] }
+    AssignmentState: { type: string, enum: [not_started, done], description: "Never overdue: that depends on the viewer's calendar day, so clients compare dueDate with their own local day." }
     AdminLearnerPatch:
       type: object
       minProperties: 1

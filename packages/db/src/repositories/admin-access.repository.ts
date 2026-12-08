@@ -19,7 +19,7 @@ interface AssignmentDbRow {
 
 export async function loadTestAccess(
   db: PgQueryable,
-  input: { testId: string; today: string },
+  input: { testId: string },
 ): Promise<AdminTestAccess | null> {
   const test = await db.query<{ visibility: AdminTestVisibility }>(
     `SELECT visibility FROM test WHERE id = $1`,
@@ -30,7 +30,7 @@ export async function loadTestAccess(
     return null
   }
 
-  // `done` beats `overdue`: a finished quiz is never late.
+  // No "overdue" here: that is the viewer's calendar day, decided by the client.
   const { rows } = await db.query<AssignmentDbRow>(
     `SELECT ta.id, ta.student_id, s.display_name, s.email,
             s.disabled_at IS NOT NULL AS disabled, ta.due_date::text AS due_date,
@@ -39,13 +39,12 @@ export async function loadTestAccess(
               WHEN EXISTS (SELECT 1 FROM attempt a JOIN test_version v ON v.id = a.test_version_id
                             WHERE a.student_id = ta.student_id AND v.test_id = ta.test_id
                               AND a.status <> 'in_progress') THEN 'done'
-              WHEN ta.due_date IS NOT NULL AND ta.due_date < $2::date THEN 'overdue'
               ELSE 'not_started'
             END AS state
        FROM test_assignment ta JOIN student s ON s.id = ta.student_id
       WHERE ta.test_id = $1
       ORDER BY s.display_name, s.id LIMIT ${ASSIGNMENT_LIST_CAP}`,
-    [input.testId, input.today],
+    [input.testId],
   )
 
   return {

@@ -133,7 +133,8 @@ export type AdminLearnerLevel = "primary-step-1" | "primary-step-2"
 
 export type AdminTestVisibility = "everyone" | "assigned"
 
-export type AdminAssignmentState = "not_started" | "done" | "overdue"
+/** Never "overdue": that depends on the viewer's calendar day (see `dueStatus`). */
+export type AdminAssignmentState = "not_started" | "done"
 
 export interface AdminLearnerSummary {
   id: string

@@ -1,15 +1,32 @@
-import type { AdminAssignmentState, AdminLearnerLevel } from "@pp/common"
+import {
+  dueStatus,
+  type AdminAssignmentState,
+  type AdminLearnerLevel,
+} from "@pp/common"
+import { localToday } from "./day.js"
 
-export function stateChip(state: AdminAssignmentState): {
-  tone: "good" | "bad" | ""
+// Overdue / due today is the VIEWER's calendar day against the bare due date;
+// the server only says whether the quiz is done.
+export function stateChip(
+  state: AdminAssignmentState,
+  dueDate: string | null,
+  today: string = localToday(),
+): {
+  tone: "good" | "bad" | "warn" | ""
   label: string
 } {
   if (state === "done") {
     return { tone: "good", label: "Done" }
   }
 
-  return state === "overdue"
-    ? { tone: "bad", label: "Overdue" }
+  const due = dueStatus(dueDate, today)
+
+  if (due === "overdue") {
+    return { tone: "bad", label: "Overdue" }
+  }
+
+  return due === "today"
+    ? { tone: "warn", label: "Due today" }
     : { tone: "", label: "Not started" }
 }
 

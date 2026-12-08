@@ -1,3 +1,5 @@
+import { localCalendarDay } from "@pp/common"
+
 // "3 Dec 2026" from `YYYY-MM-DD` or a timestamp; shown as is when unreadable.
 // Unlike format.ts#formatDay it reads the calendar day itself, so a due date
 // never shifts by a day in another time zone.
@@ -19,8 +21,5 @@ export function formatCalendarDay(value: string): string {
 }
 
 // The browser's LOCAL calendar day, the "today" a person means.
-export function localToday(now: Date = new Date()): string {
-  const two = (n: number): string => String(n).padStart(2, "0")
-
-  return `${String(now.getFullYear())}-${two(now.getMonth() + 1)}-${two(now.getDate())}`
-}
+export const localToday = (now: Date = new Date()): string =>
+  localCalendarDay(now)

@@ -69,7 +69,7 @@ describe("assignments", () => {
     })
   }, 120_000)
 
-  it("lists who is assigned: done, overdue, not started, paused", async () => {
+  it("lists who is assigned: done, not started (never overdue), paused", async () => {
     await withDatabase(async (pool) => {
       const fx = await seedPublishedTest(pool)
       const late = await addStudent(pool, "Late")
@@ -79,13 +79,13 @@ describe("assignments", () => {
       }
       await finishAttempt(pool, fx.studentId, fx.versionId)
       await pool.query(`UPDATE student SET disabled_at = now() WHERE id = $1`, [early])
-      const access = await loadTestAccess(pool, { testId: fx.testId, today: "2026-12-02" })
+      const access = await loadTestAccess(pool, { testId: fx.testId })
       const by = Object.fromEntries((access?.assignments ?? []).map((a) => [a.learnerName, a]))
       expect(access?.visibility).toBe("everyone")
       expect(by.Tom.state).toBe("done")
-      expect(by.Late.state).toBe("overdue")
+      expect(by.Late.state).toBe("not_started")
       expect(by.Early).toMatchObject({ state: "not_started", learnerDisabled: true, assignedBy: ACTOR.subject })
-      expect(await loadTestAccess(pool, { testId: NOBODY, today: "2026-12-02" })).toBeNull()
+      expect(await loadTestAccess(pool, { testId: NOBODY })).toBeNull()
     })
   }, 120_000)
 })
@@ -107,9 +107,9 @@ describe("correlations across quizzes and learners", () => {
       await finishAttempt(pool, fx.studentId, other.versionId)
 
       const state = async (testId: string) =>
-        Object.fromEntries(((await loadTestAccess(pool, { testId, today: "2026-12-02" }))?.assignments ?? []).map((a) => [a.learnerName, a.state]))
-      expect(await state(fx.testId)).toEqual({ Tom: "overdue", Ann: "overdue" })
-      expect(await state(other.testId)).toEqual({ Tom: "done", Ann: "overdue" })
+        Object.fromEntries(((await loadTestAccess(pool, { testId }))?.assignments ?? []).map((a) => [a.learnerName, a.state]))
+      expect(await state(fx.testId)).toEqual({ Tom: "not_started", Ann: "not_started" })
+      expect(await state(other.testId)).toEqual({ Tom: "done", Ann: "not_started" })
 
       const [{ updated_at: before }] = (await pool.query<{ updated_at: Date }>(`SELECT updated_at FROM test_assignment WHERE test_id = $1 AND student_id = $2`, [fx.testId, ann])).rows
       await upsertAssignment(pool, { testId: fx.testId, studentId: ann, dueDate: "2026-12-31" }, ACTOR)
@@ -131,7 +131,7 @@ describe("correlations across quizzes and learners", () => {
       expect((await pool.query<{ visibility: string }>(`SELECT visibility FROM test WHERE id = $1`, [other.testId])).rows[0].visibility).toBe("everyone")
       expect(await stamp()).toBeGreaterThan(stampBefore)
 
-      // A due date of today is not overdue yet.
+      // A due date of today stays not started too.
       await upsertAssignment(pool, { testId: other.testId, studentId: ann, dueDate: "2026-12-02" }, ACTOR)
       expect((await state(other.testId)).Ann).toBe("not_started")
     })

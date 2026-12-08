@@ -113,6 +113,28 @@ describe("due dates", () => {
     }
   })
 
+  it("decides overdue on the phone's local day at UTC+7 and UTC-5", () => {
+    const previous = process.env.TZ
+    // 2026-12-07 18:30 UTC: the 8th at UTC+7, still the 7th at UTC-5.
+    const instant = new Date("2026-12-07T18:30:00Z")
+    const state = (due: string): string =>
+      dueState(card("a", { dueDate: due }), localToday(instant))
+
+    try {
+      process.env.TZ = "Asia/Bangkok"
+      expect(state("2026-12-07")).toBe("overdue")
+      process.env.TZ = "America/Bogota"
+      expect(state("2026-12-07")).toBe("upcoming")
+      expect(state("2026-12-06")).toBe("overdue")
+    } finally {
+      if (previous === undefined) {
+        delete process.env.TZ
+      } else {
+        process.env.TZ = previous
+      }
+    }
+  })
+
   it("formats a day without shifting it, and returns unreadable input unchanged", () => {
     expect(formatDueDay("2026-12-03", "en")).toMatch(/3/)
     expect(formatDueDay("2026-12-03", "en")).toMatch(/Dec/)

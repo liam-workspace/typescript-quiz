@@ -1,10 +1,10 @@
 import type { PgPool } from "@liam-workspace/node-postgres"
 import { HttpStatus, Inject, Injectable } from "@nestjs/common"
-import { adminAssignmentSchema, adminVisibilitySchema, type AdminTestAccess, type Clock } from "@pp/common"
+import { adminAssignmentSchema, adminVisibilitySchema, type AdminTestAccess } from "@pp/common"
 import { loadTestAccess, removeAssignment, setTestVisibility, upsertAssignment, type AssignOutcome, type AuditActor } from "@pp/db/admin"
 import { ProblemException } from "../attempts/problem.exception.js"
-import { CLOCK, JOB_POOL, REQUEST_POOL } from "../database/tokens.js"
-import { calendarDay, isUuid, learnerNotFound, testNotFound } from "./params.js"
+import { JOB_POOL, REQUEST_POOL } from "../database/tokens.js"
+import { isUuid, learnerNotFound, testNotFound } from "./params.js"
 
 const FOREIGN_KEY_VIOLATION_SQLSTATE = "23503"
 
@@ -44,11 +44,10 @@ export class AdminAssignmentsService {
   constructor(
     @Inject(JOB_POOL) private readonly pool: PgPool,
     @Inject(REQUEST_POOL) private readonly readPool: PgPool,
-    @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
   async access(testId: string): Promise<AdminTestAccess> {
-    const found = isUuid(testId) ? await loadTestAccess(this.readPool, { testId, today: calendarDay(this.clock) }) : null
+    const found = isUuid(testId) ? await loadTestAccess(this.readPool, { testId }) : null
 
     if (!found) {
       throw testNotFound()

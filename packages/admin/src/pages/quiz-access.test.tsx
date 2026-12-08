@@ -87,7 +87,7 @@ describe("QuizAccessScreen", () => {
           access({
             assignments: [
               row({
-                state: "overdue",
+                state: "not_started",
                 learnerDisabled: true,
               }) as AdminTestAccess["assignments"][number],
             ],

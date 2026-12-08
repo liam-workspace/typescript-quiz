@@ -21,6 +21,7 @@
     "import:toefl-primary": "pnpm build && node scripts/import-toefl-primary.ts",
     "export:toefl-primary": "pnpm build && node scripts/export-toefl-primary.ts",
     "import:fixtures": "pnpm build && node scripts/import-fixtures.ts",
+    "scan:svg": "pnpm --filter @pp/common build && pnpm --filter @pp/db build && node scripts/scan-stored-svg.ts",
     "lint:api": "redocly lint docs/api/openapi.yaml",
     "dev:mcp": "dotenv -e .env -- pnpm --filter @pp/mcp build && pnpm --filter @pp/mcp exec node dist/main.js"
   },

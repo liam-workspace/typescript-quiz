@@ -173,6 +173,7 @@ describe("LearnersScreen", () => {
     const zone = process.env.TZ
 
     process.env.TZ = "Asia/Ho_Chi_Minh"
+
     try {
       renderWithRouter(
         <LearnersScreen
@@ -205,6 +206,7 @@ describe("LearnersScreen", () => {
       .mockRejectedValueOnce(new Error("denied"))
 
     vi.stubGlobal("navigator", { clipboard: { writeText } })
+
     try {
       renderWithRouter(
         <LearnersScreen

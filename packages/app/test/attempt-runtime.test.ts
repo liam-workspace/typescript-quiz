@@ -9,8 +9,7 @@ const token = { sub: "sub-1" }
 
 vi.mock("../src/lib/auth.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/auth.js")>()),
-  currentAccessToken: () =>
-    `x.${btoa(JSON.stringify({ sub: token.sub }))}.y`,
+  currentAccessToken: () => `x.${btoa(JSON.stringify({ sub: token.sub }))}.y`,
 }))
 
 describe("getAttemptRuntime", () => {
@@ -37,21 +36,24 @@ describe("the production runtime honours the access hold", () => {
   })
 
   const fetchOk = (): ReturnType<typeof vi.fn> =>
-    vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
-      const body = JSON.parse(String(init?.body)) as {
+    vi.fn<typeof fetch>().mockImplementation((_url, init) => {
+      const raw = typeof init?.body === "string" ? init.body : "{}"
+      const body = JSON.parse(raw) as {
         attemptId: string
         events: Array<{ eventSeq: number }>
       }
 
-      return Response.json({
-        attemptId: body.attemptId,
-        ackedThrough: body.events.at(-1)?.eventSeq ?? 0,
-        applied: body.events.length,
-        late: 0,
-        rejected: 0,
-        answersAcked: 0,
-        finalized: null,
-      })
+      return Promise.resolve(
+        Response.json({
+          attemptId: body.attemptId,
+          ackedThrough: body.events.at(-1)?.eventSeq ?? 0,
+          applied: body.events.length,
+          late: 0,
+          rejected: 0,
+          answersAcked: 0,
+          finalized: null,
+        }),
+      )
     })
 
   async function seed(id: string, ownerSub: string) {

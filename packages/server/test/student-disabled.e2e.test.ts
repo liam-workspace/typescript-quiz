@@ -22,17 +22,17 @@ describe("a paused learner", () => {
 
   beforeAll(async () => {
     app = await createTestApp()
-    token = (await provisionStudent(app, SUB)).token
+    ;({ token } = await provisionStudent(app, SUB))
   })
   afterAll(async () => {
     await app?.close()
   })
 
-  const http = () => (app as TestApp).http.getHttpServer() as App
+  const http = () => app!.http.getHttpServer() as App
   const call = (method: "get" | "post" | "put" | "patch", path: string, bearer = token) =>
     request(http())[method](path).set("Authorization", `Bearer ${bearer}`).send({})
   const setPaused = (paused: boolean) =>
-    (app as TestApp).get<PgPool>(REQUEST_POOL).query(`UPDATE student SET disabled_at = ${paused ? "now()" : "NULL"} WHERE subject_claim = $1`, [SUB])
+    app!.get<PgPool>(REQUEST_POOL).query(`UPDATE student SET disabled_at = ${paused ? "now()" : "NULL"} WHERE subject_claim = $1`, [SUB])
 
   it("is refused on the very next request, same token, on every learner route; restored on resume", async () => {
     await call("get", "/api/me").expect(200)
@@ -49,17 +49,17 @@ describe("a paused learner", () => {
   it("is not un-paused by signing in again", async () => {
     await setPaused(true)
     await call("post", "/api/session").expect(403)
-    const { rows } = await (app as TestApp).get<PgPool>(REQUEST_POOL).query(`SELECT disabled_at FROM student WHERE subject_claim = $1`, [SUB])
+    const { rows } = await app!.get<PgPool>(REQUEST_POOL).query<{ disabled_at: Date | null }>(`SELECT disabled_at FROM student WHERE subject_claim = $1`, [SUB])
     expect(rows[0].disabled_at).not.toBeNull()
   })
 
   it("reads role_not_granted for a token without the role, and leaves others and /health alone", async () => {
-    const noRole = await (app as TestApp).mint({ sub: SUB, email: "x@example.test", rolesByApp: {} })
+    const noRole = await app!.mint({ sub: SUB, email: "x@example.test", rolesByApp: {} })
     expect((await call("get", "/api/me", noRole)).body).toMatchObject({ type: "role_not_granted" })
-    const other = await provisionStudent(app as TestApp, "sub-other-kid")
+    const other = await provisionStudent(app!, "sub-other-kid")
     await call("get", "/api/me", other.token).expect(200)
     await request(http()).get("/health").expect(200)
-    const admin = await (app as TestApp).mint({ sub: "oidc|an-admin", email: "a@example.test", isAdmin: true })
+    const admin = await app!.mint({ sub: "oidc|an-admin", email: "a@example.test", isAdmin: true })
     await request(http()).get("/api/admin/overview").set("Authorization", `Bearer ${admin}`).expect(200)
     await setPaused(false)
   })

@@ -32,13 +32,13 @@ describe("learner tool surface", () => {
     expect(new Set(allTools.map((t) => t.name)).size).toBe(allTools.length)
   })
 
-  it("declares read-only or destructive correctly: unassign and update_learner (it can pause) are destructive", () => {
+  it("declares read-only or destructive correctly: unassign, update_learner (it can pause) and set_quiz_visibility (narrowing hides a quiz) are destructive", () => {
     const flags = Object.fromEntries(learnerTools.map((t) => [t.name, [t.annotations?.readOnlyHint === true, t.annotations?.destructiveHint === true, t.annotations?.idempotentHint === true]]))
 
     expect(flags).toEqual({
       get_learner: [true, false, true],
       update_learner: [false, true, false],
-      set_quiz_visibility: [false, false, true],
+      set_quiz_visibility: [false, true, true],
       list_assignments: [true, false, true],
       assign_quiz: [false, false, true],
       unassign_quiz: [false, true, false],
@@ -66,7 +66,6 @@ describe("learner tool surface", () => {
 
   it("never sends an actor, a subject claim or any identity field in a body", () => {
     for (const t of learnerTools) {
-      expect(Object.keys(t.inputSchema.properties ?? {}), t.name).not.toEqual(expect.arrayContaining(["actor"]))
       expect(t.argumentNames.some((n) => /actor|subject|sub$/iu.test(n)), t.name).toBe(false)
     }
     expect(() => tool("update_learner").requestFor({ learnerId: L, disabled: true, actor: "x" })).toThrow(ZodError)
@@ -81,7 +80,6 @@ describe("tool to request mapping", () => {
     ["set_quiz_visibility", { testId: T, visibility: "assigned" }, { method: "PUT", path: `/api/admin/tests/${T}/visibility`, body: { visibility: "assigned" } }],
     ["list_assignments", { testId: T }, { method: "GET", path: `/api/admin/tests/${T}/assignments` }],
     ["assign_quiz", { testId: T, learnerId: L, dueDate: "2026-12-10" }, { method: "PUT", path: `/api/admin/tests/${T}/assignments/${L}`, body: { dueDate: "2026-12-10" } }],
-    ["assign_quiz", { testId: T, learnerId: L }, { method: "PUT", path: `/api/admin/tests/${T}/assignments/${L}`, body: { dueDate: null } }],
     ["assign_quiz", { testId: T, learnerId: L, dueDate: null }, { method: "PUT", path: `/api/admin/tests/${T}/assignments/${L}`, body: { dueDate: null } }],
     ["unassign_quiz", { testId: T, learnerId: L }, { method: "DELETE", path: `/api/admin/tests/${T}/assignments/${L}` }],
   ])("%s %j", (name, args, call) => {
@@ -99,6 +97,8 @@ describe("tool to request mapping", () => {
     ["update_learner", { learnerId: L, displayName: "a\u0000b" }],
     ["update_learner", { learnerId: L, displayName: "a\ud800b" }],
     ["set_quiz_visibility", { testId: T, visibility: "hidden" }],
+    ["assign_quiz", { testId: T, learnerId: L }],
+    ["assign_quiz", { testId: T, learnerId: L, dueDate: undefined }],
     ["assign_quiz", { testId: T, learnerId: L, dueDate: "2026-02-30" }],
     ["assign_quiz", { testId: T, learnerId: L, dueDate: "2026-12-10T10:00:00Z" }],
     ["assign_quiz", { testId: T, learnerId: L, dueDate: "1999-12-31" }],
@@ -107,6 +107,10 @@ describe("tool to request mapping", () => {
     ["unassign_quiz", { testId: T }],
   ])("refuses %s with %j before building any request", (name, args) => {
     expect(() => tool(name).requestFor(args)).toThrow(ZodError)
+  })
+
+  it("requires dueDate on assign_quiz in the advertised schema", () => {
+    expect(tool("assign_quiz").inputSchema.required).toEqual(["testId", "learnerId", "dueDate"])
   })
 
   it("accepts the due date range's edges", () => {

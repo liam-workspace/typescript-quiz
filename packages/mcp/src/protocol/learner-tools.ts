@@ -9,6 +9,8 @@ import {
 } from "./admin-tools.js"
 
 const IDEMPOTENT_WRITE = { ...WRITE, idempotentHint: true }
+/** Narrowing hides a quiz at once, so it is not an additive change. */
+const IDEMPOTENT_DESTRUCTIVE = { ...DESTRUCTIVE, idempotentHint: true }
 
 const learnerId = id
 const testId = id
@@ -95,10 +97,10 @@ export const learnerTools: readonly AdminTool[] = [
   defineTool({
     name: "set_quiz_visibility",
     description:
-      "Show a quiz to everyone ('everyone', the default) or only to the learners it is assigned to ('assigned'). A learner already inside an attempt can finish it.",
+      "Show a quiz to everyone ('everyone', the default) or only to the learners it is assigned to ('assigned'). Narrowing to 'assigned' hides the quiz at once from every learner it is not assigned to; a learner already inside an attempt can finish it. Ask the person first.",
     contractPath: "/admin/tests/{testId}/visibility",
     method: "PUT",
-    annotations: IDEMPOTENT_WRITE,
+    annotations: IDEMPOTENT_DESTRUCTIVE,
     schema: z.strictObject({ testId, visibility }),
     properties: {
       testId: uuidProperty,
@@ -123,14 +125,14 @@ export const learnerTools: readonly AdminTool[] = [
   defineTool({
     name: "assign_quiz",
     description:
-      "Assign a quiz to a learner, or change the due date of an existing assignment: the call replaces it, so omit dueDate for none. The due date is shown to the learner and never blocks them. Safe to repeat. 409 assignment_conflict means the quiz or learner changed meanwhile: retry.",
+      "Assign a quiz to a learner, or change the due date of an existing assignment: the call replaces it, so dueDate is required: a YYYY-MM-DD day, or null to clear it on purpose (an existing due date is lost otherwise). The due date is shown to the learner and never blocks them. Safe to repeat. 409 assignment_conflict means the quiz or learner changed meanwhile: retry.",
     contractPath: "/admin/tests/{testId}/assignments/{studentId}",
     method: "PUT",
     annotations: IDEMPOTENT_WRITE,
     schema: z.strictObject({
       testId,
       learnerId,
-      dueDate: dueDate.nullable().optional(),
+      dueDate: dueDate.nullable(),
     }),
     properties: {
       testId: uuidProperty,
@@ -139,13 +141,13 @@ export const learnerTools: readonly AdminTool[] = [
         type: ["string", "null"],
         format: "date",
         description:
-          "Calendar day YYYY-MM-DD from 2000-01-01 to 2100-12-31. Null or omitted: no due date.",
+          "Calendar day YYYY-MM-DD from 2000-01-01 to 2100-12-31. Required: null means no due date and clears an existing one.",
       },
     },
-    required: ["testId", "learnerId"],
+    required: ["testId", "learnerId", "dueDate"],
     sample: { testId: SAMPLE_T, learnerId: SAMPLE_L, dueDate: "2026-12-10" },
     path: (a) => `/api/admin/tests/${a.testId}/assignments/${a.learnerId}`,
-    body: (a) => ({ dueDate: a.dueDate ?? null }),
+    body: (a) => ({ dueDate: a.dueDate }),
   }),
   defineTool({
     name: "unassign_quiz",

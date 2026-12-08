@@ -274,8 +274,8 @@ describe("admin MCP server", () => {
 
   it.each([
     ["update_learner", { learnerId: UUID, disabled: true }, 409, "cannot_disable_self"],
-    ["assign_quiz", { testId: UUID, learnerId: UUID }, 409, "assignment_conflict"],
-    ["assign_quiz", { testId: UUID, learnerId: UUID }, 404, "learner_not_found"],
+    ["assign_quiz", { testId: UUID, learnerId: UUID, dueDate: null }, 409, "assignment_conflict"],
+    ["assign_quiz", { testId: UUID, learnerId: UUID, dueDate: null }, 404, "learner_not_found"],
     ["set_quiz_visibility", { testId: UUID, visibility: "assigned" }, 404, "test_not_found"],
     ["unassign_quiz", { testId: UUID, learnerId: UUID }, 404, "assignment_not_found"],
   ])("%s: a refusal reaches Claude as a problem (%#)", async (...[name, args, status, type]) => {

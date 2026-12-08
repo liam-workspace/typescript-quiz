@@ -5,6 +5,7 @@ import {
   Post,
   type INestApplication,
 } from "@nestjs/common"
+import { APP_INTERCEPTOR } from "@nestjs/core"
 import { Test } from "@nestjs/testing"
 import { AllExceptionsFilter } from "@liam-workspace/node-nest-common"
 import { z } from "zod"
@@ -12,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest"
 import { createFixedClock } from "@pp/common"
 import { createRawBodyJsonMiddleware } from "../src/http/raw-body-json.middleware.js"
 import { FailedWriteCaptureFilter } from "../src/durability/failed-write-capture.filter.js"
+import { BodyFaultInterceptor } from "../src/http/body-fault.interceptor.js"
 import { ZodBodyValidationPipe } from "../src/validation/zod-body-validation.pipe.js"
 import { REQUEST_POOL, CLOCK } from "../src/database/tokens.js"
 import { DatabaseModule } from "../src/database/database.module.js"
@@ -36,7 +38,10 @@ class ProbeController {
   }
 }
 
-@Module({ controllers: [ProbeController] })
+@Module({
+  controllers: [ProbeController],
+  providers: [{ provide: APP_INTERCEPTOR, useClass: BodyFaultInterceptor }],
+})
 class ProbeModule {}
 
 describe("FailedWriteCaptureFilter + ZodBodyValidationPipe", () => {

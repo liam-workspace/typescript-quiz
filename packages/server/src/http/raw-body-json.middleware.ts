@@ -10,6 +10,12 @@ export interface CapturedRequest extends IncomingMessage {
   body?: unknown
   rawBody?: Buffer
   rawBodyByteCount?: number
+  /**
+   * Set instead of failing the request: a guard has not run yet, and a
+   * refused caller must not leave a failed_write row. BodyFaultInterceptor
+   * throws it once the guards have passed.
+   */
+  bodyFault?: PayloadTooLargeSignal | UnparseableBodySignal
 }
 
 /**
@@ -117,7 +123,8 @@ export function createRawBodyJsonMiddleware(
         // never fully drained).
         req.off("data", onData)
         req.off("end", onEnd)
-        next(new PayloadTooLargeSignal())
+        req.bodyFault = new PayloadTooLargeSignal()
+        next()
 
         return
       }
@@ -141,7 +148,9 @@ export function createRawBodyJsonMiddleware(
         req.body = JSON.parse(raw.toString("utf8")) as unknown
         next()
       } catch {
-        next(new UnparseableBodySignal())
+        req.body = {}
+        req.bodyFault = new UnparseableBodySignal()
+        next()
       }
     }
 

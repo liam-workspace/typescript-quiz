@@ -4,12 +4,16 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import "../i18n.js"
 import { ApiError } from "../lib/api-client.js"
 import type {
+  MathCandidateDetail,
   MathGenerationRequest,
   MathRequestInput,
+  MathReviewDecision,
 } from "../lib/math-types.js"
 import { renderWithRouter } from "../test/renderWithRouter.js"
 import { NewRequestScreen } from "./_shell.candidates.new.js"
 import { RequestsScreen } from "./_shell.candidates.index.js"
+import { CandidateScreen } from "./_shell.candidates.$candidateId.js"
+import { ReviewQueueScreen } from "./_shell.candidates.review.js"
 
 const request = (
   over: Partial<MathGenerationRequest> = {},
@@ -243,5 +247,244 @@ describe("RequestsScreen", () => {
     expect(
       screen.queryByText("Still working. Refresh to check again."),
     ).toBeNull()
+  })
+})
+
+const text = (value: string) => ({ kind: "text" as const, value })
+const passed = (
+  id: "answer" | "choices" | "wording" | "formulas" | "figure",
+  label: string,
+  ok = true,
+) => ({ id, label, passed: ok })
+const detail = (
+  over: Partial<MathCandidateDetail> = {},
+): MathCandidateDetail => ({
+  id: "c1",
+  requestId: "r1",
+  status: "in_review",
+  promptBlocks: [
+    text(
+      "Two angles of this triangle are 50° and 60°. What is the third angle?",
+    ),
+  ],
+  choices: [
+    { label: "70°", labelBlocks: [text("70°")], isCorrect: true },
+    { label: "80°", labelBlocks: [text("80°")], isCorrect: false },
+  ],
+  solutionBlocks: [text("The three angles of a triangle add up to 180°.")],
+  contentHash: "9f2c4a1e5b7d8c3a",
+  validation: { valid: true, errors: [], source: "math" },
+  reviewReason: null,
+  reviewerSubject: "oidc|a",
+  reviewedAt: null,
+  testVersionId: null,
+  createdAt: "2026-12-02T08:00:00Z",
+  family: "triangle_third_angle",
+  figure: { kind: "triangle", a: 50, b: 60 },
+  canonicalSpec: null,
+  provenance: {
+    templateId: null,
+    provider: "local",
+    model: "template-v1",
+    promptTemplateVersion: "1",
+    seed: "s",
+  },
+  checks: [
+    passed("answer", "Answer recomputed"),
+    passed("choices", "Exactly one correct choice"),
+    passed("wording", "Wording matches the pattern"),
+    passed("formulas", "Formulas can be shown"),
+    passed("figure", "Figure matches the numbers"),
+  ],
+  ...over,
+})
+
+describe("ReviewQueueScreen", () => {
+  it("offers the three views, lists the page and pages on", () => {
+    renderWithRouter(
+      <ReviewQueueScreen
+        page={{ items: [detail()], nextCursor: "c0" }}
+        status="in_review"
+        requestId={undefined}
+      />,
+      "/candidates/review",
+    )
+
+    expect(screen.getByRole("link", { name: "To review" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    )
+    expect(screen.getByRole("link", { name: "Approved" })).not.toHaveAttribute(
+      "aria-current",
+    )
+    expect(screen.getByRole("link", { name: "More" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("cursor=c0"),
+    )
+  })
+
+  it("explains an empty queue and an empty other view", () => {
+    const view = renderWithRouter(
+      <ReviewQueueScreen
+        page={{ items: [], nextCursor: null }}
+        status="in_review"
+        requestId={undefined}
+      />,
+      "/candidates/review",
+    )
+
+    expect(screen.getByText("Nothing in this list")).toBeInTheDocument()
+    expect(
+      screen.getByText("New questions appear here when a request is ready."),
+    ).toBeInTheDocument()
+    view.unmount()
+    renderWithRouter(
+      <ReviewQueueScreen
+        page={{ items: [], nextCursor: null }}
+        status="rejected"
+        requestId={undefined}
+      />,
+      "/candidates/review",
+    )
+    expect(
+      screen.queryByText("New questions appear here when a request is ready."),
+    ).not.toBeInTheDocument()
+  })
+})
+
+describe("CandidateScreen", () => {
+  it("shows the learner view with the figure, all five checks and Approve enabled", () => {
+    renderWithRouter(
+      <CandidateScreen candidate={detail()} decide={vi.fn()} />,
+      "/candidates/c1",
+    )
+
+    expect(screen.getByText("To review")).toBeInTheDocument()
+    expect(screen.getByRole("img")).toBeInTheDocument()
+    expect(screen.getAllByText("Passed")).toHaveLength(5)
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled()
+    expect(screen.getByText("Where it came from")).toBeInTheDocument()
+  })
+
+  it("blocks approval and says why when a check failed", () => {
+    renderWithRouter(
+      <CandidateScreen
+        candidate={detail({
+          checks: [
+            passed("answer", "Answer recomputed", false),
+            passed("figure", "Figure matches the numbers", false),
+          ],
+          validation: {
+            valid: false,
+            errors: [
+              "The angles in the question text do not match the figure.",
+            ],
+            source: "presentation",
+          },
+        })}
+        decide={vi.fn()}
+      />,
+      "/candidates/c1",
+    )
+
+    expect(screen.getAllByText("Failed")).toHaveLength(2)
+    expect(
+      screen.getByText(
+        "The angles in the question text do not match the figure.",
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled()
+    expect(
+      screen.getByText("A failed check blocks approval."),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Ask again" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled()
+  })
+
+  it("sends one decision for a double click, with the note", async () => {
+    let finish: () => void = vi.fn()
+    const decide = vi.fn(
+      (_d: MathReviewDecision, _r: string) =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        }),
+    )
+
+    renderWithRouter(
+      <CandidateScreen candidate={detail()} decide={decide} />,
+      "/candidates/c1",
+    )
+    await userEvent.type(screen.getByLabelText("Note (optional)"), "Too easy")
+    await userEvent.dblClick(screen.getByRole("button", { name: "Ask again" }))
+
+    expect(decide).toHaveBeenCalledTimes(1)
+    expect(decide).toHaveBeenCalledWith("regeneration_requested", "Too easy")
+    expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled()
+    await act(() => Promise.resolve().then(finish))
+  })
+
+  it("shows a plain message after a conflict and lets the admin try again", async () => {
+    const decide = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiError(
+          { type: "invalid_candidate_transition", title: "x", status: 409 },
+          409,
+        ),
+      )
+      .mockResolvedValue(undefined)
+
+    renderWithRouter(
+      <CandidateScreen candidate={detail()} decide={decide} />,
+      "/candidates/c1",
+    )
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This question was already decided. Reload the list.",
+    )
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled()
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }))
+    await waitFor(() => {
+      expect(decide).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  it("offers no actions once decided, and says when and why", () => {
+    renderWithRouter(
+      <CandidateScreen
+        candidate={detail({
+          status: "regeneration_requested",
+          reviewedAt: "2026-12-03T09:00:00Z",
+          reviewReason: "Too easy",
+        })}
+        decide={vi.fn()}
+      />,
+      "/candidates/c1",
+    )
+
+    expect(screen.getByText("Asked again")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Approve" }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByText(/Decided \d+ Dec 2026/u)).toBeInTheDocument()
+    expect(screen.getByText(/Too easy/u)).toBeInTheDocument()
+  })
+
+  it("says an approved question is already in a draft quiz", () => {
+    renderWithRouter(
+      <CandidateScreen
+        candidate={detail({
+          status: "approved",
+          testVersionId: "v1",
+          reviewedAt: "2026-12-03T09:00:00Z",
+        })}
+        decide={vi.fn()}
+      />,
+      "/candidates/c1",
+    )
+
+    expect(screen.getByText("In a quiz")).toBeInTheDocument()
+    expect(screen.getByText(/in a draft quiz/iu)).toBeInTheDocument()
   })
 })

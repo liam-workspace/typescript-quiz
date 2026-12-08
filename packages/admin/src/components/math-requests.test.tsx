@@ -2,12 +2,16 @@ import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import "../i18n.js"
-import type { MathGenerationRequest } from "../lib/math-types.js"
+import type {
+  MathCandidateSummary,
+  MathGenerationRequest,
+} from "../lib/math-types.js"
 import { renderWithRouter } from "../test/renderWithRouter.js"
 import { MathField } from "./MathField.js"
 import { MathFrame } from "./MathFrame.js"
 import { MathRequestList } from "./MathRequestList.js"
 import { NewRequestForm } from "./NewRequestForm.js"
+import { CandidateList } from "./CandidateList.js"
 
 const request = (
   over: Partial<MathGenerationRequest>,
@@ -227,5 +231,58 @@ describe("NewRequestForm", () => {
     )
     expect(screen.getByRole("button", { name: "Generate" })).toBeDisabled()
     expect(screen.getByLabelText("Learning goals")).toHaveValue("angles")
+  })
+})
+
+const summary = (
+  over: Partial<MathCandidateSummary> = {},
+): MathCandidateSummary => ({
+  id: "c1",
+  requestId: "r1",
+  status: "in_review",
+  promptBlocks: [
+    { kind: "text", value: "What is the area of this rectangle?" },
+  ],
+  choices: [],
+  solutionBlocks: [],
+  contentHash: "h",
+  validation: { valid: true, errors: [], source: "math" },
+  reviewReason: null,
+  reviewerSubject: null,
+  reviewedAt: null,
+  testVersionId: null,
+  createdAt: "2026-12-02T08:00:00Z",
+  family: "rectangle_area",
+  figure: { kind: "rect", w: 8, h: 5 },
+  ...over,
+})
+
+describe("CandidateList", () => {
+  it("links each question to its review with a status chip and a checks chip", () => {
+    renderWithRouter(
+      <CandidateList
+        items={[
+          summary(),
+          summary({
+            id: "c2",
+            status: "approved",
+            testVersionId: "v1",
+            validation: { valid: false, errors: ["x"], source: "presentation" },
+          }),
+          summary({ id: "c3", promptBlocks: null }),
+        ]}
+      />,
+    )
+
+    const rows = screen.getAllByRole("link")
+
+    expect(rows[0]).toHaveAttribute("href", "/candidates/c1")
+    expect(within(rows[0]).getByText("To review")).toBeInTheDocument()
+    expect(within(rows[0]).getByText("Checks passed")).toBeInTheDocument()
+    expect(within(rows[1]).getByText("In a quiz")).toBeInTheDocument()
+    expect(within(rows[1]).getByText("A check failed")).toBeInTheDocument()
+    expect(
+      within(rows[2]).getByText("No learner presentation"),
+    ).toBeInTheDocument()
   })
 })

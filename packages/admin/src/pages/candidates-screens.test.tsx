@@ -5,11 +5,14 @@ import "../i18n.js"
 import { ApiError } from "../lib/api-client.js"
 import type {
   MathCandidateDetail,
+  MathCandidateSummary,
   MathGenerationRequest,
+  MathImportInput,
   MathRequestInput,
   MathReviewDecision,
 } from "../lib/math-types.js"
 import { renderWithRouter } from "../test/renderWithRouter.js"
+import { ImportScreen, IMPORT_LIST_LIMIT } from "./_shell.candidates.import.js"
 import { NewRequestScreen } from "./_shell.candidates.new.js"
 import { RequestsScreen } from "./_shell.candidates.index.js"
 import * as api from "../lib/math-candidates-api.js"
@@ -669,5 +672,171 @@ describe("decideAndAdvance", () => {
       to: "/candidates/review",
       search: { status: "in_review" },
     })
+  })
+})
+
+const approved = (id: string, w: number): MathCandidateSummary => ({
+  id,
+  requestId: "r1",
+  status: "approved",
+  promptBlocks: [text("What is the area of this rectangle?")],
+  choices: [],
+  solutionBlocks: [],
+  contentHash: "h",
+  validation: { valid: true, errors: [], source: "math" },
+  reviewReason: null,
+  reviewerSubject: null,
+  reviewedAt: null,
+  testVersionId: null,
+  createdAt: "2026-12-02T08:00:00Z",
+  family: "rectangle_area",
+  figure: { kind: "rect", w, h: 4 },
+})
+
+describe("ImportScreen", () => {
+  it("invites the admin to approve first when nothing is ready", () => {
+    renderWithRouter(
+      <ImportScreen page={{ items: [], nextCursor: null }} submit={vi.fn()} />,
+      "/candidates/import",
+    )
+
+    expect(screen.getByText("No approved questions")).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: "Review questions" }),
+    ).toHaveAttribute("href", expect.stringContaining("/candidates/review"))
+  })
+
+  it("sends nothing for an empty selection, a blank title or a zero time limit", async () => {
+    const submit = vi.fn()
+
+    renderWithRouter(
+      <ImportScreen
+        page={{ items: [approved("c1", 9)], nextCursor: null }}
+        submit={submit}
+      />,
+      "/candidates/import",
+    )
+    await userEvent.click(screen.getByRole("checkbox"))
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create draft quiz" }),
+    )
+    expect(
+      screen.getByText("Choose at least one question."),
+    ).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("checkbox"))
+    await userEvent.clear(screen.getByLabelText("Quiz title"))
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create draft quiz" }),
+    )
+    expect(screen.getByText("Enter a quiz title.")).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText("Quiz title"), "Shapes")
+    await userEvent.clear(screen.getByLabelText("Time limit (minutes)"))
+    await userEvent.type(screen.getByLabelText("Time limit (minutes)"), "0")
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create draft quiz" }),
+    )
+    expect(
+      screen.getByText("The time limit must be at least 1 minute."),
+    ).toBeInTheDocument()
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  it("sends the import with a derived slug and minutes as seconds", async () => {
+    const submit = vi.fn((_input: MathImportInput) => Promise.resolve())
+
+    renderWithRouter(
+      <ImportScreen
+        page={{
+          items: [approved("c1", 9), approved("c2", 6)],
+          nextCursor: null,
+        }}
+        submit={submit}
+      />,
+      "/candidates/import",
+    )
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create draft quiz" }),
+    )
+
+    expect(submit).toHaveBeenCalledWith({
+      candidateIds: ["c1", "c2"],
+      title: "Shape Practice",
+      slug: "shape-practice",
+      durationSeconds: 600,
+      level: "primary-step-1",
+    })
+  })
+
+  it("explains a taken title and keeps the form usable", async () => {
+    const submit = vi.fn().mockRejectedValueOnce(
+      new ApiError(
+        {
+          type: "quiz_exists",
+          title: "A quiz with this title already exists.",
+          status: 409,
+        },
+        409,
+      ),
+    )
+
+    renderWithRouter(
+      <ImportScreen
+        page={{ items: [approved("c1", 9)], nextCursor: null }}
+        submit={submit}
+      />,
+      "/candidates/import",
+    )
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create draft quiz" }),
+    )
+
+    expect(
+      await screen.findByText("A quiz with this title already exists."),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Create draft quiz" }),
+    ).toBeEnabled()
+  })
+
+  it("sends once for a double click", async () => {
+    let finish: (() => void) | undefined
+    const submit = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        }),
+    )
+
+    renderWithRouter(
+      <ImportScreen
+        page={{ items: [approved("c1", 9)], nextCursor: null }}
+        submit={submit}
+      />,
+      "/candidates/import",
+    )
+    await userEvent.dblClick(
+      screen.getByRole("button", { name: "Create draft quiz" }),
+    )
+
+    expect(submit).toHaveBeenCalledTimes(1)
+    act(() => {
+      finish?.()
+    })
+  })
+
+  it("shows at most the first 100 approved questions even if the reply holds more", () => {
+    const many = Array.from({ length: IMPORT_LIST_LIMIT + 5 }, (_, i) =>
+      approved(`c${i}`, 3),
+    )
+
+    renderWithRouter(
+      <ImportScreen
+        page={{ items: many, nextCursor: null }}
+        submit={vi.fn()}
+      />,
+      "/candidates/import",
+    )
+
+    expect(screen.getAllByRole("checkbox")).toHaveLength(IMPORT_LIST_LIMIT)
   })
 })

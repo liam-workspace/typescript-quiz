@@ -205,11 +205,23 @@ export function decideAndAdvance(
 }
 
 function CandidateRoute() {
-  const candidate = Route.useLoaderData()
+  return <CandidatePage candidate={Route.useLoaderData()} />
+}
+
+/**
+ * The router reuses this component when only the id changes, so the screen is
+ * keyed by candidate id: busy state and the note box start fresh on each question.
+ */
+export function CandidatePage({
+  candidate,
+}: {
+  readonly candidate: MathCandidateDetail
+}): JSX.Element {
   const navigate = useNavigate()
 
   return (
     <CandidateScreen
+      key={candidate.id}
       candidate={candidate}
       decide={decideAndAdvance(candidate.id, navigate)}
     />

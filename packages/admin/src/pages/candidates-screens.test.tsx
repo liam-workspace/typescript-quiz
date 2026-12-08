@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import "../i18n.js"
@@ -11,6 +11,14 @@ import type {
   MathRequestInput,
   MathReviewDecision,
 } from "../lib/math-types.js"
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  useParams,
+} from "@tanstack/react-router"
 import { renderWithRouter } from "../test/renderWithRouter.js"
 import { ImportScreen, IMPORT_LIST_LIMIT } from "./_shell.candidates.import.js"
 import { NewRequestScreen } from "./_shell.candidates.new.js"
@@ -18,6 +26,7 @@ import { RequestsScreen } from "./_shell.candidates.index.js"
 import * as api from "../lib/math-candidates-api.js"
 import * as toast from "../lib/toast.js"
 import {
+  CandidatePage,
   CandidateScreen,
   decideAndAdvance,
 } from "./_shell.candidates.$candidateId.js"
@@ -867,5 +876,55 @@ describe("ImportScreen", () => {
     )
 
     expect(screen.getAllByRole("checkbox")).toHaveLength(IMPORT_LIST_LIMIT)
+  })
+})
+
+describe("moving to the next question", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("unlocks the buttons and clears the note on the next candidate", async () => {
+    vi.spyOn(api, "reviewMathCandidate").mockResolvedValue(detail())
+    vi.spyOn(api, "listMathCandidatePage").mockResolvedValue({
+      items: [detail({ id: "c2" })],
+      nextCursor: null,
+    })
+    vi.spyOn(toast, "showToast").mockReturnValue(undefined)
+
+    const root = createRootRoute()
+    const pages: Record<string, MathCandidateDetail> = {
+      c1: detail({ id: "c1" }),
+      c2: detail({ id: "c2" }),
+    }
+    // One route for every id, like the app: the router reuses its component.
+    const route = createRoute({
+      getParentRoute: () => root,
+      path: "/candidates/$candidateId",
+      component: function Host() {
+        const { candidateId } = useParams({ strict: false })
+
+        return <CandidatePage candidate={pages[candidateId!]} />
+      },
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([route]),
+      history: createMemoryHistory({ initialEntries: ["/candidates/c1"] }),
+    })
+
+    render(<RouterProvider router={router} />)
+
+    await userEvent.type(await screen.findByRole("textbox"), "Looks fine")
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }))
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/candidates/c2")
+    })
+
+    for (const name of ["Approve", "Ask again", "Reject"]) {
+      expect(screen.getByRole("button", { name })).toBeEnabled()
+    }
+
+    expect(screen.getByRole("textbox")).toHaveValue("")
   })
 })

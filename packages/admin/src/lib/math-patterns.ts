@@ -1,4 +1,4 @@
-import type { GeometryFigure } from "@pp/common"
+import { slugify, type GeometryFigure } from "@pp/common"
 import type {
   MathCandidateStatus,
   MathGenerationRequest,
@@ -46,16 +46,6 @@ export const levelLabel = (level?: string) =>
 
 export const questionCount = (n: number) =>
   n === 1 ? "1 question" : `${n} questions`
-
-/** Lower-case words joined by single dashes; empty when no letter or digit is left. */
-export function slugify(title: string): string {
-  return title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/gu, "-")
-    .replace(/^-+|-+$/gu, "")
-    .slice(0, 80)
-    .replace(/-+$/u, "")
-}
 
 export function parseTags(text: string): string[] {
   return text

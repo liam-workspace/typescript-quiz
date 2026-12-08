@@ -15,8 +15,8 @@ import type { MathCandidatePage, MathImportInput } from "../lib/math-types.js"
 import { showToast } from "../lib/toast.js"
 
 /**
- * The server accepts any number of ids; this page asks for and shows at most
- * 100 (more than one quiz holds), so an oversized reply is cut here too.
+ * The server, MCP and OpenAPI cap a list at 100; this page asks for and shows
+ * at most 100 (more than one quiz holds), so an oversized reply is cut here too.
  */
 export const IMPORT_LIST_LIMIT = 100
 

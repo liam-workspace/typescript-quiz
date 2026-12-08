@@ -1,3 +1,4 @@
+import { slugify } from "@pp/common"
 import { describe, expect, it } from "vitest"
 import {
   candidateChip,
@@ -6,7 +7,6 @@ import {
   parseTags,
   questionCount,
   requestOutcome,
-  slugify,
   validateImportForm,
   validateRequestForm,
 } from "./math-patterns.js"
@@ -141,11 +141,18 @@ describe("validateImportForm", () => {
     expect(validateImportForm({ ...ok, ...over })).toEqual({ ok: false, error })
   })
 
-  it("derives the same slug the MCP tool does", () => {
-    expect(slugify("  Shape   Practice! ")).toBe("shape-practice")
-    expect(slugify("Ünïcode & 3 more")).toBe("n-code-3-more")
-    expect(slugify("x".repeat(200))).toHaveLength(80)
-    expect(slugify("!!!")).toBe("")
+  it("derives the slug with the shared rule, accents stripped as in common and MCP", () => {
+    const slugOf = (title: string) => {
+      const result = validateImportForm({ ...ok, title })
+
+      return result.ok ? result.input.slug : result.error
+    }
+
+    expect(slugOf("  Shape   Practice! ")).toBe("shape-practice")
+    expect(slugOf("Hình học")).toBe("hinh-hoc")
+    expect(slugOf("Hình học")).toBe(slugify("Hình học"))
+    expect(slugOf("Ünïcode & 3 more")).toBe("unicode-3-more")
+    expect(slugOf("x".repeat(100))).toHaveLength(80)
   })
 
   it("suggests a title from what was picked", () => {

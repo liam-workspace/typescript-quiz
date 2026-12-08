@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { createFixedClock, systemClock } from "@pp/common"
 import { loadDbConfig } from "../src/config.js"
-import { createJobPool, createRequestPool } from "../src/pool.js"
+import { createJobPool, createRequestPool, JOB_POOL_MAX } from "../src/pool.js"
 import { withDatabase } from "./helpers/database.js"
 
 describe("config", () => {
@@ -27,6 +27,16 @@ describe("config", () => {
 })
 
 describe("pools", () => {
+  it("sizes the job pool at 10 connections", async () => {
+    expect(JOB_POOL_MAX).toBe(10)
+
+    const cfg = loadDbConfig({ DATABASE_URL: "postgres://x:y@localhost:1/z" })
+    const p = createJobPool(cfg)
+
+    expect((p.options as { max?: number }).max).toBe(10)
+    await p.end()
+  })
+
   it("names itself in pg_stat_activity so an incident can attribute connections", async () => {
     await withDatabase(async (_pool, handle) => {
       const cfg = loadDbConfig({ DATABASE_URL: handle.databaseUrl })

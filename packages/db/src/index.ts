@@ -1,5 +1,5 @@
 import { type DbConfig, loadDbConfig } from "./config.js"
-import { createJobPool, createRequestPool } from "./pool.js"
+import { createJobPool, createRequestPool, JOB_POOL_MAX } from "./pool.js"
 import {
   enterSection,
   enterSectionInTransaction,
@@ -163,6 +163,7 @@ export type { QuestionSectionInfo }
 export {
   loadDbConfig,
   createJobPool,
+  JOB_POOL_MAX,
   createRequestPool,
   loadForRunner,
   loadRunnerEnvelope,

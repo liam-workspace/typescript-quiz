@@ -10,11 +10,17 @@ import { ApiError, type ApiClient } from "../api/client.js"
 import { adminTools } from "./admin-tools.js"
 import { adminWriteTools } from "./admin-write-tools.js"
 import { learnerTools } from "./learner-tools.js"
+import { mathTools } from "./math-tools.js"
 
 export const NOT_ADMIN_MESSAGE = "This account is not a quiz admin."
 
 /** What `tools/list` advertises: the registry minus the internal path mapping. */
-export const allTools = [...adminTools, ...adminWriteTools, ...learnerTools]
+export const allTools = [
+  ...adminTools,
+  ...adminWriteTools,
+  ...learnerTools,
+  ...mathTools,
+]
 
 export const toolDefinitions = allTools.map(
   ({ name, description, inputSchema, annotations }) => ({

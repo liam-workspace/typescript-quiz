@@ -4,6 +4,7 @@ import { ZodError } from "zod"
 import { adminTools } from "./admin-tools.js"
 import { adminWriteTools } from "./admin-write-tools.js"
 import { learnerTools } from "./learner-tools.js"
+import { mathTools } from "./math-tools.js"
 import { allTools } from "./mcp-server.js"
 
 const L = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
@@ -38,7 +39,7 @@ describe("learner tool surface", () => {
       "assign_quiz",
       "unassign_quiz",
     ])
-    expect(allTools).toEqual([
+    expect(allTools.slice(0, -mathTools.length)).toEqual([
       ...adminTools,
       ...adminWriteTools,
       ...learnerTools,

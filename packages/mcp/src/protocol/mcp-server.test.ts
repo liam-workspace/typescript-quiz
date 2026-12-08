@@ -5,6 +5,7 @@ import { ApiError, type ApiClient } from "../api/client.js"
 import { adminTools } from "./admin-tools.js"
 import { adminWriteTools } from "./admin-write-tools.js"
 import { learnerTools } from "./learner-tools.js"
+import { mathTools } from "./math-tools.js"
 import {
   allTools,
   buildMcpServer,
@@ -40,11 +41,14 @@ describe("admin MCP server", () => {
       toolDefinitions.slice(0, adminTools.length).map((tool) => tool.name),
     ).toEqual(adminTools.map((tool) => tool.name))
     expect(toolDefinitions).toHaveLength(
-      adminTools.length + adminWriteTools.length + learnerTools.length,
+      adminTools.length +
+        adminWriteTools.length +
+        learnerTools.length +
+        mathTools.length,
     )
     expect(
-      toolDefinitions.slice(-learnerTools.length).map((tool) => tool.name),
-    ).toEqual(learnerTools.map((tool) => tool.name))
+      toolDefinitions.slice(-mathTools.length).map((tool) => tool.name),
+    ).toEqual(mathTools.map((tool) => tool.name))
     expect(allTools).toHaveLength(toolDefinitions.length)
     for (const student of [
       "list_published_tests",

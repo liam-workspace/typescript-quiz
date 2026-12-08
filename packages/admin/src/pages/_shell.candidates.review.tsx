@@ -13,7 +13,7 @@ const STATUSES = [
 ] as const
 type ViewStatus = (typeof STATUSES)[number]["value"]
 
-const searchSchema = z.object({
+export const reviewSearchSchema = z.object({
   status: z.enum(["in_review", "approved", "rejected"]).catch("in_review"),
   requestId: z.uuid().optional().catch(undefined),
   cursor: z.uuid().optional().catch(undefined),
@@ -70,7 +70,7 @@ export function ReviewQueueScreen({
 }
 
 export const Route = createFileRoute("/_shell/candidates/review")({
-  validateSearch: searchSchema,
+  validateSearch: reviewSearchSchema,
   loaderDeps: ({ search }) => search,
   loader: ({ deps, abortController }) =>
     listMathCandidatePage(

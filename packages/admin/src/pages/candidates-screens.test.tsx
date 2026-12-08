@@ -13,7 +13,10 @@ import { renderWithRouter } from "../test/renderWithRouter.js"
 import { NewRequestScreen } from "./_shell.candidates.new.js"
 import { RequestsScreen } from "./_shell.candidates.index.js"
 import { CandidateScreen } from "./_shell.candidates.$candidateId.js"
-import { ReviewQueueScreen } from "./_shell.candidates.review.js"
+import {
+  ReviewQueueScreen,
+  reviewSearchSchema,
+} from "./_shell.candidates.review.js"
 
 const request = (
   over: Partial<MathGenerationRequest> = {},
@@ -352,6 +355,18 @@ describe("ReviewQueueScreen", () => {
   })
 })
 
+describe("review queue address", () => {
+  it("falls back when status, requestId or cursor is malformed", () => {
+    expect(
+      reviewSearchSchema.parse({
+        status: "bogus",
+        requestId: "nope",
+        cursor: 7,
+      }),
+    ).toEqual({ status: "in_review" })
+  })
+})
+
 describe("CandidateScreen", () => {
   it("shows the learner view with the figure, all five checks and Approve enabled", () => {
     renderWithRouter(
@@ -399,6 +414,30 @@ describe("CandidateScreen", () => {
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Ask again" })).toBeEnabled()
     expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled()
+  })
+
+  it("sends one decision when two clicks land before a re-render", () => {
+    const decide = vi.fn(
+      () =>
+        new Promise<void>(() => {
+          // Never settles: the decision stays in flight.
+        }),
+    )
+
+    renderWithRouter(
+      <CandidateScreen candidate={detail()} decide={decide} />,
+      "/candidates/c1",
+    )
+
+    const button = screen.getByRole("button", { name: "Ask again" })
+
+    // Both clicks run in one batch, so the disabled button cannot stop the second.
+    act(() => {
+      button.click()
+      button.click()
+    })
+
+    expect(decide).toHaveBeenCalledTimes(1)
   })
 
   it("sends one decision for a double click, with the note", async () => {

@@ -381,6 +381,37 @@ describe("CandidateScreen", () => {
     expect(screen.getByText("Where it came from")).toBeInTheDocument()
   })
 
+  it("blocks approval when only one check failed", () => {
+    renderWithRouter(
+      <CandidateScreen
+        candidate={detail({
+          checks: [
+            passed("answer", "Answer recomputed"),
+            passed("figure", "Figure matches the numbers", false),
+          ],
+        })}
+        decide={vi.fn()}
+      />,
+      "/candidates/c1",
+    )
+
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled()
+  })
+
+  it("blocks approval when the validation failed but every check passed", () => {
+    renderWithRouter(
+      <CandidateScreen
+        candidate={detail({
+          validation: { valid: false, errors: ["x"], source: "math" },
+        })}
+        decide={vi.fn()}
+      />,
+      "/candidates/c1",
+    )
+
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled()
+  })
+
   it("blocks approval and says why when a check failed", () => {
     renderWithRouter(
       <CandidateScreen

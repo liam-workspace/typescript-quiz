@@ -3,7 +3,6 @@ import { loadGatewayConfig } from "./config.js"
 
 const required = {
   MCP_PUBLIC_ORIGIN: "https://mcp.example.test",
-  MCP_AUTHORIZATION_SERVER: "https://auth.example.test",
   API_BASE_URL: "https://api.example.test",
 }
 
@@ -11,13 +10,18 @@ describe("loadGatewayConfig", () => {
   it("loads required origins and safe defaults", () => {
     expect(loadGatewayConfig(required)).toEqual({
       publicOrigin: "https://mcp.example.test",
-      authorizationServer: "https://auth.example.test",
       apiBaseUrl: "https://api.example.test",
       port: 3100,
       bindHost: "127.0.0.1",
       apiTimeoutMs: 10_000,
       allowedOrigins: [],
     })
+  })
+
+  it("needs no authorization server, and ignores one a chart still sets", () => {
+    expect(
+      loadGatewayConfig({ ...required, MCP_AUTHORIZATION_SERVER: "not a url" }),
+    ).not.toHaveProperty("authorizationServer")
   })
 
   it("allows HTTP only for loopback origins and parses optional settings", () => {
@@ -33,7 +37,6 @@ describe("loadGatewayConfig", () => {
       }),
     ).toEqual({
       publicOrigin: "http://localhost:3100",
-      authorizationServer: "https://auth.example.test",
       apiBaseUrl: "http://127.0.0.1:3000",
       port: 3101,
       bindHost: "::1",
@@ -44,7 +47,6 @@ describe("loadGatewayConfig", () => {
 
   it.each([
     [{ ...required, MCP_PUBLIC_ORIGIN: "https://mcp.example.test/path" }],
-    [{ ...required, MCP_AUTHORIZATION_SERVER: "http://auth.example.test" }],
     [{ ...required, API_BASE_URL: "https://api.example.test/" }],
     [{ ...required, MCP_PORT: "0" }],
     [{ ...required, MCP_API_TIMEOUT_MS: "999" }],

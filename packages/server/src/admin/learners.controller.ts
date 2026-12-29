@@ -2,13 +2,13 @@ import { Body, Controller, Get, Header, Param, Patch, Req, UseFilters, UseGuards
 import type { AdminLearnerDetail } from "@pp/common"
 import { ProblemExceptionFilter } from "../attempts/problem.filter.js"
 import { AdminGuard } from "../auth/admin.guard.js"
-import { JwksGuard } from "../auth/jwks.guard.js"
+import { AdminCredentialGuard } from "../auth/admin-credential.guard.js"
 import { actorOf, type AdminRequest } from "./admin.controller.js"
 import { AdminLearnersService } from "./learners.service.js"
 
 /** The list (`GET /admin/learners`) stays in `AdminController`. */
 @Controller("admin/learners")
-@UseGuards(JwksGuard, AdminGuard)
+@UseGuards(AdminCredentialGuard, AdminGuard)
 @UseFilters(ProblemExceptionFilter)
 export class AdminLearnersController {
   constructor(private readonly learners: AdminLearnersService) {}

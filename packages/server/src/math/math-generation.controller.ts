@@ -17,7 +17,7 @@ import {
 import { ProblemExceptionFilter } from "../attempts/problem.filter.js"
 import { actorOf } from "../admin/admin.controller.js"
 import { AdminGuard } from "../auth/admin.guard.js"
-import { JwksGuard } from "../auth/jwks.guard.js"
+import { AdminCredentialGuard } from "../auth/admin-credential.guard.js"
 import { MathGenerationService } from "./math-generation.service.js"
 
 interface AdminRequest {
@@ -25,7 +25,7 @@ interface AdminRequest {
 }
 
 @Controller("admin/math")
-@UseGuards(JwksGuard, AdminGuard)
+@UseGuards(AdminCredentialGuard, AdminGuard)
 @UseFilters(ProblemExceptionFilter)
 export class MathGenerationController {
   constructor(

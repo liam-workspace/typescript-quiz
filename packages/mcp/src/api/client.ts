@@ -28,6 +28,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly problem: ProblemSummary | null = null,
+    /** The `Retry-After` of a 429, when the API sent one. */
+    readonly retryAfterSeconds?: number,
   ) {
     super(`API request failed with ${status}`)
   }
@@ -226,7 +228,7 @@ function adminTarget(path: string): string {
 
 export function createApiClient(
   config: ApiConfig,
-  bearer: string,
+  token: string,
   fetchFn: typeof fetch = globalThis.fetch,
 ): ApiClient {
   async function send(call: AdminCall): Promise<unknown> {
@@ -249,7 +251,9 @@ export function createApiClient(
       const response = await fetchFn(`${config.apiBaseUrl}${target}`, {
         method: call.method,
         headers: {
-          Authorization: `Bearer ${bearer}`,
+          // The API reads `X-Api-Key` as a personal API token only, so no
+          // OAuth JWT can get in through the gateway.
+          "X-Api-Key": token,
           ...(payload === undefined
             ? {}
             : { "Content-Type": "application/json" }),
@@ -260,7 +264,15 @@ export function createApiClient(
       })
 
       if (!response.ok) {
-        throw new ApiError(response.status, await readProblem(response))
+        const retryAfter = Number(response.headers.get("retry-after"))
+
+        throw new ApiError(
+          response.status,
+          await readProblem(response),
+          Number.isFinite(retryAfter) && retryAfter > 0
+            ? retryAfter
+            : undefined,
+        )
       }
 
       return await response.json()

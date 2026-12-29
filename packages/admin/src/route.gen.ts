@@ -14,6 +14,7 @@ import { Route as NotAdminRouteImport } from './pages/not-admin'
 import { Route as ShellRouteImport } from './pages/_shell'
 import { Route as ShellIndexRouteImport } from './pages/_shell.index'
 import { Route as AuthCallbackRouteImport } from './pages/auth.callback'
+import { Route as ShellTokensRouteImport } from './pages/_shell.tokens'
 import { Route as ShellMediaRouteImport } from './pages/_shell.media'
 import { Route as ShellResultsIndexRouteImport } from './pages/_shell.results.index'
 import { Route as ShellQuizzesIndexRouteImport } from './pages/_shell.quizzes.index'
@@ -59,6 +60,11 @@ const AuthCallbackRoute = AuthCallbackRouteImport.update({
   id: '/auth/callback',
   path: '/auth/callback',
   getParentRoute: () => rootRouteImport,
+} as any)
+const ShellTokensRoute = ShellTokensRouteImport.update({
+  id: '/tokens',
+  path: '/tokens',
+  getParentRoute: () => ShellRoute,
 } as any)
 const ShellMediaRoute = ShellMediaRouteImport.update({
   id: '/media',
@@ -176,6 +182,7 @@ export interface FileRoutesByFullPath {
   '/not-admin': typeof NotAdminRoute
   '/sign-in': typeof SignInRoute
   '/media': typeof ShellMediaRoute
+  '/tokens': typeof ShellTokensRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/candidates/$candidateId': typeof ShellCandidatesCandidateIdRoute
   '/candidates/import': typeof ShellCandidatesImportRoute
@@ -202,6 +209,7 @@ export interface FileRoutesByTo {
   '/not-admin': typeof NotAdminRoute
   '/sign-in': typeof SignInRoute
   '/media': typeof ShellMediaRoute
+  '/tokens': typeof ShellTokensRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/': typeof ShellIndexRoute
   '/candidates/$candidateId': typeof ShellCandidatesCandidateIdRoute
@@ -231,6 +239,7 @@ export interface FileRoutesById {
   '/not-admin': typeof NotAdminRoute
   '/sign-in': typeof SignInRoute
   '/_shell/media': typeof ShellMediaRoute
+  '/_shell/tokens': typeof ShellTokensRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/_shell/': typeof ShellIndexRoute
   '/_shell/candidates/$candidateId': typeof ShellCandidatesCandidateIdRoute
@@ -261,6 +270,7 @@ export interface FileRouteTypes {
     | '/not-admin'
     | '/sign-in'
     | '/media'
+    | '/tokens'
     | '/auth/callback'
     | '/candidates/$candidateId'
     | '/candidates/import'
@@ -287,6 +297,7 @@ export interface FileRouteTypes {
     | '/not-admin'
     | '/sign-in'
     | '/media'
+    | '/tokens'
     | '/auth/callback'
     | '/'
     | '/candidates/$candidateId'
@@ -315,6 +326,7 @@ export interface FileRouteTypes {
     | '/not-admin'
     | '/sign-in'
     | '/_shell/media'
+    | '/_shell/tokens'
     | '/auth/callback'
     | '/_shell/'
     | '/_shell/candidates/$candidateId'
@@ -382,6 +394,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/auth/callback'
       preLoaderRoute: typeof AuthCallbackRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_shell/tokens': {
+      id: '/_shell/tokens'
+      path: '/tokens'
+      fullPath: '/tokens'
+      preLoaderRoute: typeof ShellTokensRouteImport
+      parentRoute: typeof ShellRoute
     }
     '/_shell/media': {
       id: '/_shell/media'
@@ -535,6 +554,7 @@ declare module '@tanstack/react-router' {
 
 interface ShellRouteChildren {
   ShellMediaRoute: typeof ShellMediaRoute
+  ShellTokensRoute: typeof ShellTokensRoute
   ShellIndexRoute: typeof ShellIndexRoute
   ShellCandidatesCandidateIdRoute: typeof ShellCandidatesCandidateIdRoute
   ShellCandidatesImportRoute: typeof ShellCandidatesImportRoute
@@ -560,6 +580,7 @@ interface ShellRouteChildren {
 
 const ShellRouteChildren: ShellRouteChildren = {
   ShellMediaRoute: ShellMediaRoute,
+  ShellTokensRoute: ShellTokensRoute,
   ShellIndexRoute: ShellIndexRoute,
   ShellCandidatesCandidateIdRoute: ShellCandidatesCandidateIdRoute,
   ShellCandidatesImportRoute: ShellCandidatesImportRoute,

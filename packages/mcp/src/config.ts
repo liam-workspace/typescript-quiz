@@ -2,7 +2,6 @@ import process from "node:process"
 
 export interface GatewayConfig {
   readonly publicOrigin: string
-  readonly authorizationServer: string
   readonly apiBaseUrl: string
   readonly port: number
   readonly bindHost: string
@@ -103,10 +102,6 @@ function parseAllowedOrigins(value: string | undefined): readonly string[] {
 export function loadGatewayConfig(env: Environment): GatewayConfig {
   return Object.freeze({
     publicOrigin: parseBareOrigin("MCP_PUBLIC_ORIGIN", env.MCP_PUBLIC_ORIGIN),
-    authorizationServer: parseBareOrigin(
-      "MCP_AUTHORIZATION_SERVER",
-      env.MCP_AUTHORIZATION_SERVER,
-    ),
     apiBaseUrl: parseBareOrigin("API_BASE_URL", env.API_BASE_URL),
     port: parseInteger("MCP_PORT", env.MCP_PORT, {
       fallback: 3100,

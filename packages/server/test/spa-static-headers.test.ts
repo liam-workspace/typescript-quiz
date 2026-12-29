@@ -51,6 +51,29 @@ describe("spaStaticHeaders", () => {
   })
 })
 
+describe("OAuth discovery paths", () => {
+  // The MCP gateway has no OAuth. A client probing for it must get a real 404:
+  // a 200 HTML shell reads as a broken authorization server.
+  it.each([
+    "/.well-known/oauth-protected-resource",
+    "/.well-known/oauth-protected-resource/mcp",
+    "/.well-known/oauth-authorization-server",
+    "/.well-known/oauth-authorization-server/mcp",
+    "/.well-known/openid-configuration",
+    "/.well-known/openid-configuration/mcp",
+    "/register",
+    "/register/",
+    "/Register",
+  ])("never answers %s with the SPA shell", (path) => {
+    expect(shouldServeSpaShell("GET", path)).toBe(false)
+  })
+
+  it("still serves pages whose names merely start the same way", () => {
+    expect(shouldServeSpaShell("GET", "/registered")).toBe(true)
+    expect(shouldServeSpaShell("GET", "/tokens")).toBe(true)
+  })
+})
+
 describe("shouldServeSpaShell", () => {
   it("serves the shell for a client route", () => {
     expect(shouldServeSpaShell("GET", "/profile")).toBe(true)

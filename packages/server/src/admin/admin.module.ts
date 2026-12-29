@@ -14,6 +14,8 @@ import { AdminAssignmentsService } from "./assignments.service.js"
 import { AdminLearnersController } from "./learners.controller.js"
 import { AdminLearnersService } from "./learners.service.js"
 import { MediaLibraryService } from "./media-library.service.js"
+import { ApiTokensController } from "./api-tokens.controller.js"
+import { ApiTokensService } from "./api-tokens.service.js"
 import { MediaUploadController } from "./media-upload.controller.js"
 import { MediaUploadService } from "./media-upload.service.js"
 import { UploadTicketGuard } from "../auth/upload-ticket.guard.js"
@@ -54,6 +56,7 @@ import { DraftsService } from "./drafts.service.js"
     MediaUploadController,
     DraftsController,
     MathGenerationController,
+    ApiTokensController,
   ],
   providers: [
     AdminService,
@@ -64,6 +67,7 @@ import { DraftsService } from "./drafts.service.js"
     MediaUploadService,
     UploadTicketGuard,
     MathGenerationService,
+    ApiTokensService,
     { provide: MATH_WORDING_PROVIDER, useValue: templateWordingProvider },
   ],
 })

@@ -13,7 +13,7 @@ function client(response: Response) {
 }
 
 describe("createApiClient path allowlist", () => {
-  it("forwards the bearer to /api/admin/ paths, keeping the query", async () => {
+  it("forwards the token as X-Api-Key to /api/admin/ paths, keeping the query", async () => {
     const { fetchFn, api } = client(new Response(JSON.stringify({ ok: 1 })))
 
     await expect(
@@ -22,7 +22,7 @@ describe("createApiClient path allowlist", () => {
     expect(fetchFn).toHaveBeenCalledWith(
       "https://api.example.test/api/admin/tests?limit=10&search=a%20b",
       expect.objectContaining({
-        headers: { Authorization: `Bearer ${BEARER}` },
+        headers: { "X-Api-Key": BEARER },
       }),
     )
   })
@@ -230,7 +230,7 @@ describe("write methods", () => {
         method: "PATCH",
         body: '{"revision":1,"title":"T"}',
         headers: {
-          Authorization: `Bearer ${BEARER}`,
+          "X-Api-Key": BEARER,
           "Content-Type": "application/json",
         },
       }),
@@ -245,7 +245,7 @@ describe("write methods", () => {
     const init = fetchFn.mock.calls[0][1] as RequestInit
     expect(init.method).toBe("DELETE")
     expect(init.body).toBeUndefined()
-    expect(init.headers).toEqual({ Authorization: `Bearer ${BEARER}` })
+    expect(init.headers).toEqual({ "X-Api-Key": BEARER })
   })
 
   it.each([

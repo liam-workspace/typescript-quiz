@@ -251,3 +251,12 @@ export {
   reviseQuiz,
   setQuizArchived,
 } from "./repositories/quiz-lifecycle.repository.js"
+
+export {
+  API_TOKEN_PREFIX,
+  authenticateApiToken,
+  createApiToken,
+  listApiTokens,
+  revokeApiToken,
+  type ApiTokenRow,
+} from "./repositories/api-token.repository.js"

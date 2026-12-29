@@ -155,21 +155,39 @@ The application will be available at http://localhost:3000.
 
 The MCP gateway is a separate process for the quiz **administrator**; students have no MCP
 access. Configure `MCP_PUBLIC_ORIGIN` (the gateway's public origin, `https://quiz.icovn.me`
-in production), `MCP_AUTHORIZATION_SERVER` (the OIDC issuer) and `API_BASE_URL` (this API's
-origin), then run:
+in production) and `API_BASE_URL` (this API's origin), then run:
 
 ```bash
 pnpm dev:mcp
 ```
 
 It binds to `127.0.0.1:3100` by default (`MCP_BIND_HOST`, `MCP_PORT` to change). It serves
-Streamable HTTP at `POST /mcp` and OAuth protected-resource metadata at
-`/.well-known/oauth-protected-resource` (with `scopes_supported`). It only calls
+Streamable HTTP at `POST /mcp` and nothing else; every other path is a 404. It only calls
 `/api/admin/*`, with the caller's own token, so the API stays the authority.
 
-`initialize` and `tools/list` probe `GET /api/admin/me`: an invalid token gets the OAuth
-challenge, and a valid token that is not a quiz admin's gets "This account is not a quiz
-admin." The read tools are `get_admin_overview`, `list_quizzes`, `get_quiz`,
+#### Authentication
+
+Each admin creates a personal API token in the admin app (**API tokens**, under More on a
+phone). It is shown once; the server stores only its SHA-256. It lasts 90 days unless another
+lifetime is chosen (1 to 365), and can be revoked at any time. Put it in the MCP client:
+
+```bash
+claude mcp add --transport http quiz https://quiz.icovn.me/mcp --header "Authorization: Bearer <token>"
+```
+
+`X-Api-Key: <token>` is accepted too; sending both with different values is a 400. The gateway
+forwards the token to the API as `X-Api-Key`, keeps no state between requests, and never
+stores or logs it. A missing, expired or revoked token gets `401` with
+`WWW-Authenticate: Bearer realm="quiz-mcp"`. A revoked token is detected on `initialize` or on
+a tool call; `tools/list` alone does not contact the API. OAuth is not supported, so clients
+that cannot send a header (claude.ai custom connectors) cannot connect.
+
+A token acts as the person who made it on `/api/admin/*` (audited with client
+`quiz-api-token`). It cannot create, list or revoke tokens, and learner routes never accept it.
+**A token does not re-check the admin role:** after removing someone's role, revoke their
+tokens too (or set `revoked_at` in the `api_token` table).
+
+The read tools are `get_admin_overview`, `list_quizzes`, `get_quiz`,
 `export_quiz`, `search_questions`, `list_learners`, `list_attempts`, `get_attempt`,
 `get_result_rollups`. List tools take `limit` 1 to 100 (the API's range) and a `cursor`.
 `get_attempt` shows a learner's answers and is audited. Errors come back as the API's problem
@@ -208,18 +226,9 @@ admin asks (409 `invalid_candidate_transition` if the candidate is no longer in 
 `import_math_candidates` makes a draft quiz from approved candidates (409 `quiz_exists` or
 `invalid_candidate_selection`; `durationSeconds` up to 86,400).
 
-Add it to Claude Code (client `quiz-admin-mcp` is registered at the sign-in service):
-
-```bash
-claude mcp add --transport http --scope user \
-  --client-id quiz-admin-mcp --callback-port 8976 \
-  quiz-admin https://quiz.icovn.me/mcp
-```
-
-The signed-in account needs the `admin` role on the `quiz-web` app (granted in the auth
-console) or the global admin role.
-
 #### Token checks (API)
+
+These apply to sign-in JWTs; personal API tokens are described above.
 
 | Variable             | Meaning                                                | Default                                     |
 | -------------------- | ------------------------------------------------------ | ------------------------------------------- |

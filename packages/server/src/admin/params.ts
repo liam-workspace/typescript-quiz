@@ -11,3 +11,5 @@ const notFound = (type: string, title: string): ProblemException =>
 export const learnerNotFound = () => notFound("learner_not_found", "No such learner exists.")
 
 export const testNotFound = () => notFound("test_not_found", "No such test exists.")
+
+export const apiTokenNotFound = () => notFound("api_token_not_found", "No such API token exists.")

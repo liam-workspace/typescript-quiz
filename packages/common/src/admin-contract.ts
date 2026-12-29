@@ -261,3 +261,29 @@ export type AdminAuditAction =
   | "learner_profile_updated"
   | "learner_access_paused"
   | "learner_access_resumed"
+
+/** Body of `POST /admin/api-tokens`. */
+export const apiTokenCreateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+    expiresInDays: z.number().int().min(1).max(365).default(90),
+  })
+  .strict()
+
+export interface ApiTokenSummary {
+  id: string
+  name: string
+  createdAt: string
+  expiresAt: string
+  lastUsedAt: string | null
+  revokedAt: string | null
+}
+
+/** The only response that ever carries the token itself. */
+export interface ApiTokenCreated extends ApiTokenSummary {
+  token: string
+}
+
+export interface ApiTokenList {
+  items: ApiTokenSummary[]
+}

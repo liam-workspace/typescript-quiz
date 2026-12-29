@@ -16,6 +16,8 @@ export interface TokenFacts {
 export interface AuthedRequest {
   headers: Record<string, string | undefined>
   claims?: JwtClaims
+  /** Set only by `AdminCredentialGuard`. */
+  apiToken?: { id: string }
 }
 
 const logger = new Logger("TokenChecks")

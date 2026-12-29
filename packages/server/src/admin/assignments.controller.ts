@@ -2,12 +2,12 @@ import { Body, Controller, Delete, Get, Header, Param, Put, Req, UseFilters, Use
 import type { AdminTestAccess } from "@pp/common"
 import { ProblemExceptionFilter } from "../attempts/problem.filter.js"
 import { AdminGuard } from "../auth/admin.guard.js"
-import { JwksGuard } from "../auth/jwks.guard.js"
+import { AdminCredentialGuard } from "../auth/admin-credential.guard.js"
 import { actorOf, type AdminRequest } from "./admin.controller.js"
 import { AdminAssignmentsService } from "./assignments.service.js"
 
 @Controller("admin/tests/:testId")
-@UseGuards(JwksGuard, AdminGuard)
+@UseGuards(AdminCredentialGuard, AdminGuard)
 @UseFilters(ProblemExceptionFilter)
 export class AdminAssignmentsController {
   constructor(private readonly assignments: AdminAssignmentsService) {}

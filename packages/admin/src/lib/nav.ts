@@ -20,6 +20,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/questions", label: "Questions", icon: "list", phone: false },
   { to: "/media", label: "Media", icon: "image", phone: false },
   { to: "/candidates", label: "Math", icon: "calc", phone: false },
+  { to: "/tokens", label: "API tokens", icon: "lock", phone: false },
 ]
 
 const TITLES = new Map([
@@ -30,6 +31,7 @@ const TITLES = new Map([
   ["questions", "Questions"],
   ["media", "Media"],
   ["candidates", "Math"],
+  ["tokens", "API tokens"],
 ])
 
 // Screens one level down that are tabs of their parent, not child pages.

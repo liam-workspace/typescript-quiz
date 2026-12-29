@@ -11,6 +11,10 @@ import type { SpaRootResolver } from "./spa-roots.js"
 const PWA_FILE =
   /^\/(?:sw\.js|push-sw\.js|manifest\.webmanifest|workbox-[\w-]+\.js)$/u
 
+// The MCP gateway has no OAuth, and these are what a client probes to find it.
+const OAUTH_DISCOVERY =
+  /^\/(?:\.well-known\/(?:oauth-[^/]*|openid-configuration)(?:\/.*)?|register\/?)$/iu
+
 /**
  * A missing worker/manifest must be a real 404: answering `/sw.js` with
  * index.html makes the browser reject registration with a MIME error that
@@ -23,7 +27,8 @@ export function shouldServeSpaShell(method: string, path: string): boolean {
     method === "GET" &&
     !path.startsWith("/api/") &&
     !path.startsWith("/media/") &&
-    !PWA_FILE.test(path)
+    !PWA_FILE.test(path) &&
+    !OAUTH_DISCOVERY.test(path)
   )
 }
 

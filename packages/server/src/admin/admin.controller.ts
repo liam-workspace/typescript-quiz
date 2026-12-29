@@ -33,7 +33,7 @@ import type {
 } from "@pp/common"
 import type { AuditActor } from "@pp/db/admin"
 import { AdminGuard } from "../auth/admin.guard.js"
-import { JwksGuard } from "../auth/jwks.guard.js"
+import { AdminCredentialGuard } from "../auth/admin-credential.guard.js"
 import { ProblemExceptionFilter } from "../attempts/problem.filter.js"
 import {
   AdminService,
@@ -59,7 +59,7 @@ export interface AdminMe {
 }
 
 @Controller("admin")
-@UseGuards(JwksGuard, AdminGuard)
+@UseGuards(AdminCredentialGuard, AdminGuard)
 @UseFilters(ProblemExceptionFilter)
 export class AdminController {
   constructor(private readonly admin: AdminService) {}
@@ -188,7 +188,7 @@ export class AdminController {
  * rather than a path under it. Same guard pair, same `AdminService`.
  */
 @Controller("admin/media")
-@UseGuards(JwksGuard, AdminGuard)
+@UseGuards(AdminCredentialGuard, AdminGuard)
 @UseFilters(ProblemExceptionFilter, MulterPayloadTooLargeFilter)
 export class AdminMediaController {
   constructor(

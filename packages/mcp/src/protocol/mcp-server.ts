@@ -12,8 +12,6 @@ import { adminWriteTools } from "./admin-write-tools.js"
 import { learnerTools } from "./learner-tools.js"
 import { mathTools } from "./math-tools.js"
 
-export const NOT_ADMIN_MESSAGE = "This account is not a quiz admin."
-
 /** What `tools/list` advertises: the registry minus the internal path mapping. */
 export const allTools = [
   ...adminTools,
@@ -34,6 +32,26 @@ export const toolDefinitions = allTools.map(
 export interface McpServerScope {
   readonly api: ApiClient
   onChallenge(): void
+}
+
+/** 401 or 403 on a call: ask the API whether the token itself is still good. */
+async function probeRefusal(scope: McpServerScope) {
+  try {
+    await scope.api.get("/api/admin/me")
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      (error.status === 401 || error.status === 403)
+    ) {
+      scope.onChallenge()
+
+      return textResult("authentication required", true)
+    }
+
+    return textResult("could not verify access", true)
+  }
+
+  return textResult("permission denied for this user", true)
 }
 
 const MAX_RESULT_CHARS = 500_000
@@ -76,23 +94,11 @@ export function buildMcpServer(scope: McpServerScope): Server {
     { capabilities: { tools: {} } },
   )
 
-  server.setRequestHandler(ListToolsRequestSchema, async () => {
-    try {
-      await scope.api.get("/api/admin/me")
-
-      return { tools: toolDefinitions }
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        scope.onChallenge()
-      }
-
-      if (error instanceof ApiError && error.status === 403) {
-        throw new McpError(ErrorCode.InvalidRequest, NOT_ADMIN_MESSAGE)
-      }
-
-      throw new McpError(ErrorCode.InternalError, "Could not load your tools.")
-    }
-  })
+  // `tools/list` does not contact the API: the token is proven on
+  // `initialize` and by every call.
+  server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: toolDefinitions,
+  }))
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const tool = allTools.find(({ name }) => name === request.params.name)
@@ -110,18 +116,15 @@ export function buildMcpServer(scope: McpServerScope): Server {
           : await scope.api.send(call),
       )
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        scope.onChallenge()
-
-        return textResult("Re-authorization required.", true)
+      if (
+        error instanceof ApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        return probeRefusal(scope)
       }
 
       if (error instanceof z.ZodError) {
         return textResult(describeInvalidArguments(error), true)
-      }
-
-      if (error instanceof ApiError && error.status === 403) {
-        return textResult(NOT_ADMIN_MESSAGE, true)
       }
 
       if (error instanceof ApiError && error.problem) {

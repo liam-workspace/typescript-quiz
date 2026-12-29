@@ -1,22 +1,44 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
-import express, { type Express, type Request, type Response } from "express"
+import express, {
+  type ErrorRequestHandler,
+  type Express,
+  type Request,
+  type RequestHandler,
+  type Response,
+} from "express"
 import type { GatewayConfig } from "../config.js"
-import { ApiError, createApiClient } from "../api/client.js"
-import { createOriginGuard, extractBearer, sendChallenge } from "./edge.js"
-import { METADATA_PATHS, protectedResourceMetadata } from "./metadata.js"
-import { buildMcpServer, NOT_ADMIN_MESSAGE } from "./mcp-server.js"
+import { ApiError, createApiClient, type ApiClient } from "../api/client.js"
+import {
+  extractToken,
+  hostOriginGuard,
+  rpcErrorBody,
+  sendChallenge,
+} from "./guards.js"
+import { buildMcpServer } from "./mcp-server.js"
 
-const UNAVAILABLE_MESSAGE =
-  "The quiz API is unavailable, so the session was not opened. Try again shortly."
+const CREDENTIAL_HEADERS = ["authorization", "x-api-key"]
+
+/** Removes credentials from both the parsed and the raw header views. */
+function stripCredentials(req: Request): void {
+  delete req.headers.authorization
+  delete req.headers["x-api-key"]
+
+  const raw = req.rawHeaders
+
+  for (let i = raw.length - 2; i >= 0; i -= 2) {
+    if (CREDENTIAL_HEADERS.includes(raw[i].toLowerCase())) {
+      raw.splice(i, 2)
+    }
+  }
+}
 
 function toWebRequest(req: Request, config: GatewayConfig): globalThis.Request {
   const headers = new Headers()
-  for (const [name, value] of Object.entries(req.headers)) {
-    if (name === "authorization" || value === undefined) {
-      continue
-    }
 
-    headers.set(name, Array.isArray(value) ? value.join(", ") : value)
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (name !== "cookie" && value !== undefined) {
+      headers.set(name, Array.isArray(value) ? value.join(", ") : value)
+    }
   }
 
   return new globalThis.Request(`${config.publicOrigin}${req.originalUrl}`, {
@@ -29,171 +51,169 @@ async function sendWebResponse(
   res: Response,
   response: globalThis.Response,
 ): Promise<void> {
+  const body = Buffer.from(await response.arrayBuffer())
+
   res.status(response.status)
   response.headers.forEach((value, name) => {
     res.setHeader(name, value)
   })
-  res.end(Buffer.from(await response.arrayBuffer()))
+  res.end(body)
 }
 
-function rejectBatch(req: Request, res: Response, next: () => void): void {
-  if (Array.isArray(req.body)) {
-    res.status(400).json({
-      jsonrpc: "2.0",
-      id: null,
-      error: {
-        code: -32600,
-        message: "Invalid Request: batches are not supported",
-      },
-    })
+/**
+ * `initialize` reaches no API endpoint otherwise, so the token is proven here.
+ * Answers the response itself and returns `false` when the session must not open.
+ */
+async function proveToken(api: ApiClient, res: Response): Promise<boolean> {
+  try {
+    await api.get("/api/admin/me")
+
+    return true
+  } catch (error) {
+    const status = error instanceof ApiError ? error.status : undefined
+
+    if (status === 401 || status === 403) {
+      sendChallenge(res)
+    } else if (status === 429) {
+      res
+        .status(429)
+        .setHeader(
+          "Retry-After",
+          String(Math.ceil((error as ApiError).retryAfterSeconds ?? 60)),
+        )
+        .json(rpcErrorBody(-32000, "Rate limited by the quiz API, retry later"))
+    } else {
+      res.status(502).json(rpcErrorBody(-32000, "Quiz API unavailable"))
+    }
+
+    return false
+  }
+}
+
+const methodCheck: RequestHandler = (req, res, next) => {
+  if (req.method === "POST") {
+    next()
 
     return
   }
 
-  next()
+  res
+    .status(405)
+    .setHeader("Allow", "POST")
+    .json(rpcErrorBody(-32600, "Method not allowed"))
 }
 
-function requestId(body: unknown): string | number | null {
-  const id =
-    typeof body === "object" && body !== null
-      ? (body as { id?: unknown }).id
-      : undefined
+const tokenCheck: RequestHandler = (req, res, next) => {
+  const result = extractToken(req.headers)
 
-  return typeof id === "string" || typeof id === "number" ? id : null
+  if ("token" in result) {
+    res.locals.token = result.token
+    next()
+  } else if (result.error === "conflict") {
+    res.status(400).json(rpcErrorBody(-32600, "Conflicting credentials"))
+  } else {
+    sendChallenge(res)
+  }
 }
 
+const batchCheck: RequestHandler = (req, res, next) => {
+  if (Array.isArray(req.body)) {
+    res
+      .status(400)
+      .json(rpcErrorBody(-32600, "Invalid Request: batches are not supported"))
+  } else if (typeof req.body !== "object" || req.body === null) {
+    res.status(400).json(rpcErrorBody(-32700, "Parse error"))
+  } else {
+    next()
+  }
+}
+
+// Express identifies error middleware by its four-argument signature.
+// eslint-disable-next-line max-params
+const onError: ErrorRequestHandler = (error: unknown, _req, res, next) => {
+  if (res.headersSent) {
+    next(error)
+
+    return
+  }
+
+  const { type, status } = (error ?? {}) as { type?: unknown; status?: unknown }
+
+  if (type === "entity.too.large") {
+    res
+      .status(413)
+      .json(rpcErrorBody(-32600, "Invalid Request: body too large"))
+  } else if (type === "entity.parse.failed") {
+    res.status(400).json(rpcErrorBody(-32700, "Parse error"))
+  } else if (typeof status === "number" && status >= 400 && status < 500) {
+    // Other body-parser refusals, such as an unsupported encoding.
+    res.status(status).json(rpcErrorBody(-32600, "Invalid Request"))
+  } else {
+    res.status(500).json(rpcErrorBody(-32603, "Internal error"))
+  }
+}
+
+/**
+ * The gateway forwards the caller's personal API token to the API, keeps no
+ * state between requests, and never logs it.
+ */
 export function createGatewayApp(config: GatewayConfig): Express {
   const app = express()
   app.disable("x-powered-by")
-  app.get([...METADATA_PATHS], (_req, res) =>
-    res.json(protectedResourceMetadata(config)),
-  )
-  app.get("/mcp", (_req, res) =>
-    res.status(405).setHeader("Allow", "POST").end(),
-  )
-  app.delete("/mcp", (_req, res) =>
-    res.status(405).setHeader("Allow", "POST").end(),
-  )
-  app.post(
-    "/mcp",
-    createOriginGuard(config),
-    express.json({ limit: "256kb" }),
-    rejectBatch,
-    async (req, res) => {
-      const bearer = extractBearer(req.headers.authorization)
 
-      if (!bearer) {
-        sendChallenge(res, config)
+  const run: RequestHandler = async (req, res) => {
+    const api = createApiClient(config, res.locals.token as string)
+    stripCredentials(req)
 
-        return
-      }
-
-      const api = createApiClient(config, bearer)
-      const method =
-        typeof req.body === "object" && req.body !== null
-          ? (req.body as { method?: unknown }).method
-          : undefined
-
-      // `initialize` otherwise has no reason to touch the API. Probe the admin
-      // identity endpoint that tools/list uses, so a JWT-shaped but invalid or
-      // expired token gets the OAuth challenge, and a valid token that is not
-      // a quiz admin's is told so, before the client considers the MCP session
-      // established.
-      if (method === "initialize") {
-        try {
-          await api.get("/api/admin/me")
-        } catch (error) {
-          if (error instanceof ApiError && error.status === 401) {
-            sendChallenge(res, config)
-
-            return
-          }
-
-          if (error instanceof ApiError && error.status === 403) {
-            res.status(403).json({
-              jsonrpc: "2.0",
-              id: requestId(req.body),
-              error: { code: -32001, message: NOT_ADMIN_MESSAGE },
-            })
-
-            return
-          }
-
-          res.status(503).json({
-            jsonrpc: "2.0",
-            id: requestId(req.body),
-            error: { code: -32002, message: UNAVAILABLE_MESSAGE },
-          })
-
-          return
-        }
-      }
-
-      const challengeState = { raised: false }
-      const server = buildMcpServer({
-        api,
-        onChallenge: () => {
-          challengeState.raised = true
-        },
-      })
-      const transport = new WebStandardStreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-        enableJsonResponse: true,
-      })
-      res.on("close", () => {
-        void transport.close()
-        void server.close()
-      })
-      await server.connect(transport)
-      const response = await transport.handleRequest(
-        toWebRequest(req, config),
-        { parsedBody: req.body as unknown },
-      )
-
-      if (challengeState.raised) {
-        sendChallenge(res, config)
-
-        return
-      }
-
-      await sendWebResponse(res, response)
-    },
-  )
-  // Express identifies error middleware by its four-argument signature.
-  // eslint-disable-next-line max-params
-  app.use((error: unknown, _req: Request, res: Response, _next: unknown) => {
-    if (res.headersSent) {
+    if (
+      (req.body as { method?: unknown }).method === "initialize" &&
+      !(await proveToken(api, res))
+    ) {
       return
     }
 
-    const type = (error as { type?: unknown } | null)?.type
-
-    if (type === "entity.parse.failed") {
-      res.status(400).json({
-        jsonrpc: "2.0",
-        id: null,
-        error: { code: -32700, message: "Parse error" },
-      })
-
-      return
-    }
-
-    if (type === "entity.too.large") {
-      res.status(413).json({
-        jsonrpc: "2.0",
-        id: null,
-        error: { code: -32600, message: "Invalid Request: body too large" },
-      })
-
-      return
-    }
-
-    res.status(500).json({
-      jsonrpc: "2.0",
-      id: null,
-      error: { code: -32603, message: "Internal error" },
+    const challenge = { raised: false }
+    const server = buildMcpServer({
+      api,
+      onChallenge: () => {
+        challenge.raised = true
+      },
     })
+    const transport = new WebStandardStreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+    })
+    res.on("close", () => {
+      void transport.close()
+      void server.close()
+    })
+    await server.connect(transport)
+    const response = await transport.handleRequest(toWebRequest(req, config), {
+      parsedBody: req.body as unknown,
+    })
+
+    if (challenge.raised) {
+      sendChallenge(res)
+
+      return
+    }
+
+    await sendWebResponse(res, response)
+  }
+
+  app.all(
+    "/mcp",
+    hostOriginGuard(config),
+    methodCheck,
+    tokenCheck,
+    express.json({ limit: "256kb", type: () => true, inflate: false }),
+    batchCheck,
+    run,
+  )
+  app.use((_req, res) => {
+    res.status(404).json({ error: "not_found" })
   })
+  app.use(onError)
 
   return app
 }

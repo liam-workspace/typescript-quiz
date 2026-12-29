@@ -35,6 +35,15 @@ info:
     `rolesByApp["quiz-web"]` or the global admin role (`403 admin_required`). `GET /me` reports
     `isAdmin` by the same rule.
 
+    ## Personal API tokens
+    `/admin/*` routes also accept a personal API token (`qzt_…`, 256 random bits), as
+    `Authorization: Bearer` or `X-Api-Key`. It acts as the admin who made it until it expires
+    or is revoked, and its changes are audited with client `quiz-api-token`. It does not
+    re-check that admin's role. Student routes never accept one, and `/admin/api-tokens` itself
+    takes only a `quiz-admin-web` sign-in JWT. An unknown, expired or revoked token is
+    `401 invalid_token`. The MCP gateway takes the same token:
+    `claude mcp add --transport http quiz https://quiz.icovn.me/mcp --header "Authorization: Bearer <token>"`.
+
     ## Never lose an answer
     Six rules, each earned from a real data loss in a sibling survey application:
 
@@ -894,6 +903,91 @@ paths:
         "409": { $ref: "#/components/responses/StillRunning" }
 
   # ───────────────────────────────────────────────────────────── Admin ──
+  /admin/api-tokens:
+    get:
+      tags: [Admin]
+      operationId: listApiTokens
+      summary: List your own API tokens
+      description: Never returns a token or its hash. Requires a `quiz-admin-web` sign-in JWT.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Newest first, revoked and expired ones included.
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/ApiTokenList" } },
+            }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Not an admin web session (`admin_required` or `wrong_client`).
+          content:
+            {
+              application/problem+json:
+                { schema: { $ref: "#/components/schemas/Problem" } },
+            }
+    post:
+      tags: [Admin]
+      operationId: createApiToken
+      summary: Create an API token
+      description: The only response that carries the token. Requires a `quiz-admin-web` sign-in JWT.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                expiresInDays: { type: integer, minimum: 1, maximum: 365, default: 90 }
+      responses:
+        "201":
+          description: Created. `Cache-Control` is `no-store`.
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/ApiTokenCreated" } },
+            }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Not an admin web session (`admin_required` or `wrong_client`).
+          content:
+            {
+              application/problem+json:
+                { schema: { $ref: "#/components/schemas/Problem" } },
+            }
+
+  /admin/api-tokens/{id}:
+    delete:
+      tags: [Admin]
+      operationId: revokeApiToken
+      summary: Revoke one of your own API tokens
+      description: Requires a `quiz-admin-web` sign-in JWT. Revoking twice is not an error.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Revoked. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Not an admin web session (`admin_required` or `wrong_client`).
+          content:
+            {
+              application/problem+json:
+                { schema: { $ref: "#/components/schemas/Problem" } },
+            }
+        "404":
+          description: You have no token with this id (`api_token_not_found`).
+          content:
+            {
+              application/problem+json:
+                { schema: { $ref: "#/components/schemas/Problem" } },
+            }
+
   /admin/me:
     get:
       tags: [Admin]
@@ -2433,6 +2527,30 @@ components:
           schema: { $ref: "#/components/schemas/UnexpectedErrorProblem" }
 
   schemas:
+    ApiTokenSummary:
+      type: object
+      required: [id, name, createdAt, expiresAt, lastUsedAt, revokedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        lastUsedAt: { type: [string, "null"], format: date-time }
+        revokedAt: { type: [string, "null"], format: date-time }
+    ApiTokenCreated:
+      allOf:
+        - { $ref: "#/components/schemas/ApiTokenSummary" }
+        - type: object
+          required: [token]
+          properties:
+            token: { type: string, pattern: "^qzt_[A-Za-z0-9_-]{43}$" }
+    ApiTokenList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ApiTokenSummary" }
     SectionExpiredProblem:
       type: object
       description: |

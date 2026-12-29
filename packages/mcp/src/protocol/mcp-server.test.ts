@@ -6,12 +6,7 @@ import { adminTools } from "./admin-tools.js"
 import { adminWriteTools } from "./admin-write-tools.js"
 import { learnerTools } from "./learner-tools.js"
 import { mathTools } from "./math-tools.js"
-import {
-  allTools,
-  buildMcpServer,
-  NOT_ADMIN_MESSAGE,
-  toolDefinitions,
-} from "./mcp-server.js"
+import { allTools, buildMcpServer, toolDefinitions } from "./mcp-server.js"
 
 const UUID = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
 
@@ -64,31 +59,15 @@ describe("admin MCP server", () => {
     }
   })
 
-  it("tools/list probes GET /api/admin/me and then lists the tools", async () => {
-    const get = vi.fn().mockResolvedValue({ subject: "s" })
-    const { client } = await connect(get)
+  it("tools/list does not contact the API", async () => {
+    const get = vi.fn()
+    const { client, onChallenge } = await connect(get)
 
     const listed = await client.listTools()
 
-    expect(get).toHaveBeenCalledWith("/api/admin/me")
     expect(listed.tools).toHaveLength(toolDefinitions.length)
-  })
-
-  it("tools/list on a 403 says the account is not a quiz admin", async () => {
-    const { client } = await connect(
-      vi.fn().mockRejectedValue(new ApiError(403)),
-    )
-
-    await expect(client.listTools()).rejects.toThrow(NOT_ADMIN_MESSAGE)
-  })
-
-  it("tools/list on a 401 raises the OAuth challenge", async () => {
-    const { client, onChallenge } = await connect(
-      vi.fn().mockRejectedValue(new ApiError(401)),
-    )
-
-    await expect(client.listTools()).rejects.toThrow()
-    expect(onChallenge).toHaveBeenCalledOnce()
+    expect(get).not.toHaveBeenCalled()
+    expect(onChallenge).not.toHaveBeenCalled()
   })
 
   it("a call goes to exactly the mapped endpoint", async () => {
@@ -142,19 +121,7 @@ describe("admin MCP server", () => {
     })
   })
 
-  it("a 403 on a call is the not-a-quiz-admin message; a bare 500 is a safe generic error", async () => {
-    const forbidden = await connect(
-      vi.fn().mockRejectedValue(new ApiError(403)),
-    )
-    expect(
-      textOf(
-        await forbidden.client.callTool({
-          name: "get_admin_overview",
-          arguments: {},
-        }),
-      ),
-    ).toContain(NOT_ADMIN_MESSAGE)
-
+  it("a bare 500 is a safe generic error", async () => {
     const broken = await connect(vi.fn().mockRejectedValue(new ApiError(500)))
     expect(
       textOf(
@@ -182,19 +149,58 @@ describe("admin MCP server", () => {
     ).toBe("The requested information is unavailable.")
   })
 
-  it("a 401 on a call raises the challenge and asks to re-authorize", async () => {
-    const { client, onChallenge } = await connect(
-      vi.fn().mockRejectedValue(new ApiError(401)),
-    )
+  it.each([
+    [401, 401],
+    [403, 401],
+    [401, 403],
+  ])(
+    "a %s on a call challenges when the token probe gets %s",
+    async (status, probe) => {
+      const get = vi
+        .fn()
+        .mockRejectedValueOnce(new ApiError(status))
+        .mockRejectedValueOnce(new ApiError(probe))
+      const { client, onChallenge } = await connect(get)
 
-    const result = await client.callTool({
-      name: "get_admin_overview",
-      arguments: {},
-    })
+      const result = await client.callTool({
+        name: "get_admin_overview",
+        arguments: {},
+      })
 
-    expect(onChallenge).toHaveBeenCalledOnce()
-    expect(textOf(result)).toBe("Re-authorization required.")
-  })
+      expect(get).toHaveBeenLastCalledWith("/api/admin/me")
+      expect(onChallenge).toHaveBeenCalledOnce()
+      expect(textOf(result)).toBe("authentication required")
+    },
+  )
+
+  it.each([
+    ["the token still works", undefined, "permission denied for this user"],
+    [
+      "the probe gives no verdict",
+      new ApiError(500),
+      "could not verify access",
+    ],
+  ])(
+    "a 403 on a call, when %s, does not challenge",
+    async (_n, failure, text) => {
+      const get = vi.fn().mockRejectedValueOnce(new ApiError(403))
+
+      if (failure) {
+        get.mockRejectedValueOnce(failure)
+      } else {
+        get.mockResolvedValueOnce({})
+      }
+
+      const { client, onChallenge } = await connect(get)
+      const result = await client.callTool({
+        name: "get_admin_overview",
+        arguments: {},
+      })
+
+      expect(onChallenge).not.toHaveBeenCalled()
+      expect(textOf(result)).toBe(text)
+    },
+  )
 
   it("keeps the response size guard", async () => {
     const { client } = await connect(

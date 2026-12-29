@@ -34,6 +34,7 @@ const PATHS = [
   "/questions",
   "/questions/$versionId/$questionId",
   "/media",
+  "/tokens",
 ]
 
 export function renderWithRouter(children: ReactNode, initialEntry = "/") {

@@ -16,7 +16,11 @@ import { AUTH_POLICY } from "./tokens.js"
 /**
  * Admin routes: the token must be for an admin client (`quiz-admin-web` or
  * `quiz-admin-mcp`) and hold the quiz admin role (`isQuizAdmin`). Must run
- * after `JwksGuard`.
+ * after `AdminCredentialGuard`.
+ *
+ * A personal API token carries no claims to check. Only an admin web session
+ * can create one (`AdminWebGuard`), and it acts as that owner until it expires
+ * or is revoked.
  */
 @Injectable()
 export class AdminGuard implements CanActivate {
@@ -24,6 +28,11 @@ export class AdminGuard implements CanActivate {
 
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest<AuthedRequest>()
+
+    if (request.apiToken) {
+      return true
+    }
+
     const claims = applyTokenChecks(request, "admin", this.policy)
 
     if (!isQuizAdmin(claims, this.policy)) {

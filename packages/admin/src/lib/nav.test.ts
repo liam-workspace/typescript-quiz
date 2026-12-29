@@ -23,3 +23,14 @@ describe("the admin navigation", () => {
     expect(topBarFor("/media")).toEqual({ title: "Media", back: null })
   })
 })
+
+describe("the API tokens screen", () => {
+  it("is in the More sheet and titles the top bar", () => {
+    expect(NAV_ITEMS.find((item) => item.to === "/tokens")).toMatchObject({
+      label: "API tokens",
+      icon: "lock",
+      phone: false,
+    })
+    expect(topBarFor("/tokens")).toEqual({ title: "API tokens", back: null })
+  })
+})

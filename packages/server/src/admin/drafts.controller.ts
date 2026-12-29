@@ -2,12 +2,12 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query
 import type { ValidationResult, VersionDetail } from "@pp/common"
 import { ProblemExceptionFilter } from "../attempts/problem.filter.js"
 import { AdminGuard } from "../auth/admin.guard.js"
-import { JwksGuard } from "../auth/jwks.guard.js"
+import { AdminCredentialGuard } from "../auth/admin-credential.guard.js"
 import { actorOf, type AdminRequest } from "./admin.controller.js"
 import { DraftsService } from "./drafts.service.js"
 
 @Controller("admin")
-@UseGuards(JwksGuard, AdminGuard)
+@UseGuards(AdminCredentialGuard, AdminGuard)
 @UseFilters(ProblemExceptionFilter)
 export class DraftsController {
   constructor(private readonly drafts: DraftsService) {}
